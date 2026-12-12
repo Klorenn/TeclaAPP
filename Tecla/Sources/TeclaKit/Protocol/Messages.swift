@@ -16,7 +16,7 @@ public struct Identity: Equatable, Sendable {
 public struct BatteryStatus: Equatable, Sendable {
     public let percent: Int
     public let isCharging: Bool
-    /// The keyboard says it is full. Only the cable reply (0x87, flag 0x01) sets it so far.
+    /// The keyboard says it is full. Set by the 0x0A notice (flag 0x01) and the cable reply (0x87).
     public let isFull: Bool
 
     public init(percent: Int, isCharging: Bool, isFull: Bool = false) {
@@ -28,18 +28,21 @@ public struct BatteryStatus: Equatable, Sendable {
     /// Reply to `Request.battery` (command 0x4A).
     public static func fromBatteryReply(_ f: ReceiverFrame) -> BatteryStatus? {
         guard f.command == 0x4A, !f.isError, f.payload.count >= 2 else { return nil }
-        return make(percent: Int(f.payload[0]), flags: f.payload[1])
+        return make(percent: Int(f.payload[0]), flags: f.payload[1], reportsFull: false)
     }
 
-    /// Unsolicited battery notice (command 0x0A).
+    /// Unsolicited battery notice. Like the official HUB, only a frame whose bytes after the report ID
+    /// are exactly `0A 01 00 04 02` counts (command, total 1, index 0, sub 0 / length 4, type 02); then
+    /// `payload[1]` is the percent and `payload[2]` the flags. Other 0x0A types are not battery.
     public static func fromNotice(_ f: ReceiverFrame) -> BatteryStatus? {
-        guard f.command == 0x0A, !f.isError, f.length >= 3, f.payload.count >= 3 else { return nil }
-        return make(percent: Int(f.payload[1]), flags: f.payload[2])
+        guard f.command == 0x0A, f.total == 0x01, f.index == 0x00, f.sub == 0, f.length == 4,
+              f.payload.count >= 3, f.payload[0] == 0x02 else { return nil }
+        return make(percent: Int(f.payload[1]), flags: f.payload[2], reportsFull: true)
     }
 
-    private static func make(percent: Int, flags: UInt8) -> BatteryStatus? {
+    private static func make(percent: Int, flags: UInt8, reportsFull: Bool) -> BatteryStatus? {
         guard percent <= 100 else { return nil }
-        return BatteryStatus(percent: percent, isCharging: flags & 0x10 != 0)
+        return BatteryStatus(percent: percent, isCharging: flags & 0x10 != 0, isFull: reportsFull && flags & 0x01 != 0)
     }
 }
 

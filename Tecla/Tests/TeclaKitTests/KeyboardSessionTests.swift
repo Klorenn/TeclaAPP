@@ -3,8 +3,10 @@ import Testing
 
 /// F99 Pro identity reply (Task 2).
 private let f99ProIdentity = frame([0x13,0x05,0x01,0x00,0x0A,0x03,0,0,0,0x01,0x58,0x01], sum: 0x80)
-/// 0x0A notice: 73 %, not charging (Task 2).
-private let notice73 = frame([0x13,0x0A,0x01,0x00,0x04,0x05,0x49,0x01], sum: 0x71)
+/// 0x0A battery notice (type 02): 73 %, not charging.
+private let notice73 = frame([0x13,0x0A,0x01,0x00,0x04,0x02,0x49,0x00], sum: 0x6D)
+/// 0x0A notice of another type (05): not a battery notice.
+private let notice05 = frame([0x13,0x0A,0x01,0x00,0x04,0x05,0x49,0x01], sum: 0x71)
 private let notice73Event = SessionEvent.battery(BatteryStatus(percent: 73, isCharging: false))
 private let lightingData = (0..<128).map { UInt8($0) }
 private let paletteData = (0..<490).map { UInt8(truncatingIfNeeded: $0 * 7) }
@@ -97,6 +99,15 @@ private func waitUntil(_ condition: () async -> Bool) async throws {
     fake.push(notice73)
     try await waitUntil { await log.events.count >= 2 }
     #expect(await log.events == [.frame(notice73), notice73Event])
+}
+
+@Test func nonBatteryNoticesOnlyGoToDiagnostics() async throws {
+    let (fake, session) = makeSession()
+    let log = record(session)
+    fake.push(notice05)
+    fake.push(notice73)
+    try await waitUntil { await log.events.count >= 3 }
+    #expect(await log.events == [.frame(notice05), .frame(notice73), notice73Event])
 }
 
 @Test func keystrokeReportsAreDropped() async throws {

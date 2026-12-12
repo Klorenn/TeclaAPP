@@ -26,11 +26,23 @@ import Testing
     #expect(BatteryStatus.fromBatteryReply(a) == BatteryStatus(percent: 95, isCharging: false))
     #expect(BatteryStatus.fromBatteryReply(b) == BatteryStatus(percent: 100, isCharging: true))
 }
+private func notice(_ head: [UInt8]) -> ReceiverFrame {
+    var raw = head + Array(repeating: 0, count: 19 - head.count)
+    raw.append(ReceiverFrame.checksum(raw[0..<19]))
+    return ReceiverFrame(decoding: raw)!
+}
 @Test func batteryNotices() {
-    let a = ReceiverFrame(decoding: frame([0x13,0x0A,0x01,0x00,0x04,0x05,0x49,0x01], sum: 0x71))!
-    let b = ReceiverFrame(decoding: frame([0x13,0x0A,0x01,0x00,0x04,0x05,0x50,0x10], sum: 0x87))!
-    #expect(BatteryStatus.fromNotice(a) == BatteryStatus(percent: 73, isCharging: false))
-    #expect(BatteryStatus.fromNotice(b) == BatteryStatus(percent: 80, isCharging: true))
+    let a = notice([0x13,0x0A,0x01,0x00,0x04,0x02,0x58,0x10])
+    let b = notice([0x13,0x0A,0x01,0x00,0x04,0x02,0x64,0x11])
+    #expect(BatteryStatus.fromNotice(a) == BatteryStatus(percent: 88, isCharging: true, isFull: false))
+    #expect(BatteryStatus.fromNotice(b) == BatteryStatus(percent: 100, isCharging: true, isFull: true))
+}
+@Test func otherNoticesAreNotBattery() {
+    #expect(BatteryStatus.fromNotice(notice([0x13,0x0A,0x01,0x00,0x04,0x05,0x49,0x01])) == nil)
+    #expect(BatteryStatus.fromNotice(notice([0x13,0x0A,0x01,0x00,0x04,0x07,0x49,0x01])) == nil)
+    #expect(BatteryStatus.fromNotice(notice([0x13,0x0A,0x01,0x00,0x04,0x02,0xC8,0x00])) == nil)
+    #expect(BatteryStatus.fromNotice(notice([0x13,0x0A,0x02,0x00,0x04,0x02,0x58,0x10])) == nil)
+    #expect(BatteryStatus.fromNotice(notice([0x13,0x0A,0x01,0x00,0x03,0x02,0x58,0x10])) == nil)
 }
 @Test func requests() {
     #expect(Request.identity.encoded() == frame([0x13,0x05,0x01,0x00,0x00], sum: 0x19))
