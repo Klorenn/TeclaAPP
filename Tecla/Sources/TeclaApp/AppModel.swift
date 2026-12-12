@@ -35,6 +35,8 @@ final class AppModel {
     /// Layer 0 of the keymap read by cable (0x83, 504 bytes), once per connection: which key each
     /// colour index lights (`KeyIndexMap`). Never written.
     private(set) var cableKeymap: [UInt8]?
+    /// `cableKeymap` parsed once for each physical layout of the drawing.
+    private(set) var cableKeyMaps: [PhysicalLayout: KeyIndexMap] = [:]
     /// What the keymap says about itself for `estado.txt`: read, and any index that repeats a key.
     private(set) var cableKeymapNote: String?
     /// A save by cable is running.
@@ -572,6 +574,7 @@ final class AppModel {
         cableLighting = nil
         cablePerKey = nil
         cableKeymap = nil
+        cableKeyMaps = [:]
         cableKeymapNote = nil
         cableResult = nil
     }
@@ -629,7 +632,10 @@ final class AppModel {
                 let keymap = try await writer.readKeymap()
                 guard current == cableGeneration else { return }
                 cableKeymap = keymap
-                cableKeymapNote = Self.keymapNote(keymap)
+                cableKeyMaps = Dictionary(uniqueKeysWithValues: PhysicalLayout.allCases.compactMap { physical in
+                    KeyIndexMap.parse(keymap, physical: physical).map { (physical, $0) }
+                })
+                cableKeymapNote = KeyIndexMap.note(for: keymap)
             }
             let colors = try await writer.readPerKey()
             guard current == cableGeneration, !cableBusy else { return }
@@ -639,18 +645,6 @@ final class AppModel {
         } catch {
             failCable(error, current)
         }
-    }
-
-    /// «leído», plus each key that more than one index gives (the lowest index is painted).
-    /// Written once per connection, when the keymap is read.
-    private static func keymapNote(_ keymap: [UInt8]) -> String {
-        // The duplicates do not depend on the physical layout (`KeyIndexMap.duplicates`).
-        let duplicates = KeyIndexMap.parse(keymap, physical: .ansi)?.duplicates ?? []
-        let notes = duplicates.map { duplicate in
-            let others = duplicate.dropped.map(String.init).joined(separator: ", ")
-            return "los índices \(duplicate.kept) y \(others) son la misma tecla (código \(String(format: "0x%02X", duplicate.keyCode))); se pinta el \(duplicate.kept)"
-        }
-        return (["leído"] + notes).joined(separator: "; ")
     }
 
     /// Whether the battery was read. Skipped while a save runs (the writer would queue it

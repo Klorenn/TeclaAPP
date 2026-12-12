@@ -1,6 +1,7 @@
 /// Which key each per-key colour index lights, from the keyboard's own keymap (0x83, layer 0;
 /// CPT §2.4): 126 big-endian 32-bit values, and value `i` is the key at colour index `i`. Never a
-/// fixed table per model. Read only: Tecla never writes the keymap.
+/// fixed table per model. Read only: Tecla never writes the keymap. Index `i` lies on row
+/// `i % 6` of the keyboard (column by column, top to bottom).
 ///
 /// A value maps to a key only in one of these shapes (CPT §2.5):
 /// - `0x000000UU`: HID usage `UU` alone (`HIDUsageMap`);
@@ -8,8 +9,13 @@
 /// - `0x0D000000`: Fn.
 ///
 /// Anything else maps to nothing: 0 (no key), consumer keys (`0x02…`), macros and layers
-/// (`0x07…`, `0x03…`), combinations of a modifier and a key, unknown usages. When two indices
-/// give the same key, the lowest one keeps it and the others are listed in `duplicates`.
+/// (`0x07…`, `0x03…`), combinations of a modifier and a key, unknown usages.
+///
+/// The bottom-row modifiers go by their place, not their function: the keymap is in PC order
+/// (Ctrl, GUI, Alt … Alt, Fn, Ctrl) and the drawing in Mac order (⌃ ⌥ ⌘ … ⌘ Fn ⌃), and each
+/// index lights the key in its place (`bottomRowSlots`). When two indices give the same key, the
+/// backslash keeps the index on the row its drawn key is on (`preferredRow`), and any other key
+/// the lowest index; the others are listed in `duplicates`.
 public struct KeyIndexMap: Equatable, Sendable {
     public static let byteCount = 4 * PerKeyColors.count
 
@@ -28,32 +34,67 @@ public struct KeyIndexMap: Equatable, Sendable {
 
     /// Colour index → macOS key code (`kVK_*`, as `KeyCap.keyCode`). One index per key.
     public let keyCodes: [Int: UInt16]
-    /// Sorted by the index kept. The same for both physical layouts, which only swap the codes
-    /// of two different usages (`HIDUsageMap`).
+    /// Sorted by the index kept. They depend on the physical layout only through the backslash.
     public let duplicates: [Duplicate]
     private let indices: [UInt16: Int]
+
+    /// One side of the space bar: the indices whose value is one of `values`, sorted, light the
+    /// drawing's `keyCodes` in that order, only when there are exactly as many.
+    struct Slots {
+        let values: Set<UInt32>
+        let keyCodes: [UInt16]
+    }
+
+    /// Left of the space bar: LCtrl, LAlt, LGUI → ⌃ ⌥ ⌘. Right: Fn, RCtrl, RAlt, RGUI (any three)
+    /// → right ⌘, Fn, right ⌃.
+    static let bottomRowSlots = [
+        Slots(values: [0x0001_0000, 0x0004_0000, 0x0008_0000], keyCodes: [0x3B, 0x3A, 0x37]),
+        Slots(values: [0x0D00_0000, 0x0010_0000, 0x0040_0000, 0x0080_0000], keyCodes: [0x36, 0x3F, 0x3E]),
+    ]
+
+    /// `kVK_ANSI_Backslash`: ANSI draws it on row 2 (beside «]»), ISO on row 3 (beside Intro).
+    static let backslashKeyCode: UInt16 = 0x2A
+
+    static func preferredRow(of keyCode: UInt16, physical: PhysicalLayout) -> Int? {
+        guard keyCode == backslashKeyCode else { return nil }
+        return physical == .ansi ? 2 : 3
+    }
 
     /// The map for a drawing of `physical` keys; `nil` unless `data` is 504 bytes.
     public static func parse(_ data: [UInt8], physical: PhysicalLayout) -> KeyIndexMap? {
         guard data.count == byteCount else { return nil }
-        var indices: [UInt16: Int] = [:]
-        var dropped: [UInt16: [Int]] = [:]
-        for index in 0..<PerKeyColors.count {
-            let value = data[4 * index ..< 4 * index + 4].reduce(UInt32(0)) { $0 << 8 | UInt32($1) }
-            guard let code = keyCode(for: value, physical: physical) else { continue }
-            if indices[code] == nil { indices[code] = index } else { dropped[code, default: []].append(index) }
+        let values = (0..<PerKeyColors.count).map { index in
+            data[4 * index ..< 4 * index + 4].reduce(UInt32(0)) { $0 << 8 | UInt32($1) }
         }
-        let duplicates = dropped
-            .map { Duplicate(keyCode: $0.key, kept: indices[$0.key]!, dropped: $0.value) }
-            .sorted { $0.kept < $1.kept }
+        var codes: [Int: UInt16] = [:]
+        for (index, value) in values.enumerated() {
+            if let code = keyCode(for: value, physical: physical) { codes[index] = code }
+        }
+        for slots in bottomRowSlots {
+            let found = values.indices.filter { slots.values.contains(values[$0]) }
+            guard found.count == slots.keyCodes.count else { continue }  // by function, as above
+            for (index, code) in zip(found, slots.keyCodes) { codes[index] = code }
+        }
+
+        var byCode: [UInt16: [Int]] = [:]
+        for index in codes.keys.sorted() { byCode[codes[index]!, default: []].append(index) }
+        var indices: [UInt16: Int] = [:]
+        var duplicates: [Duplicate] = []
+        for (code, list) in byCode {
+            let row = preferredRow(of: code, physical: physical)
+            let kept = list.first { row != nil && $0 % 6 == row } ?? list[0]
+            indices[code] = kept
+            if list.count > 1 { duplicates.append(Duplicate(keyCode: code, kept: kept, dropped: list.filter { $0 != kept })) }
+        }
         return KeyIndexMap(keyCodes: Dictionary(uniqueKeysWithValues: indices.map { ($0.value, $0.key) }),
-                           duplicates: duplicates, indices: indices)
+                           duplicates: duplicates.sorted { $0.kept < $1.kept }, indices: indices)
     }
 
     /// The colour index of the key with `keyCode`, if the keyboard has it.
     public func index(of keyCode: UInt16) -> Int? { indices[keyCode] }
 
-    /// The key code of one keymap value, or `nil` (see the type's rules).
+    /// The key code of one keymap value by its function, or `nil` (see the type's rules). The
+    /// bottom-row modifiers may then move by place (`parse`).
     public static func keyCode(for value: UInt32, physical: PhysicalLayout) -> UInt16? {
         if value == 0x0D00_0000 { return HIDUsageMap.fnKeyCode }
         let type = value >> 24
@@ -67,5 +108,32 @@ public struct KeyIndexMap: Equatable, Sendable {
         case (_, 0): return HIDUsageMap.keyCode(forModifier: modifiers)
         default: return nil
         }
+    }
+
+    /// For `estado.txt`, once per connection: «leído», then each key more than one index gives,
+    /// with the index painted in each physical layout. `nil` unless `keymap` is 504 bytes.
+    public static func note(for keymap: [UInt8]) -> String? {
+        let maps = PhysicalLayout.allCases.compactMap { physical in
+            parse(keymap, physical: physical).map { (physical, $0) }
+        }
+        guard maps.count == PhysicalLayout.allCases.count else { return nil }
+        // The same indices, whatever code each layout gives them, in order of the lowest index.
+        var groups: [[Int]: [(PhysicalLayout, Duplicate)]] = [:]
+        for (physical, map) in maps {
+            for duplicate in map.duplicates {
+                groups[([duplicate.kept] + duplicate.dropped).sorted(), default: []].append((physical, duplicate))
+            }
+        }
+        let notes = groups.keys.sorted { $0.lexicographicallyPrecedes($1) }.map { all -> String in
+            let entries = groups[all]!
+            let listed = all.dropLast().map(String.init).joined(separator: ", ") + " y \(all.last!)"
+            let code = String(format: "0x%02X", entries[0].1.keyCode)
+            let kept = Set(entries.map(\.1.kept))
+            let painted = kept.count == 1 && entries.count == maps.count
+                ? "se pinta el \(entries[0].1.kept)"
+                : "se pinta " + entries.map { "el \($0.1.kept) en \($0.0.rawValue.uppercased())" }.joined(separator: " y ")
+            return "los índices \(listed) son la misma tecla (código \(code)); \(painted)"
+        }
+        return (["leído"] + notes).joined(separator: "; ")
     }
 }

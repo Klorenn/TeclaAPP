@@ -103,7 +103,7 @@ struct SettingsWindow: View {
         case .lighting:
             LightingView(keys: keys, keyboard: keyboard ?? model.cableModel, saved: model.savedLighting,
                          savedPerKey: model.cablePerKey,
-                         keyMap: model.cableKeymap.flatMap { KeyIndexMap.parse($0, physical: keyLabels.physical) },
+                         keyMap: model.cableKeyMaps[keyLabels.physical],
                          canPreview: keyboard != nil && model.session != nil && !model.cableBusy, preview: preview,
                          save: cableSave)
         case .keys, .macros:

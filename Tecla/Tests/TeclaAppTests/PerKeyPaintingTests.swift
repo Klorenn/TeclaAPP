@@ -26,18 +26,18 @@ private func key(_ label: String, row: Int, in keys: [KeyCap]) throws -> KeyCap 
     try #require(keys.first { $0.label == label && $0.row == row })
 }
 
-/// The drawing shows the real vector: WASD and the arrows blue, every other key with an index
-/// black, and the right ⌘ (no index on this keyboard) absent, so it is drawn dimmed.
+/// The drawing shows the real vector: WASD and the arrows blue, every other key black, and no
+/// key dimmed (every drawn key has an index, the bottom-row modifiers by their place).
 @Test func drawnColoursFollowTheKeymap() throws {
     for physical in PhysicalLayout.allCases {
         let keys = KeyboardLayout.keys(for: .f99Pro, physical: physical)
         let drawn = PerKeyDraft(colors: try realColors()).drawnColors(keys, map: try realMap(physical))
-        #expect(drawn.count == keys.count - 1, "\(physical)")
+        #expect(drawn.count == keys.count, "\(physical)")
         let lit = Set(drawn.filter { $0.value == blue }.map { keys[$0.key].label })
         #expect(lit == ["A", "W", "S", "D", "←", "↑", "↓", "→"], "\(physical)")
         #expect(drawn.values.allSatisfy { $0 == blue || $0 == .black })
         let missing = keys.indices.filter { drawn[$0] == nil }.map { keys[$0].label }
-        #expect(missing == ["⌘"])
+        #expect(missing.isEmpty, "\(missing) \(physical)")
     }
     // No keymap yet: nothing to show and nothing to paint.
     #expect(PerKeyDraft(colors: try realColors()).drawnColors(KeyboardLayout.keys(for: .f99Pro, physical: .ansi),
@@ -59,33 +59,41 @@ private func key(_ label: String, row: Int, in keys: [KeyCap]) throws -> KeyCap 
     var expected = try realColors().with(index: 0, color: red).with(index: 9, color: .black).with(index: 76, color: red)
     #expect(draft.colors == expected)
 
-    let rightCommand = try #require(keys.first { $0.keyCode == 0x36 })
-    draft.apply(.paint, color: red, to: rightCommand, map: map)
+    // A key the keymap lacks (Help, kVK 0x72), one with no code, or no keymap: nothing changes.
+    draft.apply(.paint, color: red, to: KeyCap(label: "Help", x: 0, row: 0, keyCode: 0x72), map: map)
+    draft.apply(.paint, color: red, to: KeyCap(label: "?", x: 0, row: 0), map: map)
     draft.apply(.paint, color: red, to: try key("F1", row: 0, in: keys), map: nil)
     #expect(draft.colors == expected)
 
     // Painting a key the colour it already has is not a toggle (unlike the HUB).
     draft.apply(.paint, color: red, to: try key("Esc", row: 0, in: keys), map: map)
     #expect(draft.colors[0] == red)
-    expected = draft.colors
     #expect(PerKeyDraft.index(of: try key("Fn", row: 5, in: keys), in: map) == 59)
+    // The right ⌘ lights the right Alt's index, in that place.
+    let rightCommand = try #require(keys.first { $0.keyCode == 0x36 })
+    draft.apply(.paint, color: red, to: rightCommand, map: map)
+    expected = expected.with(index: 53, color: red)
+    #expect(draft.colors == expected)
 }
 
-/// «Pintar todas» paints every drawn key with an index and nothing else; «Apagar todas» turns
-/// off the 126 indices, drawn or not.
+/// «Pintar todas» paints every drawn key and nothing else (98 keys on ANSI, 99 on ISO);
+/// «Apagar todas» turns off the 126 indices, drawn or not.
 @Test func paintAllAndTurnOffAll() throws {
-    let keys = KeyboardLayout.keys(for: .f99Pro, physical: .ansi)
-    let map = try realMap(.ansi)
-    var draft = PerKeyDraft(colors: try realColors().with(index: 53, color: blue).with(index: 120, color: blue))
-    draft.paintAll(keys, color: red, map: map)
-    let painted = Set(keys.compactMap { PerKeyDraft.index(of: $0, in: map) })
-    #expect(painted.count == 97)
-    for index in 0..<126 {
-        let expected = painted.contains(index) ? red : index == 53 || index == 120 ? blue : .black
-        #expect(draft.colors[index] == expected, "índice \(index)")
+    for (physical, count) in [(PhysicalLayout.ansi, 98), (.iso, 99)] {
+        let keys = KeyboardLayout.keys(for: .f99Pro, physical: physical)
+        let map = try realMap(physical)
+        // 70 (JIS «ろ») and 120 (no key) are never drawn.
+        var draft = PerKeyDraft(colors: try realColors().with(index: 70, color: blue).with(index: 120, color: blue))
+        draft.paintAll(keys, color: red, map: map)
+        let painted = Set(keys.compactMap { PerKeyDraft.index(of: $0, in: map) })
+        #expect(painted.count == count, "\(physical)")
+        for index in 0..<126 {
+            let expected = painted.contains(index) ? red : index == 70 || index == 120 ? blue : .black
+            #expect(draft.colors[index] == expected, "índice \(index) \(physical)")
+        }
+        draft.turnOffAll()
+        #expect(draft.colors == .black)
     }
-    draft.turnOffAll()
-    #expect(draft.colors == .black)
 }
 
 /// «Aplicar» on «Personalizado» saves when the effect or a key colour differs from the keyboard,
