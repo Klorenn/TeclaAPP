@@ -13,7 +13,7 @@ enum StatusFile {
     static func text(for model: AppModel) -> String {
         var lines = [
             "Estado: \(StatusFormatter.detail(model.state, battery: model.currentBattery))",
-            "Batería: \(StatusFormatter.batteryText(model.currentBattery, estimate: model.batteryEstimate))",
+            "Batería: \(StatusFormatter.batteryText(model.currentBattery, estimate: model.batteryEstimate, now: model.batteryClock))",
             "Modelo: \(model.currentIdentity.map { "\($0.code.hex) · firmware \(firmware($0))" } ?? "—")",
             "Cable: \(cable(model))",
             "Luces: \(model.savedLighting.map { "\($0.effectName) (\($0.effect)), brillo \($0.brightness), velocidad \($0.speed)" } ?? "—")",

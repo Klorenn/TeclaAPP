@@ -52,8 +52,9 @@ final class AppModel {
     var cableSaveConfirmed = false
     /// AULA keyboards Tecla recognises but cannot configure (`IOKitPresenceWatcher`, never opened).
     private(set) var recognizedKeyboards: [RecognizedKeyboard] = []
-    /// Time to full or time left, from `batteryHistory` (receiver and cable readings alike).
-    private(set) var batteryEstimate: BatteryEstimate?
+    /// The time the battery texts are written for (menu and `estado.txt`): moved at every
+    /// reading and every minute, so «cargando desde hace…» and the countdown keep up.
+    private(set) var batteryClock = Date()
 
     @ObservationIgnored private let monitor = IOKitDeviceMonitor(openCable: true)
     @ObservationIgnored private var monitorTask: Task<Void, Never>?
@@ -76,6 +77,10 @@ final class AppModel {
     @ObservationIgnored private let presenceWatcher = IOKitPresenceWatcher()
     @ObservationIgnored private var presenceTask: Task<Void, Never>?
     @ObservationIgnored private var batteryHistory = BatteryHistory(url: BatteryHistory.defaultURL)
+    @ObservationIgnored private var chargePolicy = ChargeCompletePolicy()
+    /// The next cable battery reading is the firmware's new measure after a (re)connect.
+    @ObservationIgnored private var cableRemeasure = false
+    @ObservationIgnored private var clockTask: Task<Void, Never>?
 
     private static let pollInterval: Duration = .seconds(300)
     private static let identifyRetryDelay: Duration = .seconds(30)
@@ -110,6 +115,14 @@ final class AppModel {
 
     /// The identity of whichever link `state` shows.
     var currentIdentity: Identity? { isOnCable ? cableIdentity : identity }
+
+    /// Time to full or time left for the keyboard `state` shows, from its own readings only
+    /// (`BatteryHistory`, by identity) and its model's charge rate, as of `batteryClock`.
+    var batteryEstimate: BatteryEstimate? {
+        let model = currentIdentity.flatMap { ModelCatalog.model(for: $0.code) }
+        guard let key = BatteryHistory.keyboardKey(identity: currentIdentity, model: model) else { return nil }
+        return batteryHistory.estimate(for: key, model: model, now: batteryClock)
+    }
 
     /// The lighting read by cable when there is one (it comes straight from the keyboard),
     /// otherwise the receiver's while the state shows the receiver.
@@ -235,6 +248,12 @@ final class AppModel {
         presenceTask = Task { [weak self] in
             for await list in keyboards { self?.recognizedKeyboards = list }
         }
+        clockTask = Task { [weak self] in
+            while (try? await Task.sleep(for: .seconds(60))) != nil {
+                guard let self else { return }
+                batteryClock = Date()
+            }
+        }
     }
 
     /// Reads every block and saves a backup (also used by the settings window).
@@ -356,7 +375,7 @@ final class AppModel {
 
     private func apply(_ status: BatteryStatus) {
         battery = status
-        recordBattery(status)
+        recordBattery(status, identity: identity, model: identity.flatMap { ModelCatalog.model(for: $0.code) })
         if let alert = alertPolicy.evaluate(status) { Notifier.send(alert) }
     }
 
@@ -566,6 +585,7 @@ final class AppModel {
         let writer = CableLightingWriter(transport: transport, idle: SystemKeyIdle(),
                                          backups: BackupStore(root: BackupStore.defaultRoot))
         cableWriter = writer
+        cableRemeasure = true
         cableTask = Task { [weak self] in await self?.runCable(writer, current) }
     }
 
@@ -667,7 +687,9 @@ final class AppModel {
             diagnosticsLog.appendCableBattery(raw)
             diagnostics = diagnosticsLog.lines
             cableBattery = status
-            recordBattery(status)
+            if recordBattery(status, identity: cableIdentity, model: cableModel, remeasured: cableRemeasure) {
+                cableRemeasure = false
+            }
             if cableModel != nil { cableMessage = nil }
             if let alert = alertPolicy.evaluate(status) { Notifier.send(alert) }
             return true
@@ -698,10 +720,17 @@ final class AppModel {
     /// Every 60 s while the cable battery charges, 300 s otherwise (`BatteryPolling`).
     private var cablePollInterval: Duration { BatteryPolling.cableInterval(cableBattery) }
 
-    /// Offers every reading, repeats included, to the history (its own rule decides what is
-    /// stored) and refreshes the estimate.
-    private func recordBattery(_ status: BatteryStatus, now: Date = Date()) {
-        batteryHistory.append(BatterySample(status, at: now))
-        batteryEstimate = ChargeEstimator.estimate(batteryHistory.samples, now: now)
+    /// Offers every reading, repeats included, to its keyboard's history (its own rule decides
+    /// what is stored; a cable re-measure may teach the model's charge rate), moves the battery
+    /// clock and sends «Teclado cargado» once per charge. A reading with no identity or model
+    /// is not kept. Returns whether it had a keyboard.
+    @discardableResult
+    private func recordBattery(_ status: BatteryStatus, identity: Identity?, model: KeyboardModel?,
+                               remeasured: Bool = false, now: Date = Date()) -> Bool {
+        batteryClock = now
+        guard let key = BatteryHistory.keyboardKey(identity: identity, model: model) else { return false }
+        batteryHistory.record(status, keyboard: key, model: model, at: now, remeasured: remeasured)
+        if chargePolicy.evaluate(status, keyboard: key) { Notifier.sendChargeComplete(model: model) }
+        return true
     }
 }

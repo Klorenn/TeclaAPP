@@ -13,7 +13,8 @@ struct MenuView: View {
 
     var body: some View {
         Text(StatusFormatter.detail(model.state, battery: model.currentBattery))
-        if let line = StatusFormatter.batteryLine(model.currentBattery, estimate: model.batteryEstimate) {
+        if let line = StatusFormatter.batteryLine(model.currentBattery, estimate: model.batteryEstimate,
+                                                  now: model.batteryClock) {
             Text(line)
         }
         if let message = model.currentMessage { Text(message) }

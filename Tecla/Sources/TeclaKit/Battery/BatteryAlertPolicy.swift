@@ -25,3 +25,27 @@ public struct BatteryAlertPolicy: Sendable {
         return nil
     }
 }
+
+/// «Teclado cargado»: once per charge and keyboard, when a full reading (the full flag, or 100 %
+/// while charging) follows a charging one that was not full, the first reading after a cable
+/// reconnect included; armed again only by a new charge after charging stops.
+public struct ChargeCompletePolicy: Sendable {
+    public static let title = "Teclado cargado"
+
+    /// «El AULA F99 Pro ya tiene la batería llena».
+    public static func body(model: KeyboardModel?) -> String {
+        "El \(model?.displayName ?? "teclado") ya tiene la batería llena"
+    }
+
+    /// Keyboards (`BatteryHistory.keyboardKey`) last seen charging and not full.
+    private var charging: Set<String> = []
+
+    public init() {}
+
+    /// Whether to notify now.
+    public mutating func evaluate(_ s: BatteryStatus, keyboard: String) -> Bool {
+        if s.isFull || (s.isCharging && s.percent >= 100) { return charging.remove(keyboard) != nil }
+        if s.isCharging { charging.insert(keyboard) } else { charging.remove(keyboard) }
+        return false
+    }
+}

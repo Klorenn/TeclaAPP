@@ -44,8 +44,10 @@ private let full100 = BatteryStatus(percent: 100, isCharging: true, isFull: true
     #expect(StatusFormatter.batteryText(discharging88, estimate: .timeLeft(3 * day)) == "88 % · quedan unos 3 días")
     #expect(StatusFormatter.batteryText(discharging88, estimate: nil) == "88 % · calculando cuánto queda…")
     #expect(StatusFormatter.batteryText(charging88, estimate: nil) == "88 % · cargando · calculando cuánto falta…")
-    #expect(StatusFormatter.batteryText(charging88, estimate: .chargingNoProgress)
-            == "88 % · cargando · el teclado no informa del avance")
+    let plugged = Date(timeIntervalSince1970: 1_800_000_000)
+    #expect(StatusFormatter.batteryText(charging88, estimate: .chargingNoProgress(since: plugged),
+                                        now: plugged.addingTimeInterval(70 * minute))
+            == "88 % · cargando desde hace 1 h 10 min; el teclado no actualiza el % hasta volver a enchufar el cable")
     // «Calculando» only once there is a reading.
     #expect(StatusFormatter.batteryText(nil, estimate: nil) == "—")
     #expect(StatusFormatter.batteryText(nil, estimate: .timeLeft(3 * day)) == "—")
@@ -61,7 +63,10 @@ private let full100 = BatteryStatus(percent: 100, isCharging: true, isFull: true
 @Test func batteryLines() {
     #expect(StatusFormatter.batteryLine(charging88, estimate: .timeToFull(40 * minute)) == "Cargando · lleno en unos 40 min")
     #expect(StatusFormatter.batteryLine(charging88, estimate: nil) == "Cargando · calculando cuánto falta…")
-    #expect(StatusFormatter.batteryLine(charging88, estimate: .chargingNoProgress) == "Cargando · el teclado no informa del avance")
+    let plugged = Date(timeIntervalSince1970: 1_800_000_000)
+    #expect(StatusFormatter.batteryLine(charging88, estimate: .chargingNoProgress(since: plugged),
+                                        now: plugged.addingTimeInterval(70 * minute))
+            == "Cargando desde hace 1 h 10 min · para ver el % real, desenchufa y vuelve a enchufar el cable")
     #expect(StatusFormatter.batteryLine(full100, estimate: .full) == "Cargado")
     #expect(StatusFormatter.batteryLine(discharging88, estimate: .timeLeft(3 * day)) == "Quedan unos 3 días")
     #expect(StatusFormatter.batteryLine(discharging88, estimate: nil) == "Calculando cuánto queda…")
@@ -71,8 +76,15 @@ private let full100 = BatteryStatus(percent: 100, isCharging: true, isFull: true
 @Test func batteryAccessibilityLabels() {
     #expect(StatusFormatter.batteryAccessibilityLabel(charging88, estimate: .timeToFull(40 * minute))
             == "Batería 88 %, cargando, lleno en unos 40 minutos")
-    #expect(StatusFormatter.batteryAccessibilityLabel(charging88, estimate: .chargingNoProgress)
-            == "Batería 88 %, cargando; el teclado no informa del avance")
+    let plugged = Date(timeIntervalSince1970: 1_800_000_000)
+    #expect(StatusFormatter.batteryAccessibilityLabel(charging88, estimate: .chargingNoProgress(since: plugged),
+                                                      now: plugged.addingTimeInterval(9 * minute))
+            == "Batería 88 %, cargando desde hace 9 min; el teclado no actualiza el % hasta volver a enchufar el cable")
+    #expect(StatusFormatter.batteryAccessibilityLabel(charging88, estimate: .chargingUntil(plugged.addingTimeInterval(25 * minute)),
+                                                      now: plugged)
+            == "Batería 88 %, cargando, lleno en unos 25 min, aproximadamente")
+    #expect(StatusFormatter.batteryAccessibilityLabel(charging88, estimate: .chargingUntil(plugged), now: plugged)
+            == "Batería 88 %, cargando, ya debería estar lleno")
     #expect(StatusFormatter.batteryAccessibilityLabel(charging88, estimate: nil) == "Batería 88 %, cargando")
     #expect(StatusFormatter.batteryAccessibilityLabel(full100, estimate: .full) == "Batería 100 %, cargada")
     #expect(StatusFormatter.batteryAccessibilityLabel(discharging88, estimate: .timeLeft(3 * day))
@@ -99,4 +111,40 @@ private let full100 = BatteryStatus(percent: 100, isCharging: true, isFull: true
     #expect(BatteryStatus.fromCable([88, 0x10])?.isFull == false)
     // Readings without the flag (receiver, older call sites) default to not full.
     #expect(BatteryStatus(percent: 88, isCharging: true).isFull == false)
+}
+
+/// «X min» under an hour, «X h Y min» from there; whole minutes elapsed.
+@Test func hoursAndMinutes() {
+    #expect(StatusFormatter.hoursAndMinutes(9 * minute) == "9 min")
+    #expect(StatusFormatter.hoursAndMinutes(9 * minute + 59) == "9 min")
+    #expect(StatusFormatter.hoursAndMinutes(70 * minute) == "1 h 10 min")
+    #expect(StatusFormatter.hoursAndMinutes(3 * hour) == "3 h 0 min")
+    #expect(StatusFormatter.hoursAndMinutes(0) == "0 min")
+    #expect(StatusFormatter.hoursAndMinutes(-5) == "0 min")
+}
+
+/// The countdown from a charge rate: «lleno en unos 25 min (aprox.)», counting down to «ya
+/// debería estar lleno»; a full reading is still «Cargado».
+@Test func approximateChargeTexts() {
+    let now = Date(timeIntervalSince1970: 1_800_000_000)
+    let charging97 = BatteryStatus(percent: 97, isCharging: true)
+    let soon = BatteryEstimate.chargingUntil(now.addingTimeInterval(25 * minute))
+    #expect(StatusFormatter.batteryLine(charging97, estimate: soon, now: now) == "Cargando · lleno en unos 25 min (aprox.)")
+    #expect(StatusFormatter.batteryText(charging97, estimate: soon, now: now) == "97 % · cargando · lleno en unos 25 min (aprox.)")
+    let later = BatteryEstimate.chargingUntil(now.addingTimeInterval(72 * minute))
+    #expect(StatusFormatter.batteryLine(charging88, estimate: later, now: now) == "Cargando · lleno en unos 1 h 12 min (aprox.)")
+    // Whole minutes, rounded up: never «0 min» before the time is up.
+    #expect(StatusFormatter.batteryLine(charging97, estimate: soon, now: now.addingTimeInterval(20 * minute + 30))
+            == "Cargando · lleno en unos 5 min (aprox.)")
+    #expect(StatusFormatter.batteryLine(charging97, estimate: soon, now: now.addingTimeInterval(24 * minute + 50))
+            == "Cargando · lleno en 1 min (aprox.)")
+    for past in [25 * minute, 25 * minute + 1, 3 * hour] {
+        #expect(StatusFormatter.batteryLine(charging97, estimate: soon, now: now.addingTimeInterval(past))
+                == "Cargando · ya debería estar lleno; desenchufa y vuelve a enchufar el cable para comprobarlo")
+    }
+    #expect(StatusFormatter.batteryText(charging97, estimate: soon, now: now.addingTimeInterval(26 * minute))
+            == "97 % · cargando · ya debería estar lleno; desenchufa y vuelve a enchufar el cable para comprobarlo")
+    #expect(StatusFormatter.batteryLine(full100, estimate: soon, now: now) == "Cargado")
+    // Not charging: never shown.
+    #expect(StatusFormatter.batteryLine(discharging88, estimate: soon, now: now) == "Calculando cuánto queda…")
 }

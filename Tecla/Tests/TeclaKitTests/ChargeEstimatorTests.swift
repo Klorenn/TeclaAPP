@@ -8,7 +8,7 @@ private let hour: TimeInterval = 3600
 private let day: TimeInterval = 86_400
 
 private func sample(_ offset: TimeInterval, _ percent: Int, charging: Bool, full: Bool = false) -> BatterySample {
-    BatterySample(date: start.addingTimeInterval(offset), percent: percent, charging: charging, full: full)
+    BatterySample(date: start.addingTimeInterval(offset), percent: percent, charging: charging, full: full, keyboard: "k")
 }
 
 /// One reading a minute from `from` to `to` percent, `minutes` long, starting at `offset`.
@@ -39,7 +39,8 @@ private func minutes(_ estimate: BatteryEstimate?) -> Double? {
 
 @Test func noiseOfOnePercentDoesNotBreakTheEstimate() throws {
     let samples = ramp(from: 50, to: 60, minutes: 10, charging: true).enumerated().map { i, s in
-        BatterySample(date: s.date, percent: s.percent + (i.isMultiple(of: 2) ? 1 : -1), charging: true, full: false)
+        BatterySample(date: s.date, percent: s.percent + (i.isMultiple(of: 2) ? 1 : -1), charging: true, full: false,
+                      keyboard: "k")
     }
     let estimate = ChargeEstimator.estimate(samples, now: samples.last!.date)
     let t = try #require(minutes(estimate))
@@ -144,7 +145,7 @@ private func minutes(_ estimate: BatteryEstimate?) -> Double? {
 
 @Test func flatChargeForTwentyMinutesSaysNoProgress() {
     let flat = [sample(0, 88, charging: true), sample(10 * minute, 88, charging: true), sample(20 * minute, 88, charging: true)]
-    #expect(ChargeEstimator.estimate(flat, now: start.addingTimeInterval(25 * minute)) == .chargingNoProgress)
+    #expect(ChargeEstimator.estimate(flat, now: start.addingTimeInterval(25 * minute)) == .chargingNoProgress(since: start))
     // Not yet 20 min.
     #expect(ChargeEstimator.estimate(flat, now: start.addingTimeInterval(15 * minute)) == nil)
     let short = [sample(0, 88, charging: true), sample(10 * minute, 88, charging: true)]
@@ -169,4 +170,52 @@ private func minutes(_ estimate: BatteryEstimate?) -> Double? {
 @Test func flatDischargeGivesNothing() {
     let flat = [sample(0, 88, charging: false), sample(hour, 88, charging: false), sample(2 * hour, 88, charging: false)]
     #expect(ChargeEstimator.estimate(flat, now: start.addingTimeInterval(2 * hour)) == nil)
+}
+
+/// With a charge rate (minutes per percent), the countdown is there from the first sample:
+/// `rate × (100 − p0)` from the start of the charging stretch.
+@Test func chargeRateGivesACountdownFromTheFirstSample() {
+    // AULA F75 at 97 %, 4 min per %: 12 min.
+    let f75 = [sample(0, 97, charging: true)]
+    let at = start.addingTimeInterval(12 * minute)
+    #expect(ChargeEstimator.estimate(f75, now: start, minutesPerPercent: 4.0) == .chargingUntil(at))
+    #expect(StatusFormatter.batteryLine(BatteryStatus(percent: 97, isCharging: true),
+                                        estimate: .chargingUntil(at), now: start) == "Cargando · lleno en unos 12 min (aprox.)")
+    // Counting down: the same end, later readings of the frozen percent included.
+    let later = f75 + [sample(5 * minute, 97, charging: true)]
+    #expect(ChargeEstimator.estimate(later, now: start.addingTimeInterval(5 * minute), minutesPerPercent: 4.0) == .chargingUntil(at))
+    #expect(StatusFormatter.batteryLine(BatteryStatus(percent: 97, isCharging: true), estimate: .chargingUntil(at),
+                                        now: start.addingTimeInterval(5 * minute)) == "Cargando · lleno en unos 7 min (aprox.)")
+    // AULA F99 Pro at 88 %, 6 min per %: 1 h 12 min.
+    let f99 = [sample(0, 88, charging: true)]
+    let end = start.addingTimeInterval(72 * minute)
+    #expect(ChargeEstimator.estimate(f99, now: start, minutesPerPercent: 6.0) == .chargingUntil(end))
+    #expect(StatusFormatter.batteryLine(BatteryStatus(percent: 88, isCharging: true), estimate: .chargingUntil(end),
+                                        now: start) == "Cargando · lleno en unos 1 h 12 min (aprox.)")
+    // p0 is the start of the charging stretch, not the last reading.
+    let stretch = [sample(0, 50, charging: false), sample(hour, 80, charging: true), sample(hour + 5 * minute, 81, charging: true)]
+    #expect(ChargeEstimator.estimate(stretch, now: start.addingTimeInterval(hour + 5 * minute), minutesPerPercent: 6.0)
+            == .chargingUntil(start.addingTimeInterval(hour + 120 * minute)))
+    // Without a rate, as before: nothing until 20 min flat, then the time since the plug-in.
+    #expect(ChargeEstimator.estimate(f99, now: start) == nil)
+    // Full is full, rate or not.
+    #expect(ChargeEstimator.estimate([sample(0, 100, charging: false, full: true)], now: start, minutesPerPercent: 6.0) == .full)
+}
+
+/// Real progress (the percent moving) wins over the rate.
+@Test func measuredSlopeWinsOverTheRate() {
+    let samples = ramp(from: 50, to: 60, minutes: 10, charging: true)
+    guard case .timeToFull(let t)? = ChargeEstimator.estimate(samples, now: samples.last!.date, minutesPerPercent: 6.0) else {
+        Issue.record("expected the measured time to full"); return
+    }
+    #expect(abs(t - 40 * minute) < 1)
+}
+
+/// Approximate charge rates in minutes per percent: AULA F75 4.0, F99 and F99 Pro 6.0, none for
+/// the others.
+@Test func nominalChargeRates() {
+    #expect(ChargeRate.nominal(.f75) == 4.0)
+    #expect(ChargeRate.nominal(.f99) == 6.0)
+    #expect(ChargeRate.nominal(.f99Pro) == 6.0)
+    for model: KeyboardModel in [.f87, .f87Pro, .h108] { #expect(ChargeRate.nominal(model) == nil) }
 }

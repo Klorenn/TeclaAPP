@@ -181,7 +181,8 @@ struct StatusHeader: View {
 }
 
 /// The gauge and «87 %», or «—» with no reading (never an invented 0 %), and under them the
-/// estimate line: «Cargando · lleno en unos 40 min», «Quedan unos 3 días»…
+/// estimate line: «Cargando · lleno en unos 40 min», «Quedan unos 3 días»… Written again every
+/// minute, for «cargando desde hace…» and the countdown.
 struct BatteryBadge: View {
     let battery: BatteryStatus?
     var estimate: BatteryEstimate? = nil
@@ -189,6 +190,12 @@ struct BatteryBadge: View {
     var gaugePhase: Double? = nil
 
     var body: some View {
+        TimelineView(.everyMinute) { context in
+            badge(now: context.date)
+        }
+    }
+
+    private func badge(now: Date) -> some View {
         VStack(alignment: .trailing, spacing: 2) {
             Text("Batería")
                 .font(.caption)
@@ -202,14 +209,14 @@ struct BatteryBadge: View {
                     .font(.title3.weight(.medium))
                     .monospacedDigit()
             }
-            if let line = StatusFormatter.batteryLine(battery, estimate: estimate) {
+            if let line = StatusFormatter.batteryLine(battery, estimate: estimate, now: now) {
                 Text(line)
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(battery.map { StatusFormatter.batteryAccessibilityLabel($0, estimate: estimate) }
+        .accessibilityLabel(battery.map { StatusFormatter.batteryAccessibilityLabel($0, estimate: estimate, now: now) }
                             ?? "Batería sin lectura")
     }
 }

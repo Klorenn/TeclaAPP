@@ -2,7 +2,7 @@ import Foundation
 import TeclaKit
 import UserNotifications
 
-/// Low-battery notifications. Does nothing outside an app bundle (e.g. `swift run`), where
+/// Low-battery and charge-complete notifications. Does nothing outside an app bundle (e.g. `swift run`), where
 /// `UNUserNotificationCenter` is unavailable.
 @MainActor
 enum Notifier {
@@ -21,6 +21,16 @@ enum Notifier {
         case .low20: "Batería del teclado al 20 %"
         case .low10: "Batería del teclado al 10 %"
         }
+        content.sound = .default
+        center.add(UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil))
+    }
+
+    /// «Teclado cargado · El AULA F99 Pro ya tiene la batería llena» (`ChargeCompletePolicy`).
+    static func sendChargeComplete(model: KeyboardModel?) {
+        guard let center else { return }
+        let content = UNMutableNotificationContent()
+        content.title = ChargeCompletePolicy.title
+        content.body = ChargeCompletePolicy.body(model: model)
         content.sound = .default
         center.add(UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil))
     }

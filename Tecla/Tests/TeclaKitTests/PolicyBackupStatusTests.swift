@@ -89,3 +89,45 @@ import Testing
     #expect(try store.list().allSatisfy { $0.channel == "cable" })
     #expect(try store.list().first { $0.blocks == ["lighting", "palette"] } != nil)
 }
+
+/// «Teclado cargado»: once per charge, when a full reading follows a charging one that was not
+/// full; again only after the charge stops and a new one starts. Each keyboard on its own.
+@Test func chargeCompleteFiresOncePerCharge() {
+    var policy = ChargeCompletePolicy()
+    let charging = BatteryStatus(percent: 88, isCharging: true)
+    let fullFlag = BatteryStatus(percent: 100, isCharging: true, isFull: true)
+    let readings: [(BatteryStatus, String, Bool)] = [
+        (fullFlag, "a", false),                                         // full with no charge seen
+        (charging, "a", false),
+        (fullFlag, "a", true),
+        (fullFlag, "a", false),                                         // still full
+        (BatteryStatus(percent: 100, isCharging: true), "a", false),
+        // Unplugged, then a new charge: fires again; 100 % while charging counts as full.
+        (BatteryStatus(percent: 99, isCharging: false), "a", false),
+        (BatteryStatus(percent: 95, isCharging: true), "a", false),
+        (BatteryStatus(percent: 100, isCharging: true), "a", true),
+        // Charging stops before full: nothing later.
+        (BatteryStatus(percent: 90, isCharging: true), "a", false),
+        (BatteryStatus(percent: 91, isCharging: false), "a", false),
+        (BatteryStatus(percent: 100, isCharging: false, isFull: true), "a", false),
+        // Another keyboard keeps its own state.
+        (charging, "b", false),
+        (fullFlag, "b", true),
+    ]
+    let fired = readings.map { policy.evaluate($0.0, keyboard: $0.1) }
+    #expect(fired == readings.map(\.2))
+}
+
+/// The live case: 88 % charging on the cable, the cable dropped, and the first reading after the
+/// reconnect is 100 % full (`64 01`, full and not charging): one notification.
+@Test func chargeCompleteAfterACableReconnect() throws {
+    var policy = ChargeCompletePolicy()
+    let charging = try #require(BatteryStatus.fromCable([88, 0x10]))
+    let full = try #require(BatteryStatus.fromCable([100, 0x01]))
+    // The cable drops between the two: no reading.
+    let fired = [charging, full, full].map { policy.evaluate($0, keyboard: "03 00 00 00 01 58") }
+    #expect(fired == [false, true, false])
+    #expect(ChargeCompletePolicy.title == "Teclado cargado")
+    #expect(ChargeCompletePolicy.body(model: .f99Pro) == "El AULA F99 Pro ya tiene la batería llena")
+    #expect(ChargeCompletePolicy.body(model: nil) == "El teclado ya tiene la batería llena")
+}

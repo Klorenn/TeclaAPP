@@ -6,8 +6,27 @@ public enum BatteryEstimate: Equatable, Sendable {
     case timeToFull(TimeInterval)
     /// Seconds until 0 %, while discharging.
     case timeLeft(TimeInterval)
-    /// Charging for a long while and the keyboard never changed the percent it reports.
-    case chargingNoProgress
+    /// Charging for a long while and the keyboard never changed the percent it reports (by
+    /// cable the firmware keeps the percent of the plug-in): charging since this date, the first
+    /// sample of the charging stretch.
+    case chargingNoProgress(since: Date)
+    /// Charging, and full about then by the model's charge rate (`ChargeRate`): an approximate
+    /// countdown from the plug-in, for a percent that does not move.
+    case chargingUntil(Date)
+}
+
+/// How long the batteries take to charge, in minutes per percent.
+public enum ChargeRate {
+    /// Approximate starting points, not measured by Tecla: the figures given for these models
+    /// (about 6 h 40 min from empty for the AULA F75, 10 h for the F99 and F99 Pro). The rate
+    /// Tecla learns for a model (`BatteryHistory.learnedRates`) takes their place.
+    public static func nominal(_ model: KeyboardModel) -> Double? {
+        switch model {
+        case .f75: 4.0
+        case .f99, .f99Pro: 6.0
+        case .f87, .f87Pro, .h108: nil
+        }
+    }
 }
 
 /// The firmware reports only the percent and the charging and full flags, so the times are
@@ -29,8 +48,12 @@ public enum ChargeEstimator {
 
     /// `.full` when the last sample says full, or 100 % while charging. Otherwise the time to
     /// full or the time left from the latest stretch of samples with the same charging state;
-    /// `nil` with too little data or a slope that does not point that way.
-    public static func estimate(_ samples: [BatterySample], now: Date) -> BatteryEstimate? {
+    /// `nil` with too little data or a slope that does not point that way. While charging
+    /// without a measured slope, `minutesPerPercent` gives a countdown from the first sample of
+    /// the stretch, `rate × (100 − p0)`; with no rate, after 20 min at the same percent,
+    /// `.chargingNoProgress`.
+    public static func estimate(_ samples: [BatterySample], now: Date,
+                                minutesPerPercent: Double? = nil) -> BatteryEstimate? {
         let samples = samples.sorted { $0.date < $1.date }
         guard let last = samples.last else { return nil }
         if last.full || (last.charging && last.percent >= 100) { return .full }
@@ -41,8 +64,12 @@ public enum ChargeEstimator {
             guard last.percent - first.percent >= minChargeRise, span >= minChargeSpan,
                   let slope = slope(stretch.filter { $0.date >= now.addingTimeInterval(-chargeWindow) }), slope > 0
             else {
+                if let minutesPerPercent {
+                    let toFull = minutesPerPercent * 60 * Double(100 - first.percent)
+                    return .chargingUntil(first.date.addingTimeInterval(toFull))
+                }
                 let flat = stretch.allSatisfy { $0.percent == first.percent }
-                return flat && now.timeIntervalSince(first.date) >= noProgressSpan ? .chargingNoProgress : nil
+                return flat && now.timeIntervalSince(first.date) >= noProgressSpan ? .chargingNoProgress(since: first.date) : nil
             }
             return .timeToFull(Double(100 - last.percent) / slope)
         } else {
