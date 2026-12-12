@@ -1,0 +1,219 @@
+<p align="center">
+  <img src="Tecla/Resources/AppIcon-1024.png" width="128" alt="Icono de Tecla">
+</p>
+
+<h1 align="center">Tecla</h1>
+
+<p align="center">
+  <b>Una app nativa de Mac para los teclados AULA.</b><br>
+  Batería, iluminación y colores por tecla, desde la barra de menús.
+</p>
+
+<p align="center">
+  <a href="../../releases/latest"><img src="https://img.shields.io/github/v/release/Klorenn/TeclaAPP?label=versi%C3%B3n&color=6f42c1" alt="Última versión"></a>
+  <img src="https://img.shields.io/badge/macOS-15%2B-000000?logo=apple" alt="macOS 15 o superior">
+  <img src="https://img.shields.io/badge/Swift-6-F05138?logo=swift&logoColor=white" alt="Swift 6">
+  <img src="https://img.shields.io/badge/SwiftUI-nativa-0A84FF" alt="SwiftUI">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/licencia-MIT-green" alt="Licencia MIT"></a>
+</p>
+
+<p align="center">
+  <img src="docs/capturas/personalizado.png" width="760" alt="Pintar teclas en «Personalizado»">
+</p>
+
+Tecla vive en la barra de menús. Reconoce el teclado que conectes, te dice cuánta batería le queda y cuánto le falta para cargarse, y te deja cambiar la iluminación y pintar cada tecla de un color.
+
+Es una alternativa al software oficial (AULA HUB): sin navegador, sin cuentas y sin red. Está hecha en Swift y SwiftUI.
+
+> [!NOTE]
+> **Proyecto no oficial.** No está afiliado a AULA ni a Ajazz, ni cuenta con su apoyo. «AULA» es una marca de sus dueños y aquí se usa solo para decir con qué teclados funciona. Úsala bajo tu responsabilidad.
+
+## Qué hace
+
+- **Reconoce el teclado solo**, por el receptor 2.4G o por el cable USB. Muestra el modelo y cómo está conectado.
+  - Reconoce 110 teclados del catálogo oficial de AULA; los que no puede manejar solo los nombra, sin abrirlos.
+- **Batería, siempre con un tiempo:**
+  - **Descargando:** «Quedan unas 53 h (aprox.)» desde el primer momento, con la duración del manual de cada modelo y según cómo tengas las luces. Cuando ve bajar la batería, usa lo que mide.
+  - **Cargando:** «Lleno en unos 25 min (aprox.)» desde que enchufas, con una cuenta atrás. Aprende la velocidad de carga de cada modelo.
+  - **Avisos:** al 20 % y al 10 %, y «Teclado cargado» cuando se llena.
+  - Lleva un historial separado para cada teclado.
+- **Iluminación** (por cable):
+  - todos los efectos del teclado, con su brillo, velocidad y color, y una animación en pantalla de cómo se verán;
+  - en «Personalizado», **pintas cada tecla**: haz clic o arrastra sobre el dibujo, borra, pinta todas o apaga todas;
+  - «Aplicar» guarda en el teclado.
+- **Copias de seguridad** de la configuración del teclado: automáticas por el receptor, y antes de cada guardado por cable. Nunca se borran.
+- **Diagnóstico:** muestra cada trama enviada (→) y recibida (←).
+
+## Capturas
+
+<table>
+  <tr>
+    <td align="center"><img src="docs/capturas/iluminacion-iso.png" width="420" alt="Iluminación, modo claro"><br><sub>Efectos animados en el dibujo del teclado</sub></td>
+    <td align="center"><img src="docs/capturas/iluminacion-iso-oscuro.png" width="420" alt="Iluminación, modo oscuro"><br><sub>Modo oscuro</sub></td>
+  </tr>
+  <tr>
+    <td align="center"><img src="docs/capturas/iluminacion-cable.png" width="420" alt="Guardar por cable"><br><sub>«Aplicar» guarda por cable, con copia y comprobación</sub></td>
+    <td align="center"><img src="docs/capturas/iluminacion-ansi.png" width="420" alt="Distribución ANSI"><br><sub>Dibujo ANSI o ISO, con las letras de tu Mac</sub></td>
+  </tr>
+  <tr>
+    <td align="center"><img src="docs/capturas/bateria-cargando.png" width="240" alt="Batería cargando"><br><sub>Cuenta atrás de la carga</sub></td>
+    <td align="center"><img src="docs/capturas/bateria-descargando.png" width="240" alt="Batería descargando"><br><sub>Tiempo que le queda</sub></td>
+  </tr>
+</table>
+
+## Instalar
+
+1. Descarga `Tecla.zip` de la [última versión](../../releases/latest), descomprímelo y arrastra **Tecla.app** a **Aplicaciones**.
+2. La primera vez, abre la app con **clic derecho → Abrir**, porque no está notarizada por Apple. Si macOS no te deja, ejecuta:
+   ```sh
+   xattr -dr com.apple.quarantine /Applications/Tecla.app
+   ```
+3. Concede **Monitorización de entrada** a Tecla en Ajustes del Sistema → Privacidad y seguridad → Monitorización de entrada. El menú tiene un botón que te lleva ahí.
+
+Necesita **macOS 15** o superior.
+
+## Teclados
+
+| Qué | Modelos |
+|---|---|
+| Reconoce el nombre (por IOKit, sin abrirlo) | 110 teclados del catálogo de AULA |
+| Lee modelo, batería e iluminación (receptor 2.4G y cable) | AULA F75, F87, F87 Pro, F99, F99 Pro, H108 |
+| Guarda iluminación y pinta teclas por cable | AULA F75, F87, F87 Pro, F99, F99 Pro |
+
+Está probada con un **AULA F99 Pro** y un **AULA F75** reales.
+
+## Cómo funciona
+
+### Partes
+
+```mermaid
+flowchart LR
+    App["TeclaApp<br/>barra de menús y ventana"] --> Kit["TeclaKit<br/>lógica y pruebas"]
+    CLI["tecla<br/>terminal"] --> Kit
+    Kit --> Gate{"Puertas<br/>byte a byte"}
+    Gate -- "informe 0x13 · 20 bytes" --> Rx["Receptor 2.4G<br/>3554:FA09"]
+    Gate -- "feature 0x06 · 520 bytes" --> USB["Cable USB<br/>258A:010C"]
+    Rx -.-> Kb[("Teclado AULA")]
+    USB -.-> Kb
+```
+
+```
+Tecla/
+  Sources/TeclaKit/   la lógica, sin interfaz y probada (266+ pruebas)
+    Protocol/         tramas del receptor (informe 0x13 de 20 bytes)
+    Cable/            tramas del cable (informe 0x06 de 520 bytes), escritura con comprobación
+    Safety/           las puertas: solo pasan tramas con forma exacta
+    Session/          conversación con el teclado (cola FIFO, tiempos, reintentos)
+    Battery/          historial por teclado, estimaciones de carga y descarga, avisos
+    Backup/           copias en ~/Library/Application Support/Tecla/Backups
+    Catalog/          catálogo de modelos AULA
+    Presentation/     textos, dibujo del teclado, simulador de efectos
+    System/           IOKit: dispositivos HID, permiso, teclado en reposo
+  Sources/TeclaApp/   la app SwiftUI (barra de menús y ventana de ajustes)
+  Sources/tecla/      herramienta de terminal para pruebas
+docs/                 protocolo, diseño, catálogo y capturas
+```
+
+### Cómo habla con el teclado
+
+Tecla usa IOKit HID. Nunca abre un dispositivo en modo exclusivo, así que el teclado sigue escribiendo normal.
+
+**Receptor 2.4G** (Compx, `3554:FA09`, interfaz de fabricante FF02/2): informes de salida y entrada 0x13 de 20 bytes con suma de comprobación.
+- `0x05`: identidad (código de modelo y firmware).
+- `0x4A`: batería.
+- `0x44`: lectura de bloques (mapa de teclas, colores, macros, iluminación, paletas), para las copias.
+- `0x88`: vista previa de color en vivo, que nunca se guarda.
+- El teclado también manda avisos `0x0A`; uno de ellos lleva la batería.
+- **Por el receptor Tecla no escribe nada**, salvo esa vista previa.
+
+**Cable USB** (`258A:010C`, interfaz de fabricante FF00/1): *feature reports* 0x06 de 520 bytes. Cada orden es un SET seguido de un GET.
+- Lecturas: `0x82` identidad, `0x87` batería, `0x84` iluminación, `0x8A` paleta, `0x83` mapa de teclas y `0x86` colores por tecla.
+- Escrituras: `0x04` iluminación, `0x0A` paleta y `0x06` colores por tecla. **Nada más.**
+
+El protocolo está documentado en [docs/protocolo-cable-hub.md](docs/protocolo-cable-hub.md) y [docs/colores-por-tecla.md](docs/colores-por-tecla.md). Se dedujo leyendo el software oficial y comprobándolo con teclados reales.
+
+### Seguridad: cómo evita estropear el teclado
+
+- **Puertas byte a byte:** `SafetyGate` (receptor) y `CableSafetyGate` (cable) solo dejan pasar tramas con una forma exacta y conocida. Cualquier otra se rechaza antes de llegar al teclado. No existe ninguna forma de escribir el mapa de teclas, macros ni firmware.
+- **Solo modelos identificados:** por cable, solo escribe en los modelos de la lista y solo después de identificarlos en esa misma conexión.
+- **Copia, escritura y relectura.** Así es un guardado con «Aplicar»:
+
+```mermaid
+sequenceDiagram
+    participant U as Tú
+    participant T as Tecla
+    participant K as Teclado (cable)
+    U->>T: Aplicar
+    T->>T: ¿estás escribiendo? Espera a que el teclado esté en reposo
+    T->>K: lee la iluminación, la paleta y los colores
+    K-->>T: bloques actuales
+    T->>T: guarda una copia en Backups/
+    T->>K: escribe solo lo que cambia
+    T->>K: vuelve a leer
+    K-->>T: bloques nuevos
+    T->>T: compara byte a byte
+    T-->>U: «Guardado y comprobado»
+```
+
+  Si algo no coincide, lo avisa. Si no hay nada que cambiar, no envía nada.
+- **Nunca mientras escribes:** espera a que el teclado esté en reposo antes de empezar un guardado. Bloq Mayús no cuenta como tecla pulsada.
+- **Sin red:** nada sale del Mac.
+
+### Batería
+
+- Con el **receptor**, el % llega en vivo.
+- Por **cable**, el firmware deja el % y el estado de carga congelados en el valor del momento en que lo enchufas. Solo vuelve a medir si lo desenchufas y lo enchufas otra vez. Por eso:
+  - el tiempo de carga es una **cuenta atrás desde que enchufas**, con la velocidad de cada modelo: unos 4 min por cada 1 % en el F75 y unos 6 min en el F99 Pro;
+  - cada vez que lo vuelves a enchufar, Tecla aprende la velocidad real.
+- **El tiempo que queda** sale desde el principio con la duración del manual, ajustada a tus luces:
+  - F99 Pro: unas 53 h con luces y 400 h sin luces;
+  - F75: unas 17,5 h con luces y 266 h sin luces.
+
+  Cuando la batería baja al menos un 3 % en una hora, usa lo medido.
+
+### Pintar teclas
+
+El teclado guarda 126 colores, uno por **índice**, en tres planos (R, G y B, 378 bytes). Qué tecla es cada índice lo dice el propio teclado: Tecla lee su mapa de teclas (`0x83`) y traduce cada código HID a la tecla del dibujo.
+
+- La fila de abajo se asigna **por posición**, porque el teclado tiene el orden de PC (Ctrl, Win, Alt) y el dibujo el de Mac (⌃ ⌥ ⌘).
+- La barra invertida se resuelve según la distribución, ANSI o ISO.
+- La distribución y las letras del dibujo salen de la configuración de teclado del Mac, y se pueden elegir a mano.
+
+## Compilar
+
+```sh
+cd Tecla
+swift build                 # app, TeclaKit y la herramienta `tecla`
+swift test                  # pruebas
+./scripts/bundle-app.sh     # crea build/Tecla.app
+open build/Tecla.app
+```
+
+`bundle-app.sh` firma con el requisito estable `designated => identifier "local.tecla.Tecla"`, así el permiso de Monitorización de entrada sobrevive a las recompilaciones. No firmes otros programas con ese identificador: heredarían el permiso.
+
+La herramienta de terminal:
+
+```
+tecla list               receptores y cables conectados (no abre nada)
+tecla listen [segundos]  imprime cada trama 0x13 que llega; no envía nada
+tecla detect             código de modelo y firmware
+tecla battery            batería
+tecla dump <bloque>      vuelca keymap, perKeyRGB, macros, lighting o palettes
+tecla backup             copia todos los bloques
+```
+
+## Archivos que usa
+
+Todo está en `~/Library/Application Support/Tecla/`:
+
+| Archivo | Qué es |
+|---|---|
+| `Backups/` | Copias de la configuración; nunca se borran. |
+| `bateria.json` | Historial de batería por teclado y velocidades de carga aprendidas. |
+| `estado.txt` | Estado actual en texto, útil para diagnosticar. |
+
+Más detalles técnicos en [Tecla/README.md](Tecla/README.md).
+
+## Licencia
+
+[MIT](LICENSE).

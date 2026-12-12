@@ -1,6 +1,6 @@
 # Protocolo por cable del AULA HUB para el F99 Pro (lectura estática del JS oficial)
 
-Fecha: 2026-12-12. Fuente: `https://hub.aulacn.com/assets/` (copias en `/private/tmp/claude-501/s/386927413527/scratchpad/hubjs/`).
+Fecha: 2026-12-12. Fuente: `https://hub.aulacn.com/assets/` (copias locales, no incluidas en el repositorio).
 No se ejecutó nada del JS ni se habló con ningún dispositivo HID.
 
 ## 0. Resumen
@@ -16,7 +16,7 @@ No se ejecutó nada del JS ni se habló con ningún dispositivo HID.
 ## 1. Método
 
 - `DPk7Oogo.js` usa arrays de cadenas rotados (`function tx(n){return nk()[n-437]}` más un IIFE que rota con `parseInt`). `index-DMkxgLyk.js`, `9buCg5ET.js` y `BjnuF8TX.js` usan además RC4 y base64 (`_0x2ef3(idx,'clave')`).
-- Reimplementé en Python el algoritmo de rotación y el descifrado RC4 (`scratchpad/tools/deob.py`, `rc4deob.py`). La rotación se verifica cuando la expresión de control coincide exactamente con su constante; coincidió en los 25 decodificadores. Comprobé el resultado con llamadas que aparecen en claro junto a las ofuscadas, por ejemplo `this.sendCommandDebounced(f)` junto a `this[t(476)](h)`, donde `t(476)` = `"sendCommandDebounced"`.
+- Reimplementé en Python el algoritmo de rotación y el descifrado RC4 (`tools/deob.py`, `rc4deob.py`). La rotación se verifica cuando la expresión de control coincide exactamente con su constante; coincidió en los 25 decodificadores. Comprobé el resultado con llamadas que aparecen en claro junto a las ofuscadas, por ejemplo `this.sendCommandDebounced(f)` junto a `this[t(476)](h)`, donde `t(476)` = `"sendCommandDebounced"`.
 - **Offsets**: son siempre offsets en **bytes** del archivo original (con `grep -ob`). Los extractos marcados «desof.» tienen sustituidas las llamadas a la tabla de cadenas (`e[t(626)]` → `e["mode"]`). Los números, la estructura y el orden son literales. Los extractos marcados «crudo» son texto tal cual.
 - `9buCg5ET.js` es el archivo de traducciones al español, y sus «0x84» son índices de cadenas. `BjnuF8TX.js` es la página `/checkDevice`. Ninguno de los dos contiene código de protocolo.
 

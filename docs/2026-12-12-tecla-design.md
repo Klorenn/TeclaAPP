@@ -1,7 +1,7 @@
 # Tecla: app nativa de macOS para configurar el teclado AULA — diseño
 
 Fecha: 2026-12-12 · Estado: borrador para aprobación
-Referencia técnica: [Protocolo HID teclados Ajazz Compx](../reports/Protocolo%20HID%20teclados%20Ajazz%20Compx.md) (en adelante, «el informe»). Todos los bytes, tiempos y reglas de seguridad citados aquí salen de ahí.
+Referencia técnica: [Protocolo HID teclados Ajazz Compx](investigacion/Protocolo%20HID%20teclados%20Ajazz%20Compx.md) (en adelante, «el informe»). Todos los bytes, tiempos y reglas de seguridad citados aquí salen de ahí.
 
 ## 1. Intención y por qué
 

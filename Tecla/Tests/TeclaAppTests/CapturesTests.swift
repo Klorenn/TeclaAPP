@@ -49,11 +49,11 @@ struct Captures {
         try FileManager.default.createDirectory(at: Self.folder, withIntermediateDirectories: true)
         let size = CGSize(width: 240, height: 84)
         let charging = try render(BatteryCapture(battery: BatteryStatus(percent: 88, isCharging: true),
-                                                 estimate: .timeToFull(40 * 60)),
+                                                 estimate: .chargingUntil(Date().addingTimeInterval(72 * 60 + 30))),
                                   size: size, appearance: .aqua)
         try charging.write(to: Self.folder.appendingPathComponent("bateria-cargando.png"))
-        let discharging = try render(BatteryCapture(battery: BatteryStatus(percent: 88, isCharging: false),
-                                                    estimate: .timeLeft(3 * 86_400)),
+        let discharging = try render(BatteryCapture(battery: BatteryStatus(percent: 87, isCharging: false),
+                                                    estimate: .timeLeftApprox(46 * 3600)),
                                      size: size, appearance: .aqua)
         try discharging.write(to: Self.folder.appendingPathComponent("bateria-descargando.png"))
     }
@@ -87,7 +87,9 @@ private struct LightingCapture: View {
     var body: some View {
         VStack(spacing: 0) {
             StatusHeader(state: cable ? .cable(.f99Pro) : .connected(.f99Pro),
-                         battery: BatteryStatus(percent: cable ? 88 : 87, isCharging: true), message: nil)
+                         battery: BatteryStatus(percent: cable ? 88 : 87, isCharging: cable), message: nil,
+                         estimate: cable ? .chargingUntil(Date().addingTimeInterval(72 * 60 + 30))
+                                         : .timeLeftApprox(46 * 3600))
             Divider()
             LightingView(keys: KeyboardLayout.keys(for: .f99Pro, physical: physical), keyboard: .f99Pro,
                          saved: LightingSummary(effect: 7, effectName: "Ondas al pulsar", brightness: 7, speed: 2),
@@ -106,7 +108,8 @@ private struct CustomCapture: View {
     var body: some View {
         let physical = PhysicalLayout.iso
         VStack(spacing: 0) {
-            StatusHeader(state: .cable(.f99Pro), battery: BatteryStatus(percent: 88, isCharging: true), message: nil)
+            StatusHeader(state: .cable(.f99Pro), battery: BatteryStatus(percent: 88, isCharging: true), message: nil,
+                         estimate: .chargingUntil(Date().addingTimeInterval(72 * 60 + 30)))
             Divider()
             LightingView(keys: KeyboardLayout.keys(for: .f99Pro, physical: physical), keyboard: .f99Pro,
                          saved: LightingSummary(effect: 277, effectName: "Personalizado", brightness: 0, speed: 0),
