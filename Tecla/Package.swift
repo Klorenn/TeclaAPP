@@ -3,7 +3,7 @@ import PackageDescription
 
 let package = Package(
     name: "Tecla",
-    platforms: [.macOS(.v14)],
+    platforms: [.macOS(.v15)],
     products: [
         .library(name: "TeclaKit", targets: ["TeclaKit"]),
         .executable(name: "tecla", targets: ["tecla"]),
