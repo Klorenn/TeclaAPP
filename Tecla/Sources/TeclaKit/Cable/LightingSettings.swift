@@ -4,7 +4,7 @@ public enum LightingSettingsError: Error, Equatable, Sendable {
     case noMarker
     /// Brightness outside 0…9, speed outside 0…4, or a mode that is not 16 bits.
     case outOfRange
-    /// The mode's two bytes would fall past the end of the block.
+    /// The mode's two bytes would fall past the end of the block or on its `5A A5` tail.
     case entryOutsideBlock(mode: Int)
 }
 
@@ -34,6 +34,8 @@ public struct LightingSettings: Equatable, Sendable {
     }
 
     public static let blockLength = 128
+    /// Bytes 126–127 hold `5A A5`: never a mode's levels.
+    static let tailStart = 126
     /// Highest brightness Tecla writes (factory entries top out at 9).
     public static let maxBrightness = 9
     /// Highest speed Tecla writes (factory entries sit in 0…4).
@@ -52,11 +54,12 @@ public struct LightingSettings: Equatable, Sendable {
         return nil
     }
 
-    /// Byte offsets of `mode`'s brightness and speed/colour, if both are inside the block.
+    /// Byte offsets of `mode`'s brightness and speed/colour, if both lie before the `5A A5` tail
+    /// (so an entry is never read from, or written over, bytes 126–127).
     static func entry(of mode: Int, in block: [UInt8]) -> (brightness: Int, speed: Int)? {
         guard block.count == blockLength, let c = marker(in: block), mode >= 1 else { return nil }
         let brightness = c + 2 * mode - 2
-        guard brightness + 1 < block.count else { return nil }
+        guard brightness + 1 < tailStart else { return nil }
         return (brightness, brightness + 1)
     }
 

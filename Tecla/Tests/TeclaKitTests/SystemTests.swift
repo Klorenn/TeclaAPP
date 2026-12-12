@@ -112,6 +112,10 @@ private func normalized(_ bytes: [UInt8]) -> [UInt8]? {
             == "El guardado se interrumpió y no se pudo comprobar. No se ha reintentado. La copia de lo que tenía antes está en «/tmp/copia».")
     #expect(ErrorText.message(for: CableError.badBlock)
             == "El bloque de iluminación leído no tiene la forma esperada. No se ha escrito nada.")
+    #expect(ErrorText.message(for: CableError.notSavedWhileTyping)
+            == "No se guardó nada porque se estaba usando el teclado. Vuelve a intentarlo sin tocarlo.")
+    #expect(ErrorText.message(for: CableError.badPalette)
+            == "La paleta de colores leída está vacía o no tiene la forma esperada. No se ha escrito nada.")
     #expect(ErrorText.message(for: CableError.settingsOutOfRange)
             == "El brillo va de 0 a 9 y la velocidad de 0 a 4. No se ha escrito nada.")
 }
@@ -128,3 +132,6 @@ private func normalized(_ bytes: [UInt8]) -> [UInt8]? {
     #expect(!DeviceMatching.isCableControl(info(.receiver, 0x3554, 0xFA09, 0xFF00, 0x01)))
     #expect(!DeviceMatching.isCableControl(info(.receiver, 0x258A, 0x010C, 0xFF00, 0x01)))
 }
+
+/// Caps Lock's key state is the lock itself: it must never count as a key held.
+@Test func capsLockIsNotAKeyHeld() { #expect(SystemKeyIdle.ignoredKeyCodes.contains(0x39)) }

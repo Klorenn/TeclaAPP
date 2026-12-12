@@ -137,6 +137,8 @@ final class AppModel {
             cableResultIsError = false
             lastCableSave = "\(Self.timestamp()) · \(outcome) · copia previa \(folder.lastPathComponent)"
         } catch {
+            // The keyboard may hold part of the change: read it again on the next 30 s round.
+            if case CableError.writeNotConfirmed = error, current == cableGeneration { cableLighting = nil }
             // Shown even if the cable went away meanwhile: it says where the backup is.
             outcome = ErrorText.message(for: error)
             cableResultIsError = true
@@ -508,9 +510,9 @@ final class AppModel {
         cableResult = nil
     }
 
-    /// Identity first, then the battery every 300 s and, for a listed model, the lighting once.
-    /// Whatever has not been read yet (or failed, e.g. while the user typed) is tried again
-    /// every 30 s.
+    /// Identity first, then the battery every 300 s and, for a listed model, the lighting once
+    /// (again after a save that could not be confirmed). Wakes every 30 s, so whatever has not
+    /// been read yet (or failed, e.g. while the user typed) is tried again within 30 s.
     private func runCable(_ writer: CableLightingWriter, _ current: Int) async {
         var lastBattery: ContinuousClock.Instant?
         while current == cableGeneration, !Task.isCancelled {
@@ -522,9 +524,7 @@ final class AppModel {
             }
             guard current == cableGeneration else { return }
             if cableModelWritable, cableLighting == nil { await readCableLighting(writer, current) }
-            let pending = cableIdentity == nil || lastBattery == nil || (cableModelWritable && cableLighting == nil)
-            let wait = pending ? Self.cableIdentifyRetry : Self.pollInterval
-            do { try await Task.sleep(for: wait) } catch { return }
+            do { try await Task.sleep(for: Self.cableIdentifyRetry) } catch { return }
         }
     }
 

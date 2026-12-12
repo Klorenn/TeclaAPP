@@ -361,7 +361,7 @@ private func identifiedWriter(_ transport: FakeCableTransport, _ clock: VirtualC
 }
 
 /// Typing from the moment the palette has been read: the backup is made, the 0x04 never goes
-/// out, and the error says so («se estaba usando el teclado»), not «not confirmed».
+/// out, and the error says nothing was saved, not «not confirmed».
 @Test func cableTypingBeforeTheFirstWriteSendsNothing() async throws {
     let clock = VirtualClock()
     let root = temporaryBackupRoot()
@@ -370,10 +370,99 @@ private func identifiedWriter(_ transport: FakeCableTransport, _ clock: VirtualC
     let idle = FakeIdle(live: { transport.setCommands.contains(0x8A) ? (true, 0) : (false, 60) })
     let writer = makeWriter(transport, clock, root: root, idle: idle)
     _ = try await writer.identify()
-    await #expect(throws: CableError.userTyping) {
+    await #expect(throws: CableError.notSavedWhileTyping) {
         try await writer.apply(LightingSettings(mode: 1, brightness: 5, speed: 0, multicolor: false), color: (1, 2, 3))
     }
     #expect(transport.setCommands == [0x82, 0x84, 0x8A])
     #expect(transport.block == original && transport.palette == originalPalette)
     #expect(try BackupStore(root: root).list().count == 1)
+
+    // Typing from the start: not even the reads go out.
+    let quietTransport = FakeCableTransport(clock: clock, backupRoot: root)
+    let busy = makeWriter(quietTransport, clock, root: root, idle: FakeIdle(live: {
+        quietTransport.setCommands.contains(0x82) ? (true, 0) : (false, 60)
+    }))
+    _ = try await busy.identify()
+    await #expect(throws: CableError.notSavedWhileTyping) {
+        try await busy.apply(LightingSettings(mode: 1, brightness: 5, speed: 0, multicolor: false), color: nil)
+    }
+    #expect(quietTransport.setCommands == [0x82])
+}
+
+/// A palette read as all 0x00 or all 0xFF is not trusted: nothing is backed up or written.
+@Test func cableBlankPaletteIsNotWritten() async throws {
+    for fill in [UInt8(0x00), 0xFF] {
+        let clock = VirtualClock()
+        let root = temporaryBackupRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let transport = FakeCableTransport(clock: clock, backupRoot: root,
+                                           palette: [UInt8](repeating: fill, count: 483))
+        let writer = try await identifiedWriter(transport, clock, root: root)
+        await #expect(throws: CableError.badPalette) {
+            try await writer.apply(LightingSettings(mode: 1, brightness: 5, speed: 0, multicolor: false), color: (1, 2, 3))
+        }
+        #expect(transport.setCommands == [0x82, 0x84, 0x8A], "paleta \(fill)")
+        #expect(!FileManager.default.fileExists(atPath: root.path))
+    }
+}
+
+/// The keyboard on «Estático», single colour, brightness 5: `(block, palette)` as it holds them.
+private func staticRed() throws -> (block: [UInt8], palette: [UInt8]) {
+    let block = try LightingSettings(mode: 1, brightness: 5, speed: 0, multicolor: false).applied(to: original)
+    return (block, LightingSettings.palette(originalPalette, settingColor: (0xFF, 0, 0), mode: 1))
+}
+
+/// Same effect and levels, another colour: only 0x0A, then the reread.
+@Test func cableOnlyColourChangedSendsOnlyThePalette() async throws {
+    let clock = VirtualClock()
+    let root = temporaryBackupRoot()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let keyboard = try staticRed()
+    let transport = FakeCableTransport(clock: clock, backupRoot: root, block: keyboard.block, palette: keyboard.palette)
+    let writer = try await identifiedWriter(transport, clock, root: root)
+    let identifyCalls = transport.entries.count
+    let start = clock.now()
+    _ = try await writer.apply(LightingSettings(mode: 1, brightness: 5, speed: 0, multicolor: false), color: (0, 0, 0xFF))
+    let entries = Array(transport.entries.dropFirst(identifyCalls))
+    #expect(entries.map(\.call) == [.set(0x84), .get, .set(0x8A), .get, .set(0x0A), .set(0x84), .get, .set(0x8A), .get])
+    #expect(entries.map { $0.at - start } == [.zero, .zero, .milliseconds(30), .milliseconds(30), .milliseconds(130),
+                                              .milliseconds(230), .milliseconds(230), .milliseconds(260),
+                                              .milliseconds(260)])
+    #expect(entries.map(\.backups) == [0, 0, 0, 0, 1, 1, 1, 1, 1])
+    #expect(transport.block == keyboard.block)
+    #expect(transport.palette[21...23] == [0, 0, 0xFF])
+}
+
+/// Another effect whose levels and colour slot are already as asked: only 0x04, then the reread.
+@Test func cableOnlyModeChangedSendsOnlyTheBlock() async throws {
+    let clock = VirtualClock()
+    let root = temporaryBackupRoot()
+    defer { try? FileManager.default.removeItem(at: root) }
+    var keyboard = try staticRed()
+    keyboard.block[60] = 4     // effect 2 (c + 2): brightness 4
+    keyboard.block[61] = 0x10  // speed 1, single colour
+    let slot = Array(keyboard.palette[42...44])
+    let transport = FakeCableTransport(clock: clock, backupRoot: root, block: keyboard.block, palette: keyboard.palette)
+    let writer = try await identifiedWriter(transport, clock, root: root)
+    _ = try await writer.apply(LightingSettings(mode: 2, brightness: 4, speed: 1, multicolor: false),
+                               color: (slot[0], slot[1], slot[2]))
+    #expect(transport.setCommands == [0x82, 0x84, 0x8A, 0x04, 0x84, 0x8A])
+    var expected = keyboard.block
+    expected[10] = 0x02
+    #expect(transport.block == expected)
+    #expect(transport.palette == keyboard.palette)
+}
+
+/// Nothing to change: the backup is made and nothing is written; the save counts as done.
+@Test func cableNothingChangedWritesNothing() async throws {
+    let clock = VirtualClock()
+    let root = temporaryBackupRoot()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let transport = FakeCableTransport(clock: clock, backupRoot: root)
+    let writer = try await identifiedWriter(transport, clock, root: root)
+    let folder = try await writer.apply(LightingSettings(mode: 13, brightness: 9, speed: 3, multicolor: true),
+                                        color: (1, 2, 3))
+    #expect(transport.setCommands == [0x82, 0x84, 0x8A])
+    #expect(try Data(contentsOf: folder.appendingPathComponent("lighting.bin")) == Data(original))
+    #expect(await writer.lastConfirmed == CableLighting(block: original, palette: originalPalette))
 }

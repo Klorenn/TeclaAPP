@@ -89,8 +89,10 @@ public enum CableError: Error, Equatable, Sendable {
     case settingsOutOfRange
     /// The block read is not 128 bytes with the `FF FF`/`FF F0` marker and a sensible mode.
     case badBlock
-    /// The palette read is not 483 bytes.
+    /// The palette read is not 483 bytes, or is all 0x00 or all 0xFF.
     case badPalette
+    /// A save gave up waiting for the user to stop typing before anything was written.
+    case notSavedWhileTyping
     /// Something failed after the first write, or the reread differs from what was written
     /// (`mismatch`). Nothing more was sent; `backup` holds what the keyboard had before.
     case writeNotConfirmed(backup: URL, mismatch: Bool)

@@ -121,7 +121,9 @@ public actor CableLightingWriter {
     }
 
     /// Saves `settings` (and, for a single colour, `color` in slot 0 of the mode's palette group)
-    /// and returns the folder of the backup made before the first write.
+    /// and returns the folder of the backup made before the first write. 0x04 is sent only if the
+    /// block changes and 0x0A only if the palette changes; with nothing to change, nothing is
+    /// written (the reads and the backup still happen) and the save counts as done.
     ///
     /// Nothing is written unless: the identity read by cable is a listed model; the effect is in
     /// the F99 Pro list; brightness is 0…9 and speed 0…4; the block read has the marker and a mode
@@ -129,9 +131,19 @@ public actor CableLightingWriter {
     /// of PCH §6.3 and §7.9.4 change. The palette is written only when `color` is given, the
     /// settings are single colour, the mode has levels (not 0, 19, 275, 277) and
     /// `21·mode + 2 < 483`; the reread palette is compared only then.
+    ///
+    /// Giving up on the user's typing before anything was written is `notSavedWhileTyping`.
     public func apply(_ settings: LightingSettings, color: (UInt8, UInt8, UInt8)?) async throws -> URL {
         try await acquire()
         defer { release() }
+        do {
+            return try await save(settings, color: color)
+        } catch CableError.userTyping {
+            throw CableError.notSavedWhileTyping  // after a write it would be `writeNotConfirmed`
+        }
+    }
+
+    private func save(_ settings: LightingSettings, color: (UInt8, UInt8, UInt8)?) async throws -> URL {
         let (identity, model) = try requireWritableModel()
         guard LightingSummary.knownEffects.contains(settings.mode) else {
             throw CableError.effectNotAllowed(settings.mode)
@@ -142,7 +154,10 @@ public actor CableLightingWriter {
 
         let current = try await readLighting()
         guard LightingSettings.parse(current.block) != nil else { throw CableError.badBlock }
-        guard current.palette.count == CableRequest.paletteLength else { throw CableError.badPalette }
+        // `exchange` always returns 483 bytes; a palette that is all 0x00 or all 0xFF is not trusted.
+        guard current.palette.count == CableRequest.paletteLength,
+              !current.palette.allSatisfy({ $0 == 0x00 }), !current.palette.allSatisfy({ $0 == 0xFF })
+        else { throw CableError.badPalette }
         let block: [UInt8]
         do {
             block = try settings.applied(to: current.block)
@@ -152,17 +167,25 @@ public actor CableLightingWriter {
         let mode = settings.mode
         let paletteColor = settings.multicolor || LightingSettings.modesWithoutLevels.contains(mode)
             || 21 * mode + 2 >= CableRequest.paletteLength ? nil : color
-        let palette = paletteColor.map { LightingSettings.palette(current.palette, settingColor: $0, mode: mode) }
+        let palette = paletteColor
+            .map { LightingSettings.palette(current.palette, settingColor: $0, mode: mode) }
+            .flatMap { $0 == current.palette ? nil : $0 }  // unchanged: not written, not compared
+        let writesBlock = block != current.block
 
         let folder = try backups.save(
             identity: identity, model: model, blocks: ["lighting": current.block, "palette": current.palette],
             lighting: LightingSummary.parse(current.block, palette: current.palette), date: Date(), channel: .cable)
 
+        // Nothing to change: the keyboard already holds it, as just read.
+        guard writesBlock || palette != nil else {
+            lastConfirmed = current
+            return folder
+        }
         // Once a write has been handed to the transport, any failure means the keyboard may hold
         // part of the change. Before that (typing, cancelled) nothing was written: the cause stands.
         let setsBefore = setsStarted
         do {
-            try await send(.writeLighting(block), settle: timing.writeSettle)
+            if writesBlock { try await send(.writeLighting(block), settle: timing.writeSettle) }
             if let palette { try await send(.writePalette(palette), settle: timing.writeSettle) }
             let rereadBlock = try await exchange(.readLighting, length: CableRequest.blockLength, settle: timing.writeSettle)
             guard rereadBlock == block else { throw CableError.writeNotConfirmed(backup: folder, mismatch: true) }

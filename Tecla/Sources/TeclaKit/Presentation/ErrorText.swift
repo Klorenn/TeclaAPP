@@ -46,7 +46,8 @@ public enum ErrorText {
         case .effectNotAllowed(let effect): "El efecto \(effect) no está en la lista del F99 Pro. No se ha escrito nada."
         case .settingsOutOfRange: "El brillo va de 0 a 9 y la velocidad de 0 a 4. No se ha escrito nada."
         case .badBlock: "El bloque de iluminación leído no tiene la forma esperada. No se ha escrito nada."
-        case .badPalette: "La paleta leída no mide 483 bytes. No se ha escrito nada."
+        case .badPalette: "La paleta de colores leída está vacía o no tiene la forma esperada. No se ha escrito nada."
+        case .notSavedWhileTyping: "No se guardó nada porque se estaba usando el teclado. Vuelve a intentarlo sin tocarlo."
         case .writeNotConfirmed(let backup, let mismatch):
             (mismatch ? "Al volver a leerlo, el teclado no tiene exactamente lo que se envió."
                       : "El guardado se interrumpió y no se pudo comprobar.")

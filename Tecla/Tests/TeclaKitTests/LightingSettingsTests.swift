@@ -103,9 +103,11 @@ func syntheticBlock(marker: Int = 56, second: Int? = nil, mode: Int = 5, entry: 
     #expect(LightingSettings.parse(noMarker) == nil)
     #expect(LightingSettings.parse(Array(syntheticBlock().prefix(127))) == nil)
     #expect(LightingSettings.parse(syntheticBlock() + [0]) == nil)
-    // The mode's entry would be past the block (c = 58: mode 35 is the last that fits).
+    // The mode's entry would be past the block or on its `5A A5` tail (126–127): with c = 58,
+    // mode 34 (124–125) is the last that fits.
     #expect(LightingSettings.parse(syntheticBlock(mode: 36)) == nil)
-    #expect(LightingSettings.parse(syntheticBlock(mode: 35, entry: (1, 0x10))) != nil)
+    #expect(LightingSettings.parse(syntheticBlock(mode: 35, entry: (1, 0x10))) == nil)
+    #expect(LightingSettings.parse(syntheticBlock(mode: 34, entry: (1, 0x10))) != nil)
     #expect(LightingSettings.parse(syntheticBlock(mode: 0x0105)) == nil)
 }
 
@@ -210,7 +212,7 @@ private func realBlockFile() -> URL {
     }
 }
 
-@Test func applyRefusesBadInput() {
+@Test func applyRefusesBadInput() throws {
     var noMarker = realF99ProBlock
     noMarker[56] = 0
     let fine = LightingSettings(mode: 1, brightness: 9, speed: 4, multicolor: false)
@@ -231,10 +233,31 @@ private func realBlockFile() -> URL {
     #expect(throws: LightingSettingsError.outOfRange) {
         try LightingSettings(mode: 277, brightness: 10, speed: 0, multicolor: false).applied(to: realF99ProBlock)
     }
-    // c = 58: mode 36's entry would be at 128–129.
-    #expect(throws: LightingSettingsError.entryOutsideBlock(mode: 36)) {
-        try LightingSettings(mode: 36, brightness: 1, speed: 1, multicolor: false).applied(to: realF99ProBlock)
+    // c = 58: mode 36's entry would be at 128–129, mode 35's on the `5A A5` tail at 126–127.
+    for mode in [36, 35] {
+        #expect(throws: LightingSettingsError.entryOutsideBlock(mode: mode)) {
+            try LightingSettings(mode: mode, brightness: 1, speed: 1, multicolor: false).applied(to: realF99ProBlock)
+        }
     }
+    #expect(try LightingSettings(mode: 34, brightness: 1, speed: 1, multicolor: false).applied(to: realF99ProBlock)[124...125]
+            == [0x01, 0x10])
+}
+
+/// With the marker at c ≥ 93, mode 17's entry reaches byte 126: never read as levels, never written.
+@Test func theTailIsNeverAnEntry() throws {
+    for marker in [91, 100, 124] {  // c = 93, 102, 126
+        let block = syntheticBlock(marker: marker, mode: 17)
+        #expect(LightingSettings.parse(block) == nil, "c = \(marker + 2)")
+        #expect(throws: LightingSettingsError.entryOutsideBlock(mode: 17)) {
+            try LightingSettings(mode: 17, brightness: 9, speed: 4, multicolor: true).applied(to: block)
+        }
+        #expect(LightingSummary.parse(syntheticBlock(marker: marker, mode: 1))?.levels[17] == nil)
+    }
+    // c = 92: mode 17 at 124–125, just before the tail.
+    let fits = syntheticBlock(marker: 90, mode: 17, entry: (3, 0x21))
+    #expect(LightingSettings.parse(fits) == LightingSettings(mode: 17, brightness: 3, speed: 2, multicolor: false))
+    let written = try LightingSettings(mode: 17, brightness: 9, speed: 4, multicolor: true).applied(to: fits)
+    #expect(written[124] == 9 && written[125] == 0x47 && written[126] == 0x5A && written[127] == 0xA5)
 }
 
 /// Only `21·mode … 21·mode + 2` change, and only while `21·mode + 2 < 483`.
