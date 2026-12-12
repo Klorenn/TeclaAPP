@@ -2,8 +2,8 @@ import AppKit
 import SwiftUI
 import TeclaKit
 
-/// What the «Iluminación» controls hold. The drawing and the preview use it; nothing here is
-/// saved on the keyboard.
+/// What the «Iluminación» controls hold. The drawing and the preview use it; only «Aplicar»
+/// saves it on the keyboard, by cable.
 struct LightingDraft: Equatable {
     var effect: Int
     var brightness: Int
@@ -39,13 +39,56 @@ struct LightingDraft: Equatable {
     var usesSpeed: Bool { usesBrightness && effect != 1 }
     /// The HUB hides the colour of these effects (PCH §7.4c).
     var showsColor: Bool { !LightingSummary.colorHiddenEffects.contains(effect) }
+    /// «Apagado» and «Personalizado» keep no colour of their own: only bytes 9–10 are written.
+    var savesColor: Bool { showsColor && usesBrightness }
+
+    /// What «Aplicar» writes to the lighting block.
+    var settings: LightingSettings {
+        LightingSettings(mode: effect, brightness: brightness, speed: speed, multicolor: multicolor)
+    }
+
+    /// The colour «Aplicar» writes to the palette: only a single colour the effect keeps.
+    var colorToSave: KeyColor? { savesColor && !multicolor ? color : nil }
 
     private static func clampBrightness(_ value: Int) -> Int { min(max(value, 0), EffectSimulator.maxBrightness) }
     private static func clampSpeed(_ value: Int) -> Int { min(max(value, 0), EffectSimulator.maxSpeed) }
 }
 
-/// «Iluminación»: the drawing animates the chosen effect; only the colour preview (0x88)
-/// reaches the keyboard, and only while its switch is on.
+/// Whether «Aplicar» can save by cable now.
+enum CableSaveAvailability: Equatable {
+    case ready, saving, needsCable, identifying, reading, unsupported
+
+    /// Shown beside «Aplicar» when it cannot be used.
+    var note: String? {
+        switch self {
+        case .ready: nil
+        case .saving: "Guardando en el teclado…"
+        case .needsCable: "Conecta el cable para guardar en el teclado"
+        case .identifying: "Identificando el teclado por el cable…"
+        case .reading: "Leyendo la iluminación del teclado por el cable…"
+        case .unsupported: "Este modelo no admite guardar la iluminación por cable"
+        }
+    }
+}
+
+/// «Aplicar» as the window wires it to the model.
+struct CableSave {
+    var availability: CableSaveAvailability
+    /// «Guardado y comprobado», or the error of the last save.
+    var result: String?
+    var resultIsError = false
+    /// Grows by one with each confirmed save.
+    var confirmedSaves = 0
+    /// The first save of the run asks first.
+    var needsConfirmation = true
+    var confirm: @MainActor () -> Void = {}
+    var apply: @MainActor (LightingSettings, KeyColor?) async -> Void = { _, _ in }
+
+    static let unavailable = CableSave(availability: .needsCable)
+}
+
+/// «Iluminación»: the drawing animates the chosen effect; the colour preview (0x88) reaches the
+/// keyboard only while its switch is on, and «Aplicar» saves by cable after a backup.
 struct LightingView: View {
     let keys: [KeyCap]
     let keyboard: KeyboardModel?
@@ -53,16 +96,19 @@ struct LightingView: View {
     /// State `.connected(_)` with a session.
     let canPreview: Bool
     let preview: PreviewController
+    let save: CableSave
 
     @State private var draft: LightingDraft
+    @State private var confirming = false
 
     init(keys: [KeyCap], keyboard: KeyboardModel?, saved: LightingSummary?, canPreview: Bool,
-         preview: PreviewController) {
+         preview: PreviewController, save: CableSave = .unavailable) {
         self.keys = keys
         self.keyboard = keyboard
         self.saved = saved
         self.canPreview = canPreview
         self.preview = preview
+        self.save = save
         _draft = State(initialValue: LightingDraft(saved: saved))
     }
 
@@ -75,7 +121,7 @@ struct LightingView: View {
                 SettingsCard("Efecto") { effectGrid }
                 VStack(alignment: .leading, spacing: 8) {
                     SettingsCard { levels }
-                    Label("Los cambios de efecto, brillo y velocidad se ven en el dibujo; guardarlos en el teclado llegará con la sesión por cable.",
+                    Label("Los cambios se ven en el dibujo. «Aplicar» los guarda en el teclado por el cable, después de hacer una copia de lo que tiene.",
                           systemImage: "info.circle")
                         .font(.callout)
                         .foregroundStyle(.secondary)
@@ -92,6 +138,10 @@ struct LightingView: View {
         .onChange(of: saved) { old, new in
             // Follow the keyboard while the user has not touched anything.
             if draft == LightingDraft(saved: old) { draft = LightingDraft(saved: new) }
+        }
+        .onChange(of: save.confirmedSaves) {
+            // Saved and read back: the controls start again from the keyboard.
+            draft = savedDraft
         }
         .onChange(of: draft.color) {
             if preview.isActive { preview.start(color: draft.color.channels) }
@@ -231,7 +281,9 @@ struct LightingView: View {
                 Toggle("Multicolor", isOn: $draft.multicolor)
                     .toggleStyle(.switch)
             }
-            Text(draft.multicolor
+            Text(!draft.savesColor
+                 ? "Este efecto no guarda un color propio; el color elegido se usa en la vista previa."
+                 : draft.multicolor
                  ? "Con «Multicolor» cada tecla lleva su propio color; el color elegido se usa en la vista previa."
                  : "Todo el teclado del color elegido.")
                 .font(.callout)
@@ -279,21 +331,56 @@ struct LightingView: View {
     private var footer: some View {
         HStack(spacing: 12) {
             Button("Deshacer") { draft = savedDraft }
-                .disabled(draft == savedDraft)
-                .help("Vuelve los controles a lo guardado en el teclado")
-            Spacer()
-            Text("Guardar en el teclado llegará tras la sesión por cable")
-                .font(.callout)
-                .foregroundStyle(.secondary)
-            // Phases 0–2 never write settings: this button has no action and stays disabled.
-            Button("Aplicar") {}
-                .buttonStyle(.borderedProminent)
-                .disabled(true)
+                .disabled(draft == savedDraft || save.availability == .saving)
+                .help("Vuelve los controles a lo leído del teclado; no cambia el teclado")
+            Spacer(minLength: 16)
+            footerNote
+            Button("Aplicar") {
+                if save.needsConfirmation { confirming = true } else { apply() }
+            }
+            .buttonStyle(.borderedProminent)
+            .disabled(save.availability != .ready || draft == savedDraft)
+            .help("Guarda en el teclado el efecto, el brillo, la velocidad y el color")
         }
         .padding(.horizontal, 24)
         .padding(.vertical, 12)
         .background(.bar)
         .overlay(alignment: .top) { Divider() }
+        .alert("¿Guardar en el teclado?", isPresented: $confirming) {
+            Button("Guardar") {
+                save.confirm()
+                apply()
+            }
+            Button("Cancelar", role: .cancel) {}
+        } message: {
+            Text("Se guardará en el teclado el efecto, el brillo, la velocidad y el color. Antes se hace una copia de lo que tiene ahora.")
+        }
+    }
+
+    /// While saving, a spinner; then the result (kept even if the cable went away meanwhile,
+    /// since an error says where the backup is); otherwise why «Aplicar» is off.
+    @ViewBuilder private var footerNote: some View {
+        if save.availability == .saving {
+            ProgressView().controlSize(.small)
+        }
+        if save.availability == .saving || save.result == nil, let note = save.availability.note {
+            Text(note)
+                .font(.callout)
+                .foregroundStyle(.secondary)
+        } else if let result = save.result {
+            Label(result, systemImage: save.resultIsError ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
+                .font(.callout)
+                .foregroundStyle(save.resultIsError ? AnyShapeStyle(.red) : AnyShapeStyle(.secondary))
+                .lineLimit(3)
+                .multilineTextAlignment(.trailing)
+                .textSelection(.enabled)
+        }
+    }
+
+    private func apply() {
+        let settings = draft.settings
+        let color = draft.colorToSave
+        Task { await save.apply(settings, color) }
     }
 }
 

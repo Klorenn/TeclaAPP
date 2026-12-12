@@ -14,7 +14,7 @@ struct MenuView: View {
     var body: some View {
         Text(StatusFormatter.detail(model.state, battery: model.currentBattery))
         if let message = model.currentMessage { Text(message) }
-        if let lighting = model.lighting {
+        if let lighting = model.savedLighting {
             Text("Luz: \(lighting.effectName) · Brillo \(lighting.brightness)")
         }
         if model.state == .noPermission {

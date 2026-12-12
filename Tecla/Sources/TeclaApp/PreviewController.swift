@@ -55,6 +55,13 @@ final class PreviewController {
         task?.cancel()
     }
 
+    /// Stops the preview and returns once its last send over the receiver has finished, so a
+    /// save by cable never overlaps it (the session closure refuses new runs meanwhile).
+    func stopAndWait() async {
+        stop()
+        await task?.value
+    }
+
     /// The keyboard state changed: the preview ends.
     func connectionChanged() {
         guard isActive else { return }

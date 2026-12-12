@@ -1,3 +1,4 @@
+import Foundation
 import Testing
 @testable import TeclaKit
 
@@ -103,6 +104,16 @@ private func normalized(_ bytes: [UInt8]) -> [UInt8]? {
             == "Bloqueado por seguridad: la trama del comando 0x0A no tiene la forma permitida.")
     #expect(ErrorText.message(for: CableSafetyError.modelNotAllowed(command: 0x04))
             == "Bloqueado por seguridad: el comando 0x04 solo se permite con un modelo de la lista identificado por cable.")
+    let backup = FileManager.default.homeDirectoryForCurrentUser
+        .appendingPathComponent("Library/Application Support/Tecla/Backups/2026-12-12_180000-f99Pro-cable")
+    #expect(ErrorText.message(for: CableError.writeNotConfirmed(backup: backup, mismatch: true))
+            == "Al volver a leerlo, el teclado no tiene exactamente lo que se envió. No se ha reintentado. La copia de lo que tenía antes está en «~/Library/Application Support/Tecla/Backups/2026-12-12_180000-f99Pro-cable».")
+    #expect(ErrorText.message(for: CableError.writeNotConfirmed(backup: URL(fileURLWithPath: "/tmp/copia"), mismatch: false))
+            == "El guardado se interrumpió y no se pudo comprobar. No se ha reintentado. La copia de lo que tenía antes está en «/tmp/copia».")
+    #expect(ErrorText.message(for: CableError.badBlock)
+            == "El bloque de iluminación leído no tiene la forma esperada. No se ha escrito nada.")
+    #expect(ErrorText.message(for: CableError.settingsOutOfRange)
+            == "El brillo va de 0 a 9 y la velocidad de 0 a 4. No se ha escrito nada.")
 }
 
 /// Only the cable's 0xFF00 usage 1 interface may be opened; the receiver never counts as one.

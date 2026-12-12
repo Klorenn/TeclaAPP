@@ -25,6 +25,12 @@ struct Captures {
                 try png.write(to: Self.folder.appendingPathComponent("iluminacion-\(physical.rawValue)\(suffix).png"))
             }
         }
+        // By cable, after a save: «Aplicar» available and its result beside it.
+        for (appearance, suffix) in [(NSAppearance.Name.aqua, ""), (.darkAqua, "-oscuro")] {
+            let png = try render(LightingCapture(physical: .ansi, cable: true), size: CGSize(width: 860, height: 1060),
+                                 appearance: appearance)
+            try png.write(to: Self.folder.appendingPathComponent("iluminacion-cable\(suffix).png"))
+        }
     }
 
     private func render(_ view: some View, size: CGSize, appearance: NSAppearance.Name) throws -> Data {
@@ -46,19 +52,22 @@ struct Captures {
     }
 }
 
-/// Header plus «Iluminación» with an AULA F99 Pro on «Ondas al pulsar», brightness 7.
+/// Header plus «Iluminación» with an AULA F99 Pro on «Ondas al pulsar», brightness 7; by
+/// receiver («Aplicar» off), or by cable just after «Guardado y comprobado».
 private struct LightingCapture: View {
     let physical: PhysicalLayout
+    var cable = false
     @State private var preview = PreviewController { nil }
 
     var body: some View {
         VStack(spacing: 0) {
-            StatusHeader(state: .connected(.f99Pro), battery: BatteryStatus(percent: 87, isCharging: true),
-                         message: nil)
+            StatusHeader(state: cable ? .cable(.f99Pro) : .connected(.f99Pro),
+                         battery: BatteryStatus(percent: cable ? 88 : 87, isCharging: true), message: nil)
             Divider()
             LightingView(keys: KeyboardLayout.keys(for: .f99Pro, physical: physical), keyboard: .f99Pro,
                          saved: LightingSummary(effect: 7, effectName: "Ondas al pulsar", brightness: 7, speed: 2),
-                         canPreview: true, preview: preview)
+                         canPreview: !cable, preview: preview,
+                         save: cable ? CableSave(availability: .ready, result: "Guardado y comprobado") : .unavailable)
         }
         .background(Color(nsColor: .windowBackgroundColor))
     }

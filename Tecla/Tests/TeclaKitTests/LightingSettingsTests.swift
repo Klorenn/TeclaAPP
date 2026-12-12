@@ -169,3 +169,91 @@ private func realBlockFile() -> URL {
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
         .appendingPathComponent("docs/datos-reales/f99pro-receptor-lighting.bin")
 }
+
+// MARK: - Writing (PCH §6.2–6.3, §7.9.4)
+
+@Test func realBlockRoundTrips() throws {
+    let settings = try #require(LightingSettings.parse(realF99ProBlock))
+    #expect(try settings.applied(to: realF99ProBlock) == realF99ProBlock)
+}
+
+@Test func applyChangesOnlyModeAndItsEntry() throws {
+    let block = realF99ProBlock
+    let settings = LightingSettings(mode: 1, brightness: 5, speed: 2, multicolor: false)
+    let written = try settings.applied(to: block)
+    var expected = block
+    expected[9] = 0x00
+    expected[10] = 0x01
+    expected[58] = 0x05  // c + 2·1 − 2
+    expected[59] = 0x20  // speed 2 << 4 | colour nibble 0 (single colour)
+    #expect(written == expected)
+    for index in 0..<128 where ![9, 10, 58, 59].contains(index) { #expect(written[index] == block[index], "byte \(index)") }
+    // Back to effect 13 with its own values: only byte 10 moves; effect 1 keeps what was written.
+    var back = written
+    back[10] = 0x0D
+    #expect(try LightingSettings(mode: 13, brightness: 9, speed: 3, multicolor: true).applied(to: written) == back)
+    // 16-bit mode, big-endian; the table found by the marker wherever it is.
+    let moved = syntheticBlock(marker: 80, mode: 2, entry: (1, 0x10))
+    let three = try LightingSettings(mode: 3, brightness: 9, speed: 4, multicolor: true).applied(to: moved)
+    #expect(three[86] == 9 && three[87] == 0x47 && three[10] == 3 && three[9] == 0)
+    #expect(three.enumerated().allSatisfy { [9, 10, 86, 87].contains($0.offset) || $0.element == moved[$0.offset] })
+}
+
+/// Modes 0, 19, 275 and 277 only change bytes 9–10.
+@Test func modesWithoutLevelsOnlyChangeTheMode() throws {
+    for mode in [0, 19, 275, 277] {
+        let written = try LightingSettings(mode: mode, brightness: 9, speed: 4, multicolor: true).applied(to: realF99ProBlock)
+        #expect(written[9] == UInt8(mode >> 8) && written[10] == UInt8(mode & 0xFF), "modo \(mode)")
+        for index in 0..<128 where index != 9 && index != 10 {
+            #expect(written[index] == realF99ProBlock[index], "modo \(mode) byte \(index)")
+        }
+    }
+}
+
+@Test func applyRefusesBadInput() {
+    var noMarker = realF99ProBlock
+    noMarker[56] = 0
+    let fine = LightingSettings(mode: 1, brightness: 9, speed: 4, multicolor: false)
+    #expect(throws: LightingSettingsError.noMarker) { try fine.applied(to: noMarker) }
+    #expect(throws: LightingSettingsError.wrongBlockLength(127)) { try fine.applied(to: Array(realF99ProBlock.prefix(127))) }
+    #expect(throws: LightingSettingsError.wrongBlockLength(129)) { try fine.applied(to: realF99ProBlock + [0]) }
+    for bad in [LightingSettings(mode: 1, brightness: 10, speed: 0, multicolor: false),
+                LightingSettings(mode: 1, brightness: 20, speed: 0, multicolor: false),
+                LightingSettings(mode: 1, brightness: 0, speed: 5, multicolor: false),
+                LightingSettings(mode: 1, brightness: 0, speed: 15, multicolor: false),
+                LightingSettings(mode: 1, brightness: -1, speed: 0, multicolor: false),
+                LightingSettings(mode: 1, brightness: 0, speed: -1, multicolor: false),
+                LightingSettings(mode: -1, brightness: 0, speed: 0, multicolor: false),
+                LightingSettings(mode: 0x10000, brightness: 0, speed: 0, multicolor: false)] {
+        #expect(throws: LightingSettingsError.outOfRange) { try bad.applied(to: realF99ProBlock) }
+    }
+    // Brightness and speed are checked even when the mode does not use them.
+    #expect(throws: LightingSettingsError.outOfRange) {
+        try LightingSettings(mode: 277, brightness: 10, speed: 0, multicolor: false).applied(to: realF99ProBlock)
+    }
+    // c = 58: mode 36's entry would be at 128–129.
+    #expect(throws: LightingSettingsError.entryOutsideBlock(mode: 36)) {
+        try LightingSettings(mode: 36, brightness: 1, speed: 1, multicolor: false).applied(to: realF99ProBlock)
+    }
+}
+
+/// Only `21·mode … 21·mode + 2` change, and only while `21·mode + 2 < 483`.
+@Test func paletteSlotZeroOfTheMode() {
+    let palette = Array(realF99ProReceiverPalettes.prefix(483))
+    for mode in [1, 5, 17, 22] {
+        let written = LightingSettings.palette(palette, settingColor: (0x12, 0x34, 0x56), mode: mode)
+        #expect(written.count == 483)
+        for index in 0..<483 {
+            switch index - 21 * mode {
+            case 0: #expect(written[index] == 0x12)
+            case 1: #expect(written[index] == 0x34)
+            case 2: #expect(written[index] == 0x56)
+            default: #expect(written[index] == palette[index], "modo \(mode) byte \(index)")
+            }
+        }
+    }
+    for mode in [23, 24, 277, -1] {
+        #expect(LightingSettings.palette(palette, settingColor: (1, 2, 3), mode: mode) == palette, "modo \(mode)")
+    }
+    #expect(LightingSettings.palette(palette, settingColor: (1, 2, 3), mode: 1)[21...23] == [1, 2, 3])
+}

@@ -1,3 +1,5 @@
+import Foundation
+
 /// The keyboard's own cable link (258A:010C, page 0xFF00): one feature report, ID 0x06, 520 bytes
 /// with the ID: `[06][cmd][sub][0][total][index][lenLo][lenHi][data 512]` (PCH §3.1). The only
 /// requests Tecla can build are these six; `CableSafetyGate` checks every one again, byte by byte.
@@ -77,6 +79,21 @@ public enum CableRequest: Equatable, Sendable {
 
 /// Failures talking to the keyboard by cable. None of them is retried.
 public enum CableError: Error, Equatable, Sendable {
+    /// No identity read by cable on this connection yet.
+    case notIdentified
+    /// The model identified by cable does not share the F99 Pro's effect list.
+    case modelNotSupported
+    /// An effect number outside the F99 Pro list.
+    case effectNotAllowed(Int)
+    /// Brightness outside 0…9 or speed outside 0…4.
+    case settingsOutOfRange
+    /// The block read is not 128 bytes with the `FF FF`/`FF F0` marker and a sensible mode.
+    case badBlock
+    /// The palette read is not 483 bytes.
+    case badPalette
+    /// Something failed after the first write, or the reread differs from what was written
+    /// (`mismatch`). Nothing more was sent; `backup` holds what the keyboard had before.
+    case writeNotConfirmed(backup: URL, mismatch: Bool)
     /// A SET or GET did not finish within 3 s.
     case noResponse
     /// The GET did not start with `06 <cmd>`, was too short, or its data made no sense.

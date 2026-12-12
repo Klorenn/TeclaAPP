@@ -44,7 +44,8 @@ struct SettingsWindow: View {
         self.model = model
         self.keyLabels = keyLabels
         _preview = State(initialValue: PreviewController { [model] in
-            if case .connected = model.state { model.session } else { nil }
+            // Never while a save by cable runs.
+            if case .connected = model.state, !model.cableBusy { model.session } else { nil }
         })
     }
 
@@ -79,12 +80,25 @@ struct SettingsWindow: View {
         .onDisappear { preview.stop() }
     }
 
+    /// «Aplicar» wired to the model; the receiver preview stops before the first cable send.
+    private var cableSave: CableSave {
+        CableSave(
+            availability: model.cableSaveAvailability, result: model.cableResult,
+            resultIsError: model.cableResultIsError, confirmedSaves: model.cableSaves,
+            needsConfirmation: !model.cableSaveConfirmed,
+            confirm: { [model] in model.cableSaveConfirmed = true },
+            apply: { [model, preview] settings, color in
+                await model.applyLighting(settings, color: color) { await preview.stopAndWait() }
+            })
+    }
+
     @ViewBuilder private var detail: some View {
         let keys = keyLabels.keys(for: keyboard)
         switch section {
         case .lighting:
-            LightingView(keys: keys, keyboard: keyboard, saved: model.lighting,
-                         canPreview: keyboard != nil && model.session != nil, preview: preview)
+            LightingView(keys: keys, keyboard: keyboard ?? model.cableModel, saved: model.savedLighting,
+                         canPreview: keyboard != nil && model.session != nil && !model.cableBusy, preview: preview,
+                         save: cableSave)
         case .keys, .macros:
             PendingSectionView(keys: keys, keyboard: keyboard)
         case .keyboard:

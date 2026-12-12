@@ -59,8 +59,11 @@ final class FakeCableTransport: CableTransport, @unchecked Sendable {
     var longReplies = false
     /// What a GET answers after this SET command, as an error.
     var failGet: [UInt8: any Error] = [:]
+    /// Every GET after the first 0x04 throws this (the keyboard stops answering mid-save).
+    var failGetsAfterWrite: (any Error)?
     /// Virtual time each SET and GET takes.
     var latency = Duration.zero
+    private var wroteLighting = false
 
     init(clock: VirtualClock, backupRoot: URL? = nil, block: [UInt8] = realF99ProBlock,
          palette: [UInt8] = Array(realF99ProReceiverPalettes.prefix(483))) {
@@ -81,6 +84,7 @@ final class FakeCableTransport: CableTransport, @unchecked Sendable {
             _frames.append(bytes)
             _entries.append(Entry(call: .set(bytes[1]), at: clock.now(), backups: backupCount()))
             lastSet = bytes
+            if bytes[1] == 0x04 { wroteLighting = true }
             guard !ignoresWrites else { return }
             if bytes[1] == 0x04 {
                 block = Array(bytes[8..<136])
@@ -100,6 +104,7 @@ final class FakeCableTransport: CableTransport, @unchecked Sendable {
             guard let set = lastSet else { return .success([]) }
             let command = set[1]
             if let error = failGet[command] { return .failure(error) }
+            if wroteLighting, let error = failGetsAfterWrite { return .failure(error) }
             if let raw = replyOverride[command] { return .success(raw) }
             let data: [UInt8] = switch command {
             case 0x82: modelCode

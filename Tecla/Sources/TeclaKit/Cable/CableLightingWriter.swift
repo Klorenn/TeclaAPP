@@ -39,12 +39,31 @@ public struct CableTiming: Sendable {
                                              idleRequired: .milliseconds(400), idleGiveUp: .seconds(10))
 }
 
-/// Talks to the keyboard over its cable, one exchange at a time in call order. Every frame
-/// passes `CableSafetyGate` with the identity read on this connection (one writer per
-/// connection), nothing is sent while the user types, SETs are ≥ 30 ms apart, and each GET
-/// follows its SET at once, without retries.
+/// A lighting block and palette as the keyboard holds them.
+public struct CableLighting: Equatable, Sendable {
+    public let block: [UInt8]
+    public let palette: [UInt8]
+
+    public init(block: [UInt8], palette: [UInt8]) {
+        self.block = block
+        self.palette = palette
+    }
+}
+
+/// Talks to the keyboard over its cable, one call at a time in call order. Every frame passes
+/// `CableSafetyGate` with the identity read on this connection (one writer per connection),
+/// nothing is sent while the user types, SETs are ≥ 30 ms apart, and each GET follows its SET at
+/// once, without retries.
+///
+/// Saving (`apply`) is read, back up, modify, write, reread: 0x84 and 0x8A; a backup of both
+/// (channel `cable`, never overwriting); 100 ms, 0x04; 100 ms, 0x0A only for a single colour that
+/// fits the palette; 100 ms, 0x84 and 0x8A again, compared byte by byte with what was written.
 public actor CableLightingWriter {
     public private(set) var identity: Identity?
+    /// What the last successful `apply` wrote and read back.
+    public private(set) var lastConfirmed: CableLighting?
+    /// SETs handed to the transport on this connection.
+    private var setsStarted = 0
     public var model: KeyboardModel? { identity.flatMap { ModelCatalog.model(for: $0.code) } }
     /// The identified model shares the F99 Pro's effect list and block layout.
     public var canWriteLighting: Bool { model.map(CableSafetyGate.writableModels.contains) ?? false }
@@ -90,6 +109,89 @@ public actor CableLightingWriter {
         let data = try await exchange(.battery, length: 2)
         guard let status = BatteryStatus.fromCable(data) else { throw CableError.unexpectedReply(command: 0x87) }
         return status
+    }
+
+    /// The lighting block (0x84) and the palette (0x8A), for a listed model only.
+    public func read() async throws -> (block: [UInt8], palette: [UInt8]) {
+        try await acquire()
+        defer { release() }
+        try requireWritableModel()
+        let current = try await readLighting()
+        return (current.block, current.palette)
+    }
+
+    /// Saves `settings` (and, for a single colour, `color` in slot 0 of the mode's palette group)
+    /// and returns the folder of the backup made before the first write.
+    ///
+    /// Nothing is written unless: the identity read by cable is a listed model; the effect is in
+    /// the F99 Pro list; brightness is 0…9 and speed 0…4; the block read has the marker and a mode
+    /// whose entry fits; the palette read is 483 bytes; and the backup was saved. Only the bytes
+    /// of PCH §6.3 and §7.9.4 change. The palette is written only when `color` is given, the
+    /// settings are single colour, the mode has levels (not 0, 19, 275, 277) and
+    /// `21·mode + 2 < 483`; the reread palette is compared only then.
+    public func apply(_ settings: LightingSettings, color: (UInt8, UInt8, UInt8)?) async throws -> URL {
+        try await acquire()
+        defer { release() }
+        let (identity, model) = try requireWritableModel()
+        guard LightingSummary.knownEffects.contains(settings.mode) else {
+            throw CableError.effectNotAllowed(settings.mode)
+        }
+        guard (0...LightingSettings.maxBrightness).contains(settings.brightness),
+              (0...LightingSettings.maxSpeed).contains(settings.speed)
+        else { throw CableError.settingsOutOfRange }
+
+        let current = try await readLighting()
+        guard LightingSettings.parse(current.block) != nil else { throw CableError.badBlock }
+        guard current.palette.count == CableRequest.paletteLength else { throw CableError.badPalette }
+        let block: [UInt8]
+        do {
+            block = try settings.applied(to: current.block)
+        } catch {
+            throw CableError.badBlock
+        }
+        let mode = settings.mode
+        let paletteColor = settings.multicolor || LightingSettings.modesWithoutLevels.contains(mode)
+            || 21 * mode + 2 >= CableRequest.paletteLength ? nil : color
+        let palette = paletteColor.map { LightingSettings.palette(current.palette, settingColor: $0, mode: mode) }
+
+        let folder = try backups.save(
+            identity: identity, model: model, blocks: ["lighting": current.block, "palette": current.palette],
+            lighting: LightingSummary.parse(current.block, palette: current.palette), date: Date(), channel: .cable)
+
+        // Once a write has been handed to the transport, any failure means the keyboard may hold
+        // part of the change. Before that (typing, cancelled) nothing was written: the cause stands.
+        let setsBefore = setsStarted
+        do {
+            try await send(.writeLighting(block), settle: timing.writeSettle)
+            if let palette { try await send(.writePalette(palette), settle: timing.writeSettle) }
+            let rereadBlock = try await exchange(.readLighting, length: CableRequest.blockLength, settle: timing.writeSettle)
+            guard rereadBlock == block else { throw CableError.writeNotConfirmed(backup: folder, mismatch: true) }
+            let rereadPalette = try await exchange(.readPalette, length: CableRequest.paletteLength)
+            if let palette, rereadPalette != palette {
+                throw CableError.writeNotConfirmed(backup: folder, mismatch: true)
+            }
+            lastConfirmed = CableLighting(block: rereadBlock, palette: rereadPalette)
+        } catch {
+            if case CableError.writeNotConfirmed = error { throw error }
+            guard setsStarted > setsBefore else { throw error }
+            throw CableError.writeNotConfirmed(backup: folder, mismatch: false)
+        }
+        return folder
+    }
+
+    /// The identity, and its model if it shares the F99 Pro's effect list.
+    @discardableResult
+    private func requireWritableModel() throws -> (Identity, KeyboardModel) {
+        guard let identity else { throw CableError.notIdentified }
+        guard let model = ModelCatalog.model(for: identity.code), CableSafetyGate.writableModels.contains(model)
+        else { throw CableError.modelNotSupported }
+        return (identity, model)
+    }
+
+    private func readLighting() async throws -> CableLighting {
+        let block = try await exchange(.readLighting, length: CableRequest.blockLength)
+        let palette = try await exchange(.readPalette, length: CableRequest.paletteLength)
+        return CableLighting(block: block, palette: palette)
     }
 
     // MARK: - Turns
@@ -144,6 +246,7 @@ public actor CableLightingWriter {
         try await waitUntilIdle()  // last, so typing during the gap still holds the send back
         try Task.checkCancellation()
         lastSetAt = clock.now()
+        setsStarted += 1
         do {
             try await transport.setFeature(bytes)
         } catch {

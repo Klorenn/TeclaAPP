@@ -14,9 +14,10 @@ enum StatusFile {
         var lines = [
             "Estado: \(StatusFormatter.detail(model.state, battery: model.currentBattery))",
             "Batería: \(model.currentBattery.map { "\($0.percent) %\($0.isCharging ? " (cargando)" : "")" } ?? "—")",
-            "Modelo: \(model.identity.map { "\($0.code.hex) · firmware \($0.firmware.map { String(format: "%02X", $0) }.joined(separator: " "))" } ?? "—")",
+            "Modelo: \(model.currentIdentity.map { "\($0.code.hex) · firmware \(firmware($0))" } ?? "—")",
             "Cable: \(cable(model))",
-            "Luces: \(model.lighting.map { "\($0.effectName) (\($0.effect)), brillo \($0.brightness), velocidad \($0.speed)" } ?? "—")",
+            "Luces: \(model.savedLighting.map { "\($0.effectName) (\($0.effect)), brillo \($0.brightness), velocidad \($0.speed)" } ?? "—")",
+            "Último guardado por cable: \(model.lastCableSave ?? "—")",
         ]
         if let message = model.message { lines.append("Aviso: \(message)") }
         if let message = model.cableMessage { lines.append("Aviso del cable: \(message)") }
@@ -24,6 +25,11 @@ enum StatusFile {
         lines.append("Últimas tramas:")
         lines.append(contentsOf: model.diagnostics.suffix(30))
         return lines.joined(separator: "\n") + "\n"
+    }
+
+    /// The receiver reports it; by cable it is not read («—»).
+    private static func firmware(_ identity: Identity) -> String {
+        identity.firmware.isEmpty ? "—" : identity.firmware.map { String(format: "%02X", $0) }.joined(separator: " ")
     }
 
     /// «03 00 00 00 01 58 (AULA F99 Pro)», «conectado, sin identificar» or «—».

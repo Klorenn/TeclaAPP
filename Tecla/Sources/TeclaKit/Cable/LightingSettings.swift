@@ -1,3 +1,13 @@
+public enum LightingSettingsError: Error, Equatable, Sendable {
+    case wrongBlockLength(Int)
+    /// No `FF FF` or `FF F0` in the block (the HUB stops with «Configuration table is incorrect»).
+    case noMarker
+    /// Brightness outside 0…9, speed outside 0…4, or a mode that is not 16 bits.
+    case outOfRange
+    /// The mode's two bytes would fall past the end of the block.
+    case entryOutsideBlock(mode: Int)
+}
+
 /// Effect, brightness, speed and multicolour of the 128-byte lighting block, as the official HUB
 /// reads and writes them (PCH §5.4–5.5, §6.2–6.3). The same block comes over the receiver (0x44)
 /// and the cable (0x84).
@@ -76,6 +86,38 @@ public struct LightingSettings: Equatable, Sendable {
         let mode = mode(of: block)
         guard !modesWithoutLevels.contains(mode), let entry = entry(of: mode, in: block) else { return nil }
         return Int(block[entry.speed] & 0x0F)
+    }
+
+    /// `block` with these settings, every other byte as it was (PCH §6.2–6.3): bytes 9–10 = mode
+    /// (big-endian) and, except for `modesWithoutLevels`, `[c+2m−2]` = brightness and `[c+2m−1]` =
+    /// speed << 4 | (7 if multicolour, else 0). Brightness above 9 or speed above 4 is refused.
+    public func applied(to block: [UInt8]) throws(LightingSettingsError) -> [UInt8] {
+        guard block.count == Self.blockLength else { throw .wrongBlockLength(block.count) }
+        guard Self.marker(in: block) != nil else { throw .noMarker }
+        guard (0...0xFFFF).contains(mode), (0...Self.maxBrightness).contains(brightness),
+              (0...Self.maxSpeed).contains(speed)
+        else { throw .outOfRange }
+        var written = block
+        written[9] = UInt8(mode >> 8)
+        written[10] = UInt8(mode & 0xFF)
+        guard !Self.modesWithoutLevels.contains(mode) else { return written }
+        guard let entry = Self.entry(of: mode, in: block) else { throw .entryOutsideBlock(mode: mode) }
+        written[entry.brightness] = UInt8(brightness)
+        written[entry.speed] = UInt8(speed << 4 | (multicolor ? Self.multicolorNibble : 0))
+        return written
+    }
+
+    /// `p` with `rgb` in slot 0 of `mode`'s group, `p[21·mode …21·mode+2]`, only while
+    /// `21·mode + 2 < 483` (PCH §7.9.4; never into a receiver palette's trailer); otherwise `p`
+    /// unchanged.
+    public static func palette(_ p: [UInt8], settingColor rgb: (UInt8, UInt8, UInt8), mode: Int) -> [UInt8] {
+        let offset = 21 * mode
+        guard mode >= 0, offset + 2 < min(p.count, CableRequest.paletteLength) else { return p }
+        var palette = p
+        palette[offset] = rgb.0
+        palette[offset + 1] = rgb.1
+        palette[offset + 2] = rgb.2
+        return palette
     }
 
     /// RGB of slot `slot` (0…6) in `mode`'s 21-byte group, `palette[21·mode + 3·slot …]`, if it

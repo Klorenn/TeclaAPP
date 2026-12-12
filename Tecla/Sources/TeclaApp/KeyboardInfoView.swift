@@ -58,7 +58,7 @@ struct KeyboardInfoView: View {
     }
 
     private var lighting: String {
-        guard let lighting = model.lighting else { return "—" }
+        guard let lighting = model.savedLighting else { return "—" }
         return "\(lighting.effectName) · brillo \(lighting.brightness) · velocidad \(lighting.speed)"
     }
 }

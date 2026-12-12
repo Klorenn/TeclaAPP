@@ -28,6 +28,19 @@ final class AppModel {
     private(set) var cableMessage: String?
     /// The cable interface could not be opened for lack of Input Monitoring.
     private(set) var cablePermissionDenied = false
+    /// Lighting block and palette read by cable (0x84, 0x8A), or confirmed by the last save.
+    private(set) var cableLighting: LightingSummary?
+    /// A save by cable is running.
+    private(set) var cableBusy = false
+    /// «Guardado y comprobado», or the error of the last save, while the cable stays connected.
+    private(set) var cableResult: String?
+    private(set) var cableResultIsError = false
+    /// The last save by cable in this run, with its time, for `estado.txt`.
+    private(set) var lastCableSave: String?
+    /// Counts confirmed saves, so the window can reset its draft to what was saved.
+    private(set) var cableSaves = 0
+    /// The user confirmed the first save of this run.
+    var cableSaveConfirmed = false
 
     @ObservationIgnored private let monitor = IOKitDeviceMonitor(openCable: true)
     @ObservationIgnored private var monitorTask: Task<Void, Never>?
@@ -81,6 +94,63 @@ final class AppModel {
 
     /// The identity of whichever link `state` shows.
     var currentIdentity: Identity? { isOnCable ? cableIdentity : identity }
+
+    /// The lighting read by cable when there is one (it comes straight from the keyboard),
+    /// otherwise the receiver's while the state shows the receiver.
+    var savedLighting: LightingSummary? { cableLighting ?? (isOnCable ? nil : lighting) }
+
+    /// A cable is open and identified as a model that shares the F99 Pro's effect list.
+    private var cableModelWritable: Bool {
+        cableWriter != nil && cableModel.map(CableSafetyGate.writableModels.contains) == true
+    }
+
+    /// Whether «Aplicar» can save by cable now: only after the lighting has been read by cable,
+    /// so the controls start from what the keyboard holds.
+    var cableSaveAvailability: CableSaveAvailability {
+        if cableBusy { return .saving }
+        guard cableWriter != nil else { return .needsCable }
+        guard cableIdentity != nil else { return .identifying }
+        guard cableModelWritable else { return .unsupported }
+        return cableLighting == nil ? .reading : .ready
+    }
+
+    /// Saves the lighting by cable: backup, write, reread and compare (`CableLightingWriter`).
+    /// `beforeSending` runs once the save is marked busy and before the first cable send (it
+    /// stops the receiver preview). The result goes to `cableResult` and `lastCableSave`.
+    func applyLighting(_ settings: LightingSettings, color: KeyColor?,
+                       beforeSending: @MainActor () async -> Void) async {
+        guard cableSaveAvailability == .ready, let writer = cableWriter else { return }
+        let current = cableGeneration
+        cableBusy = true
+        cableResult = nil
+        defer { cableBusy = false }
+        await beforeSending()
+        let outcome: String
+        do {
+            let folder = try await writer.apply(settings, color: color.map { ($0.r, $0.g, $0.b) })
+            let confirmed = await writer.lastConfirmed
+            if current == cableGeneration, let confirmed {
+                cableLighting = LightingSummary.parse(confirmed.block, palette: confirmed.palette)
+                cableSaves += 1
+            }
+            outcome = "Guardado y comprobado"
+            cableResultIsError = false
+            lastCableSave = "\(Self.timestamp()) · \(outcome) · copia previa \(folder.lastPathComponent)"
+        } catch {
+            // Shown even if the cable went away meanwhile: it says where the backup is.
+            outcome = ErrorText.message(for: error)
+            cableResultIsError = true
+            lastCableSave = "\(Self.timestamp()) · \(outcome)"
+        }
+        cableResult = outcome
+    }
+
+    private static func timestamp() -> String {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "es_ES")
+        formatter.dateFormat = "yyyy-MM-dd HH:mm:ss"
+        return formatter.string(from: Date())
+    }
 
     func start() {
         guard !started else { return }
@@ -434,19 +504,26 @@ final class AppModel {
         cableID = nil
         cableIdentity = nil
         cableBattery = nil
+        cableLighting = nil
+        cableResult = nil
     }
 
-    /// Identity first (again every 30 s until it answers), then the battery, every 300 s.
+    /// Identity first, then the battery every 300 s and, for a listed model, the lighting once.
+    /// Whatever has not been read yet (or failed, e.g. while the user typed) is tried again
+    /// every 30 s.
     private func runCable(_ writer: CableLightingWriter, _ current: Int) async {
         var lastBattery: ContinuousClock.Instant?
         while current == cableGeneration, !Task.isCancelled {
             if cableIdentity == nil { await identifyCable(writer, current) }
             guard current == cableGeneration else { return }
-            if lastBattery.map({ ContinuousClock.now - $0 >= Self.pollInterval }) ?? true {
-                await pollCableBattery(writer, current)
+            if lastBattery.map({ ContinuousClock.now - $0 >= Self.pollInterval }) ?? true,
+               await pollCableBattery(writer, current) {
                 lastBattery = .now
             }
-            let wait = cableIdentity == nil ? Self.cableIdentifyRetry : Self.pollInterval
+            guard current == cableGeneration else { return }
+            if cableModelWritable, cableLighting == nil { await readCableLighting(writer, current) }
+            let pending = cableIdentity == nil || lastBattery == nil || (cableModelWritable && cableLighting == nil)
+            let wait = pending ? Self.cableIdentifyRetry : Self.pollInterval
             do { try await Task.sleep(for: wait) } catch { return }
         }
     }
@@ -463,17 +540,34 @@ final class AppModel {
         }
     }
 
-    private func pollCableBattery(_ writer: CableLightingWriter, _ current: Int) async {
+    private func readCableLighting(_ writer: CableLightingWriter, _ current: Int) async {
+        do {
+            let read = try await writer.read()
+            guard current == cableGeneration, !cableBusy else { return }
+            cableLighting = LightingSummary.parse(read.block, palette: read.palette)
+        } catch CableError.userTyping {
+            // Tried again on the next round.
+        } catch {
+            failCable(error, current)
+        }
+    }
+
+    /// Whether the battery was read. Skipped while a save runs (the writer would queue it
+    /// behind the save anyway).
+    private func pollCableBattery(_ writer: CableLightingWriter, _ current: Int) async -> Bool {
+        guard !cableBusy else { return false }
         do {
             let status = try await writer.readBattery()
-            guard current == cableGeneration else { return }
+            guard current == cableGeneration else { return false }
             cableBattery = status
             if cableModel != nil { cableMessage = nil }
             if let alert = alertPolicy.evaluate(status) { Notifier.send(alert) }
+            return true
         } catch CableError.userTyping {
-            // Ignored until the next read.
+            return false  // tried again in 30 s
         } catch {
             failCable(error, current)
+            return false
         }
     }
 
