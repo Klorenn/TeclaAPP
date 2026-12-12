@@ -33,6 +33,22 @@ struct Captures {
         }
     }
 
+    /// The settings header's battery: gauge, percent and estimate line, light mode, one fixed
+    /// frame of the charging shine.
+    @Test func batteryBadge() throws {
+        _ = NSApplication.shared
+        try FileManager.default.createDirectory(at: Self.folder, withIntermediateDirectories: true)
+        let size = CGSize(width: 240, height: 84)
+        let charging = try render(BatteryCapture(battery: BatteryStatus(percent: 88, isCharging: true),
+                                                 estimate: .timeToFull(40 * 60)),
+                                  size: size, appearance: .aqua)
+        try charging.write(to: Self.folder.appendingPathComponent("bateria-cargando.png"))
+        let discharging = try render(BatteryCapture(battery: BatteryStatus(percent: 88, isCharging: false),
+                                                    estimate: .timeLeft(3 * 86_400)),
+                                     size: size, appearance: .aqua)
+        try discharging.write(to: Self.folder.appendingPathComponent("bateria-descargando.png"))
+    }
+
     private func render(_ view: some View, size: CGSize, appearance: NSAppearance.Name) throws -> Data {
         let host = NSHostingView(rootView: view.frame(width: size.width, height: size.height))
         host.frame = CGRect(origin: .zero, size: size)
@@ -70,5 +86,17 @@ private struct LightingCapture: View {
                          save: cable ? CableSave(availability: .ready, result: "Guardado y comprobado") : .unavailable)
         }
         .background(Color(nsColor: .windowBackgroundColor))
+    }
+}
+
+/// `BatteryBadge` on the window background, with the shine stopped a little past the middle.
+private struct BatteryCapture: View {
+    let battery: BatteryStatus
+    let estimate: BatteryEstimate
+
+    var body: some View {
+        BatteryBadge(battery: battery, estimate: estimate, gaugePhase: 0.6)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(Color(nsColor: .windowBackgroundColor))
     }
 }

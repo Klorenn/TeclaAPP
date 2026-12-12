@@ -22,12 +22,14 @@ private struct MenuLabel: View {
 
     var body: some View {
         let title = StatusFormatter.menuTitle(model.currentBattery)
+        let charging = model.currentBattery?.isCharging == true
         let status = StatusFile.text(for: model)
         HStack(spacing: 4) {
             Image(systemName: "keyboard")
-            Text(title)
+            // The bolt goes inside the Text: the menu bar keeps one image and one text.
+            Text(charging ? "\(title) \(Image(systemName: "bolt.fill"))" : "\(title)")
         }
-        .id(title)
+        .id(title + (charging ? " ⚡" : ""))
         .onAppear { StatusFile.write(status) }
         .onChange(of: status) { _, new in StatusFile.write(new) }
         .onReceive(NotificationCenter.default.publisher(for: .teclaOpenSettings)) { _ in

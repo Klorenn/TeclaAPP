@@ -13,7 +13,7 @@ enum StatusFile {
     static func text(for model: AppModel) -> String {
         var lines = [
             "Estado: \(StatusFormatter.detail(model.state, battery: model.currentBattery))",
-            "Batería: \(model.currentBattery.map { "\($0.percent) %\($0.isCharging ? " (cargando)" : "")" } ?? "—")",
+            "Batería: \(StatusFormatter.batteryText(model.currentBattery, estimate: model.batteryEstimate))",
             "Modelo: \(model.currentIdentity.map { "\($0.code.hex) · firmware \(firmware($0))" } ?? "—")",
             "Cable: \(cable(model))",
             "Luces: \(model.savedLighting.map { "\($0.effectName) (\($0.effect)), brillo \($0.brightness), velocidad \($0.speed)" } ?? "—")",
@@ -21,6 +21,9 @@ enum StatusFile {
         ]
         if let message = model.message { lines.append("Aviso: \(message)") }
         if let message = model.cableMessage { lines.append("Aviso del cable: \(message)") }
+        if !model.recognizedKeyboards.isEmpty {
+            lines.append("Reconocidos: \(model.recognizedKeyboards.map(\.name).joined(separator: ", "))")
+        }
         lines.append("")
         lines.append("Últimas tramas:")
         lines.append(contentsOf: model.diagnostics.suffix(30))

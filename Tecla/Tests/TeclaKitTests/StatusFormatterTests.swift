@@ -1,0 +1,97 @@
+import Foundation
+import Testing
+@testable import TeclaKit
+
+private let minute: TimeInterval = 60
+private let hour: TimeInterval = 3600
+private let day: TimeInterval = 86_400
+
+private let charging88 = BatteryStatus(percent: 88, isCharging: true)
+private let discharging88 = BatteryStatus(percent: 88, isCharging: false)
+private let full100 = BatteryStatus(percent: 100, isCharging: true, isFull: true)
+
+@Test func durationTiers() {
+    // Under 2 h: minutes, in fives.
+    #expect(StatusFormatter.duration(40 * minute) == "unos 40 min")
+    #expect(StatusFormatter.duration(42 * minute) == "unos 40 min")
+    #expect(StatusFormatter.duration(43 * minute) == "unos 45 min")
+    #expect(StatusFormatter.duration(1 * minute) == "unos 5 min")
+    #expect(StatusFormatter.duration(0) == "unos 5 min")
+    #expect(StatusFormatter.duration(115 * minute) == "unos 115 min")
+    // Under 48 h: hours.
+    #expect(StatusFormatter.duration(118 * minute) == "unas 2 h")
+    #expect(StatusFormatter.duration(5 * hour) == "unas 5 h")
+    #expect(StatusFormatter.duration(5 * hour + 20 * minute) == "unas 5 h")
+    #expect(StatusFormatter.duration(47 * hour) == "unas 47 h")
+    // From there: days.
+    #expect(StatusFormatter.duration(47 * hour + 40 * minute) == "unos 2 días")
+    #expect(StatusFormatter.duration(48 * hour) == "unos 2 días")
+    #expect(StatusFormatter.duration(3 * day) == "unos 3 días")
+    #expect(StatusFormatter.duration(14 * day) == "unos 14 días")
+}
+
+@Test func spokenDurationSpellsTheUnitsOut() {
+    #expect(StatusFormatter.duration(40 * minute, spoken: true) == "unos 40 minutos")
+    #expect(StatusFormatter.duration(5 * hour, spoken: true) == "unas 5 horas")
+    #expect(StatusFormatter.duration(3 * day, spoken: true) == "unos 3 días")
+}
+
+/// The four texts of `estado.txt` (and `—` with no reading yet).
+@Test func batteryTexts() {
+    #expect(StatusFormatter.batteryText(charging88, estimate: .timeToFull(40 * minute))
+            == "88 % · cargando · lleno en unos 40 min")
+    #expect(StatusFormatter.batteryText(full100, estimate: .full) == "100 % · cargado")
+    #expect(StatusFormatter.batteryText(discharging88, estimate: .timeLeft(3 * day)) == "88 % · quedan unos 3 días")
+    #expect(StatusFormatter.batteryText(discharging88, estimate: nil) == "88 % · calculando cuánto queda…")
+    #expect(StatusFormatter.batteryText(charging88, estimate: nil) == "88 % · cargando · calculando cuánto falta…")
+    // «Calculando» only once there is a reading.
+    #expect(StatusFormatter.batteryText(nil, estimate: nil) == "—")
+    #expect(StatusFormatter.batteryText(nil, estimate: .timeLeft(3 * day)) == "—")
+    // Full without the estimate saying so: the reading's own flag, or 100 % while charging.
+    #expect(StatusFormatter.batteryText(full100, estimate: nil) == "100 % · cargado")
+    #expect(StatusFormatter.batteryText(BatteryStatus(percent: 100, isCharging: true), estimate: nil) == "100 % · cargado")
+    // An estimate of the other direction is never shown.
+    #expect(StatusFormatter.batteryText(discharging88, estimate: .timeToFull(40 * minute))
+            == "88 % · calculando cuánto queda…")
+}
+
+/// The line under the percentage, in the settings header and in the menu.
+@Test func batteryLines() {
+    #expect(StatusFormatter.batteryLine(charging88, estimate: .timeToFull(40 * minute)) == "Cargando · lleno en unos 40 min")
+    #expect(StatusFormatter.batteryLine(charging88, estimate: nil) == "Cargando · calculando cuánto falta…")
+    #expect(StatusFormatter.batteryLine(full100, estimate: .full) == "Cargado")
+    #expect(StatusFormatter.batteryLine(discharging88, estimate: .timeLeft(3 * day)) == "Quedan unos 3 días")
+    #expect(StatusFormatter.batteryLine(discharging88, estimate: nil) == "Calculando cuánto queda…")
+    #expect(StatusFormatter.batteryLine(nil, estimate: nil) == nil)
+}
+
+@Test func batteryAccessibilityLabels() {
+    #expect(StatusFormatter.batteryAccessibilityLabel(charging88, estimate: .timeToFull(40 * minute))
+            == "Batería 88 %, cargando, lleno en unos 40 minutos")
+    #expect(StatusFormatter.batteryAccessibilityLabel(charging88, estimate: nil) == "Batería 88 %, cargando")
+    #expect(StatusFormatter.batteryAccessibilityLabel(full100, estimate: .full) == "Batería 100 %, cargada")
+    #expect(StatusFormatter.batteryAccessibilityLabel(discharging88, estimate: .timeLeft(3 * day))
+            == "Batería 88 %, quedan unos 3 días")
+    #expect(StatusFormatter.batteryAccessibilityLabel(discharging88, estimate: nil) == "Batería 88 %")
+}
+
+@Test func menuTitleLeavesTheBoltToTheIcon() {
+    #expect(StatusFormatter.menuTitle(nil) == "—")
+    #expect(StatusFormatter.menuTitle(charging88) == "88 %")
+    #expect(StatusFormatter.menuTitle(discharging88) == "88 %")
+}
+
+@Test func recognizedKeyboardDetail() {
+    #expect(StatusFormatter.detail(.recognized("AULA HERO 68 HE", wireless: false), battery: nil)
+            == "AULA HERO 68 HE · reconocido · Tecla aún no puede configurarlo")
+    #expect(StatusFormatter.detail(.recognized("Teclado AULA (0C45:FEFE)", wireless: true), battery: nil)
+            == "Teclado AULA (0C45:FEFE) · reconocido · Tecla aún no puede configurarlo")
+}
+
+/// Cable 0x87 flags: charging 0x10, full 0x01.
+@Test func cableBatteryCarriesTheFullFlag() {
+    #expect(BatteryStatus.fromCable([100, 0x11]) == BatteryStatus(percent: 100, isCharging: true, isFull: true))
+    #expect(BatteryStatus.fromCable([88, 0x10])?.isFull == false)
+    // Readings without the flag (receiver, older call sites) default to not full.
+    #expect(BatteryStatus(percent: 88, isCharging: true).isFull == false)
+}

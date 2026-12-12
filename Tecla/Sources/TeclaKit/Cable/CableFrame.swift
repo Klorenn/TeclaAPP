@@ -130,9 +130,9 @@ extension Identity {
 
 extension BatteryStatus {
     /// Data of the cable battery reply, `[level, flags]`: charging is `0x10`, full is `0x01`
-    /// (PCH §10; «full» has no place in `BatteryStatus`). A level above 100 is not one.
+    /// (PCH §10). A level above 100 is not one.
     public static func fromCable(_ data: [UInt8]) -> BatteryStatus? {
         guard data.count >= 2, data[0] <= 100 else { return nil }
-        return BatteryStatus(percent: Int(data[0]), isCharging: data[1] & 0x10 != 0)
+        return BatteryStatus(percent: Int(data[0]), isCharging: data[1] & 0x10 != 0, isFull: data[1] & 0x01 != 0)
     }
 }

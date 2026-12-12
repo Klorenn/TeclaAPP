@@ -65,7 +65,8 @@ struct SettingsWindow: View {
             .navigationSplitViewColumnWidth(min: 180, ideal: 200, max: 260)
         } detail: {
             VStack(spacing: 0) {
-                StatusHeader(state: model.state, battery: model.currentBattery, message: model.currentMessage)
+                StatusHeader(state: model.state, battery: model.currentBattery, message: model.currentMessage,
+                             estimate: model.batteryEstimate)
                 Divider()
                 detail
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -118,6 +119,7 @@ struct StatusHeader: View {
     let state: KeyboardState
     let battery: BatteryStatus?
     let message: String?
+    var estimate: BatteryEstimate? = nil
 
     var body: some View {
         HStack(alignment: .center, spacing: 14) {
@@ -140,7 +142,7 @@ struct StatusHeader: View {
                 }
             }
             Spacer(minLength: 16)
-            BatteryBadge(battery: battery)
+            BatteryBadge(battery: battery, estimate: estimate)
         }
         .padding(.horizontal, 24)
         .padding(.vertical, 14)
@@ -155,6 +157,7 @@ struct StatusHeader: View {
         case .noReceiver: "Sin receptor"
         case .cable(let model): model?.displayName ?? "Conectado por cable"
         case .noPermission: "Falta permiso de Monitorización de entrada"
+        case .recognized(let name, _): name
         }
     }
 
@@ -165,46 +168,43 @@ struct StatusHeader: View {
         case .noReceiver: "Conecta el receptor 2.4G del teclado"
         case .cable(let model): model == nil ? "Cable USB · identificando el teclado…" : "Cable USB"
         case .noPermission: "Ajustes del Sistema → Privacidad y seguridad → Monitorización de entrada"
+        case .recognized(_, let wireless):
+            (wireless ? "Receptor inalámbrico" : "Cable USB") + " · reconocido · Tecla aún no puede configurarlo"
         }
     }
 }
 
-/// «87 %», or «—» with no reading (never an invented 0 %), and «Cargando».
-private struct BatteryBadge: View {
+/// The gauge and «87 %», or «—» with no reading (never an invented 0 %), and under them the
+/// estimate line: «Cargando · lleno en unos 40 min», «Quedan unos 3 días»…
+struct BatteryBadge: View {
     let battery: BatteryStatus?
+    var estimate: BatteryEstimate? = nil
+    /// A fixed frame of the gauge, for snapshots.
+    var gaugePhase: Double? = nil
 
     var body: some View {
         VStack(alignment: .trailing, spacing: 2) {
             Text("Batería")
                 .font(.caption)
                 .foregroundStyle(.secondary)
-            HStack(spacing: 6) {
+            HStack(spacing: 8) {
                 if let battery {
-                    Image(systemName: symbol(battery))
-                        .symbolRenderingMode(.hierarchical)
+                    BatteryGauge(percent: battery.percent, charging: battery.isCharging, full: battery.isFull,
+                                 phase: gaugePhase)
                 }
                 Text(battery.map { "\($0.percent) %" } ?? "—")
                     .font(.title3.weight(.medium))
                     .monospacedDigit()
             }
-            if battery?.isCharging == true {
-                Label("Cargando", systemImage: "bolt.fill")
+            if let line = StatusFormatter.batteryLine(battery, estimate: estimate) {
+                Text(line)
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
         }
-        .accessibilityElement(children: .combine)
-    }
-
-    private func symbol(_ battery: BatteryStatus) -> String {
-        if battery.isCharging { return "battery.100percent.bolt" }
-        return switch battery.percent {
-        case 88...: "battery.100percent"
-        case 63..<88: "battery.75percent"
-        case 38..<63: "battery.50percent"
-        case 13..<38: "battery.25percent"
-        default: "battery.0percent"
-        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(battery.map { StatusFormatter.batteryAccessibilityLabel($0, estimate: estimate) }
+                            ?? "Batería sin lectura")
     }
 }
 

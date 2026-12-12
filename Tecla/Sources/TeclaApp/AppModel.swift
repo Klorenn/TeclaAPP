@@ -41,6 +41,10 @@ final class AppModel {
     private(set) var cableSaves = 0
     /// The user confirmed the first save of this run.
     var cableSaveConfirmed = false
+    /// AULA keyboards Tecla recognises but cannot configure (`IOKitPresenceWatcher`, never opened).
+    private(set) var recognizedKeyboards: [RecognizedKeyboard] = []
+    /// Time to full or time left, from `batteryHistory` (receiver and cable readings alike).
+    private(set) var batteryEstimate: BatteryEstimate?
 
     @ObservationIgnored private let monitor = IOKitDeviceMonitor(openCable: true)
     @ObservationIgnored private var monitorTask: Task<Void, Never>?
@@ -60,6 +64,9 @@ final class AppModel {
     @ObservationIgnored private var lastAttempt = Date.distantPast
     @ObservationIgnored private var alertPolicy = BatteryAlertPolicy()
     @ObservationIgnored private var diagnosticsLog = DiagnosticsLog()
+    @ObservationIgnored private let presenceWatcher = IOKitPresenceWatcher()
+    @ObservationIgnored private var presenceTask: Task<Void, Never>?
+    @ObservationIgnored private var batteryHistory = BatteryHistory(url: BatteryHistory.defaultURL)
 
     private static let pollInterval: Duration = .seconds(300)
     private static let identifyRetryDelay: Duration = .seconds(30)
@@ -71,7 +78,7 @@ final class AppModel {
         case .connected, .unknownModel: return receiverState
         default: break
         }
-        guard !cableInterfaces.isEmpty else { return receiverState }
+        guard !cableInterfaces.isEmpty else { return recognizedState ?? receiverState }
         if cablePermissionDenied, cableWriter == nil { return .noPermission }
         return .cable(cableModel)
     }
@@ -163,6 +170,10 @@ final class AppModel {
         let events = monitor.events()
         monitorTask = Task { [weak self] in
             for await event in events { self?.handle(event) }
+        }
+        let keyboards = presenceWatcher.keyboards()
+        presenceTask = Task { [weak self] in
+            for await list in keyboards { self?.recognizedKeyboards = list }
         }
     }
 
@@ -285,6 +296,7 @@ final class AppModel {
 
     private func apply(_ status: BatteryStatus) {
         battery = status
+        recordBattery(status)
         if let alert = alertPolicy.evaluate(status) { Notifier.send(alert) }
     }
 
@@ -510,15 +522,16 @@ final class AppModel {
         cableResult = nil
     }
 
-    /// Identity first, then the battery every 300 s and, for a listed model, the lighting once
-    /// (again after a save that could not be confirmed). Wakes every 30 s, so whatever has not
-    /// been read yet (or failed, e.g. while the user typed) is tried again within 30 s.
+    /// Identity first, then the battery every 300 s (60 s while charging, `BatteryPolling`) and,
+    /// for a listed model, the lighting once (again after a save that could not be confirmed).
+    /// Wakes every 30 s, so whatever has not been read yet (or failed, e.g. while the user
+    /// typed) is tried again within 30 s.
     private func runCable(_ writer: CableLightingWriter, _ current: Int) async {
         var lastBattery: ContinuousClock.Instant?
         while current == cableGeneration, !Task.isCancelled {
             if cableIdentity == nil { await identifyCable(writer, current) }
             guard current == cableGeneration else { return }
-            if lastBattery.map({ ContinuousClock.now - $0 >= Self.pollInterval }) ?? true,
+            if lastBattery.map({ ContinuousClock.now - $0 >= cablePollInterval }) ?? true,
                await pollCableBattery(writer, current) {
                 lastBattery = .now
             }
@@ -560,6 +573,7 @@ final class AppModel {
             let status = try await writer.readBattery()
             guard current == cableGeneration else { return false }
             cableBattery = status
+            recordBattery(status)
             if cableModel != nil { cableMessage = nil }
             if let alert = alertPolicy.evaluate(status) { Notifier.send(alert) }
             return true
@@ -574,5 +588,26 @@ final class AppModel {
     private func failCable(_ error: any Error, _ current: Int) {
         guard current == cableGeneration, !(error is CancellationError) else { return }
         cableMessage = ErrorText.message(for: error)
+    }
+
+    // MARK: - Recognised keyboards and battery history
+
+    /// The first recognised keyboard, only while neither the receiver nor the cable has one:
+    /// no receiver, or no permission with no receiver seen (nothing to open anyway).
+    private var recognizedState: KeyboardState? {
+        guard let keyboard = recognizedKeyboards.first,
+              receiverState == .noReceiver || (receiverState == .noPermission && receiverID == nil)
+        else { return nil }
+        return .recognized(keyboard.name, wireless: keyboard.wireless)
+    }
+
+    /// Every 60 s while the cable battery charges, 300 s otherwise (`BatteryPolling`).
+    private var cablePollInterval: Duration { BatteryPolling.cableInterval(cableBattery) }
+
+    /// Offers every reading, repeats included, to the history (its own rule decides what is
+    /// stored) and refreshes the estimate.
+    private func recordBattery(_ status: BatteryStatus, now: Date = Date()) {
+        batteryHistory.append(BatterySample(status, at: now))
+        batteryEstimate = ChargeEstimator.estimate(batteryHistory.samples, now: now)
     }
 }

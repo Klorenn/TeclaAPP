@@ -85,9 +85,9 @@ private func allZero(_ bytes: [UInt8], _ range: Range<Int>) -> Bool { bytes[rang
 /// PCH §10: battery data `[level, flags]`, charging = 0x10, full = 0x01; above 100 is not a level.
 @Test func cableBatteryParsing() {
     #expect(BatteryStatus.fromCable([88, 0x10]) == BatteryStatus(percent: 88, isCharging: true))
-    #expect(BatteryStatus.fromCable([100, 0x11]) == BatteryStatus(percent: 100, isCharging: true))
+    #expect(BatteryStatus.fromCable([100, 0x11]) == BatteryStatus(percent: 100, isCharging: true, isFull: true))
     #expect(BatteryStatus.fromCable([42, 0x00]) == BatteryStatus(percent: 42, isCharging: false))
-    #expect(BatteryStatus.fromCable([100, 0x01]) == BatteryStatus(percent: 100, isCharging: false))
+    #expect(BatteryStatus.fromCable([100, 0x01]) == BatteryStatus(percent: 100, isCharging: false, isFull: true))
     #expect(BatteryStatus.fromCable([101, 0x10]) == nil)
     #expect(BatteryStatus.fromCable([0xFF, 0x00]) == nil)
     #expect(BatteryStatus.fromCable([50]) == nil)

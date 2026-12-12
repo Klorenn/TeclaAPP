@@ -36,6 +36,7 @@ struct KeyboardInfoView: View {
         case .connected(let keyboard): keyboard.displayName
         case .cable(let keyboard?): keyboard.displayName
         case .unknownModel: "Desconocido"
+        case .recognized(let name, _): name
         default: "—"
         }
     }
@@ -54,6 +55,7 @@ struct KeyboardInfoView: View {
         case .cable: "Cable USB"
         case .noReceiver: "Sin receptor"
         case .noPermission: "Sin permiso de Monitorización de entrada"
+        case .recognized(_, let wireless): (wireless ? "Receptor inalámbrico" : "Cable USB") + " · solo reconocido"
         }
     }
 

@@ -16,10 +16,13 @@ public struct Identity: Equatable, Sendable {
 public struct BatteryStatus: Equatable, Sendable {
     public let percent: Int
     public let isCharging: Bool
+    /// The keyboard says it is full. Only the cable reply (0x87, flag 0x01) sets it so far.
+    public let isFull: Bool
 
-    public init(percent: Int, isCharging: Bool) {
+    public init(percent: Int, isCharging: Bool, isFull: Bool = false) {
         self.percent = percent
         self.isCharging = isCharging
+        self.isFull = isFull
     }
 
     /// Reply to `Request.battery` (command 0x4A).

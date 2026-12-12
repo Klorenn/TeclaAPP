@@ -54,7 +54,7 @@ import Testing
 @Test func statusTexts() {
     #expect(StatusFormatter.menuTitle(nil) == "—")
     #expect(StatusFormatter.menuTitle(.init(percent: 87, isCharging: false)) == "87 %")
-    #expect(StatusFormatter.menuTitle(.init(percent: 87, isCharging: true)) == "87 % ⚡")
+    #expect(StatusFormatter.menuTitle(.init(percent: 87, isCharging: true)) == "87 %")
     #expect(StatusFormatter.detail(.connected(.f99Pro), battery: .init(percent: 87, isCharging: true))
             == "AULA F99 Pro · receptor 2.4G · 87 % · cargando")
     #expect(StatusFormatter.detail(.connected(.f99Pro), battery: nil) == "AULA F99 Pro · receptor 2.4G")

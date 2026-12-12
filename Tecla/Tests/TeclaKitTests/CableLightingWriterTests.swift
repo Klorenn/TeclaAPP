@@ -30,7 +30,7 @@ private func makeWriter(_ transport: FakeCableTransport, _ clock: VirtualClock, 
     transport.batteryData = [100, 0x11]
     transport.longReplies = true
     let writer = makeWriter(transport, clock)
-    #expect(try await writer.readBattery() == BatteryStatus(percent: 100, isCharging: true))
+    #expect(try await writer.readBattery() == BatteryStatus(percent: 100, isCharging: true, isFull: true))
     #expect(transport.setCommands == [0x87])
 }
 
