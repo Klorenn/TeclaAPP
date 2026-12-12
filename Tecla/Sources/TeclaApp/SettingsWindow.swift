@@ -10,12 +10,12 @@ enum SettingsSection: String, CaseIterable, Identifiable, Hashable {
 
     var title: String {
         switch self {
-        case .lighting: "Iluminación"
-        case .keys: "Teclas"
-        case .macros: "Macros"
-        case .keyboard: "Teclado"
-        case .backups: "Copias"
-        case .diagnostics: "Diagnóstico"
+        case .lighting: tr("Iluminación")
+        case .keys: tr("Teclas")
+        case .macros: tr("Macros")
+        case .keyboard: tr("Teclado")
+        case .backups: tr("Copias")
+        case .diagnostics: tr("Diagnóstico")
         }
     }
 
@@ -159,25 +159,26 @@ struct StatusHeader: View {
     private var title: String {
         switch state {
         case .connected(let model): model.displayName
-        case .unknownModel: "Modelo desconocido"
-        case .connecting: "Buscando el teclado…"
-        case .keyboardAsleep: "Teclado dormido o apagado"
-        case .noReceiver: "Sin receptor"
-        case .cable(let model): model?.displayName ?? "Conectado por cable"
-        case .noPermission: "Falta permiso de Monitorización de entrada"
+        case .unknownModel: tr("Modelo desconocido")
+        case .connecting: tr("Buscando el teclado…")
+        case .keyboardAsleep: tr("Teclado dormido o apagado")
+        case .noReceiver: tr("Sin receptor")
+        case .cable(let model): model?.displayName ?? tr("Conectado por cable")
+        case .noPermission: tr("Falta permiso de Monitorización de entrada")
         case .recognized(let name, _): name
         }
     }
 
     private var subtitle: String {
         switch state {
-        case .connected, .connecting, .keyboardAsleep: "Receptor 2.4G"
-        case .unknownModel(let code): "Receptor 2.4G · código \(code.hex) · solo lectura"
-        case .noReceiver: "Conecta el receptor 2.4G del teclado"
-        case .cable(let model): model == nil ? "Cable USB · identificando el teclado…" : "Cable USB"
-        case .noPermission: "Ajustes del Sistema → Privacidad y seguridad → Monitorización de entrada"
+        case .connected, .connecting, .keyboardAsleep: tr("Receptor 2.4G")
+        case .unknownModel(let code): tr("Receptor 2.4G · código %@ · solo lectura", code.hex)
+        case .noReceiver: tr("Conecta el receptor 2.4G del teclado")
+        case .cable(let model): model == nil ? tr("Cable USB · identificando el teclado…") : tr("Cable USB")
+        case .noPermission: tr("Ajustes del Sistema → Privacidad y seguridad → Monitorización de entrada")
         case .recognized(_, let wireless):
-            (wireless ? "Receptor inalámbrico" : "Cable USB") + " · reconocido · Tecla aún no puede configurarlo"
+            wireless ? tr("Receptor inalámbrico · reconocido · Tecla aún no puede configurarlo")
+                     : tr("Cable USB · reconocido · Tecla aún no puede configurarlo")
         }
     }
 }
@@ -199,7 +200,7 @@ struct BatteryBadge: View {
 
     private func badge(now: Date) -> some View {
         VStack(alignment: .trailing, spacing: 2) {
-            Text("Batería")
+            Text(tr("Batería"))
                 .font(.caption)
                 .foregroundStyle(.secondary)
             HStack(spacing: 8) {
@@ -207,7 +208,7 @@ struct BatteryBadge: View {
                     BatteryGauge(percent: battery.percent, charging: battery.isCharging, full: battery.isFull,
                                  phase: gaugePhase)
                 }
-                Text(battery.map { "\($0.percent) %" } ?? "—")
+                Text(battery.map { StatusFormatter.percent($0.percent) } ?? "—")
                     .font(.title3.weight(.medium))
                     .monospacedDigit()
             }
@@ -219,7 +220,7 @@ struct BatteryBadge: View {
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(battery.map { StatusFormatter.batteryAccessibilityLabel($0, estimate: estimate, now: now) }
-                            ?? "Batería sin lectura")
+                            ?? tr("Batería sin lectura"))
     }
 }
 
@@ -264,8 +265,8 @@ private struct PendingSectionView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 22) {
                 KeyboardStage(keys: keys, notes: KeyboardLayout.isApproximate(for: keyboard)
-                              ? [StageNote(text: "Dibujo aproximado", symbol: "info.circle")] : [])
-                Label("Pendiente de la sesión por cable (plan 2)", systemImage: "cable.connector")
+                              ? [StageNote(text: tr("Dibujo aproximado"), symbol: "info.circle")] : [])
+                Label(tr("Pendiente de la sesión por cable (plan 2)"), systemImage: "cable.connector")
                     .font(.title3)
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity)

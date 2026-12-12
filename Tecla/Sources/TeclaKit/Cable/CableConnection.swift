@@ -22,11 +22,11 @@ public enum CableSaveAvailability: Equatable, Sendable {
     public var note: String? {
         switch self {
         case .ready: nil
-        case .saving: "Guardando en el teclado…"
-        case .needsCable: "Conecta el cable para guardar en el teclado"
-        case .identifying: "Identificando el teclado por el cable…"
-        case .reading: "Leyendo la iluminación del teclado por el cable…"
-        case .unsupported: "Este modelo no admite guardar la iluminación por cable"
+        case .saving: tr("Guardando en el teclado…")
+        case .needsCable: tr("Conecta el cable para guardar en el teclado")
+        case .identifying: tr("Identificando el teclado por el cable…")
+        case .reading: tr("Leyendo la iluminación del teclado por el cable…")
+        case .unsupported: tr("Este modelo no admite guardar la iluminación por cable")
         }
     }
 }
@@ -149,7 +149,7 @@ public final class CableConnection {
                             beforeSending: @MainActor () async -> Void) async -> CableSaveOutcome? {
         guard perKeySaveAvailability == .ready else { return nil }
         let link = link
-        return await save("Colores por tecla", forgetsPerKey: true, beforeSending) {
+        return await save(tr("Colores por tecla"), forgetsPerKey: true, beforeSending) {
             try await link.applyPerKey(colors, ensureCustomMode: true)
         }
     }
@@ -168,7 +168,7 @@ public final class CableConnection {
             guard !closed else { return }
             self.identity = identity
             message = ModelCatalog.model(for: identity.code) == nil
-                ? "Modelo desconocido por cable · código \(identity.code.hex)" : nil
+                ? tr("Modelo desconocido por cable · código %@", identity.code.hex) : nil
         } catch CableError.userTyping {
             // Tried again on the next round, without a message.
         } catch {
@@ -249,8 +249,8 @@ public final class CableConnection {
                 lighting = LightingSummary.parse(receipt.lighting.block, palette: receipt.lighting.palette)
                 if forgetsPerKey, let colors = receipt.perKey { perKey = colors }
             }
-            let text = receipt.wroteAnything ? "Guardado y comprobado" : "Ya estaba así; no se envió nada"
-            let backup = receipt.backup.map { " · copia previa \($0.lastPathComponent)" } ?? ""
+            let text = receipt.wroteAnything ? tr("Guardado y comprobado") : tr("Ya estaba así; no se envió nada")
+            let backup = receipt.backup.map { " · " + tr("copia previa %@", $0.lastPathComponent) } ?? ""
             return CableSaveOutcome(text: text, isError: false, summary: prefix + text + backup)
         } catch {
             if case CableError.writeNotConfirmed = error, !closed {

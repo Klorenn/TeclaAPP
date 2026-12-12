@@ -1,58 +1,65 @@
 import Foundation
 
-/// Spanish messages for every error the session and the transport can throw.
+/// The message for every error the session and the transport can throw, in
+/// `Localization.current`.
 public enum ErrorText {
     public static func message(for error: any Error) -> String {
         switch error {
         case let error as SessionError: message(for: error)
-        case let error as SafetyError: "Bloqueado por seguridad: " + reason(error)
+        case let error as SafetyError: blocked(reason(error))
         case let error as IOKitError: message(for: error)
         case let error as CableError: message(for: error)
-        case let error as CableSafetyError: "Bloqueado por seguridad: " + reason(error)
-        case AppError.notIdentified: "Todavía no se ha identificado el teclado."
-        case AppError.unknownModel: "Modelo desconocido: no se hacen copias."
-        case is CancellationError: "Operación cancelada."
-        default: "Error: " + error.localizedDescription
+        case let error as CableSafetyError: blocked(reason(error))
+        case AppError.notIdentified: tr("Todavía no se ha identificado el teclado.")
+        case AppError.unknownModel: tr("Modelo desconocido: no se hacen copias.")
+        case is CancellationError: tr("Operación cancelada.")
+        default: tr("Error: %@", error.localizedDescription)
         }
     }
 
     static func message(for error: SessionError) -> String {
         switch error {
-        case .noResponse: "El teclado no responde: puede estar dormido o apagado. Pulsa una tecla y vuelve a intentarlo."
-        case .deviceError: "El teclado contestó con un error."
-        case .disconnected: "El receptor se ha desconectado."
-        case .userTyping: "No se envió nada porque se estaba usando el teclado. Vuelve a intentarlo sin tocarlo."
-        case .blocked(let reason): "Bloqueado por seguridad: " + Self.reason(reason)
+        case .noResponse: tr("El teclado no responde: puede estar dormido o apagado. Pulsa una tecla y vuelve a intentarlo.")
+        case .deviceError: tr("El teclado contestó con un error.")
+        case .disconnected: tr("El receptor se ha desconectado.")
+        case .userTyping: tr("No se envió nada porque se estaba usando el teclado. Vuelve a intentarlo sin tocarlo.")
+        case .blocked(let reason): blocked(Self.reason(reason))
         }
     }
 
     static func message(for error: IOKitError) -> String {
         if error == .notPermitted {
-            return "Falta permiso de Monitorización de entrada: Ajustes del Sistema → Privacidad y seguridad → Monitorización de entrada."
+            return tr("Falta permiso de Monitorización de entrada: Ajustes del Sistema → Privacidad y seguridad → Monitorización de entrada.")
         }
-        return "Error de IOKit \(error.hex) al hablar con el receptor."
+        return tr("Error de IOKit %@ al hablar con el receptor.", error.hex)
     }
 
     static func message(for error: CableError) -> String {
         switch error {
-        case .noResponse: "El teclado no contestó por el cable en 3 s."
-        case .unexpectedReply(let command): "El teclado contestó por el cable algo inesperado al comando \(hex(command))."
+        case .noResponse: tr("El teclado no contestó por el cable en 3 s.")
+        case .unexpectedReply(let command): tr("El teclado contestó por el cable algo inesperado al comando %@.", hex(command))
         case .userTyping: message(for: SessionError.userTyping)
-        case .disconnected: "El cable se ha desconectado."
-        case .transport(let code): "Error de IOKit \(IOKitError(code: code).hex) al hablar con el teclado por el cable."
-        case .blocked(let reason): "Bloqueado por seguridad: " + Self.reason(reason)
-        case .notIdentified: "Todavía no se ha identificado el teclado por el cable. No se ha escrito nada."
-        case .modelNotSupported: "Este modelo no admite guardar la iluminación por cable. No se ha escrito nada."
-        case .effectNotAllowed(let effect): "El efecto \(effect) no está en la lista del F99 Pro. No se ha escrito nada."
-        case .settingsOutOfRange: "El brillo va de 0 a 9 y la velocidad de 0 a 4. No se ha escrito nada."
-        case .badBlock: "El bloque de iluminación leído no tiene la forma esperada. No se ha escrito nada."
-        case .badPalette: "La paleta de colores leída está vacía o no tiene la forma esperada. No se ha escrito nada."
-        case .notSavedWhileTyping: "No se guardó nada porque se estaba usando el teclado. Vuelve a intentarlo sin tocarlo."
+        case .disconnected: tr("El cable se ha desconectado.")
+        case .transport(let code): tr("Error de IOKit %@ al hablar con el teclado por el cable.", IOKitError(code: code).hex)
+        case .blocked(let reason): blocked(Self.reason(reason))
+        case .notIdentified: tr("Todavía no se ha identificado el teclado por el cable. No se ha escrito nada.")
+        case .modelNotSupported: tr("Este modelo no admite guardar la iluminación por cable. No se ha escrito nada.")
+        case .effectNotAllowed(let effect): tr("El efecto %ld no está en la lista del F99 Pro. No se ha escrito nada.", effect)
+        case .settingsOutOfRange: tr("El brillo va de 0 a 9 y la velocidad de 0 a 4. No se ha escrito nada.")
+        case .badBlock: tr("El bloque de iluminación leído no tiene la forma esperada. No se ha escrito nada.")
+        case .badPalette: tr("La paleta de colores leída está vacía o no tiene la forma esperada. No se ha escrito nada.")
+        case .notSavedWhileTyping: tr("No se guardó nada porque se estaba usando el teclado. Vuelve a intentarlo sin tocarlo.")
         case .writeNotConfirmed(let backup, let mismatch):
-            (mismatch ? "Al volver a leerlo, el teclado no tiene exactamente lo que se envió."
-                      : "El guardado se interrumpió y no se pudo comprobar.")
-                + " No se ha reintentado. La copia de lo que tenía antes está en «\(displayPath(backup))»."
+            mismatch
+                ? tr("Al volver a leerlo, el teclado no tiene exactamente lo que se envió. No se ha reintentado. La copia de lo que tenía antes está en «%@».",
+                     displayPath(backup))
+                : tr("El guardado se interrumpió y no se pudo comprobar. No se ha reintentado. La copia de lo que tenía antes está en «%@».",
+                     displayPath(backup))
         }
+    }
+
+    private static func blocked(_ reason: String) -> String {
+        tr("Bloqueado por seguridad: %@", reason)
     }
 
     /// The path with `~` for the home folder.
@@ -65,24 +72,26 @@ public enum ErrorText {
     private static func reason(_ error: CableSafetyError) -> String {
         switch error {
         case .malformedFrame:
-            "la trama por cable no tiene 520 bytes con 0x06 delante."
+            tr("la trama por cable no tiene 520 bytes con 0x06 delante.")
         case .cableCommandNotAllowed(let command):
-            "el comando \(hex(command)) no está permitido por el cable."
+            tr("el comando %@ no está permitido por el cable.", hex(command))
         case .frameShapeNotAllowed(let command):
-            "la trama del comando \(hex(command)) no tiene la forma permitida."
+            tr("la trama del comando %@ no tiene la forma permitida.", hex(command))
         case .modelNotAllowed(let command):
-            "el comando \(hex(command)) solo se permite con un modelo de la lista identificado por cable."
+            tr("el comando %@ solo se permite con un modelo de la lista identificado por cable.", hex(command))
         }
     }
 
     private static func reason(_ error: SafetyError) -> String {
         switch error {
         case .malformedFrame:
-            "la trama no tiene 20 bytes con 0x13 delante y la suma correcta."
+            tr("la trama no tiene 20 bytes con 0x13 delante y la suma correcta.")
         case .commandNotAllowed(let command, let channel):
-            "el comando \(hex(command)) no está permitido por \(channel == .receiver ? "el receptor" : "el cable")."
+            channel == .receiver
+                ? tr("el comando %@ no está permitido por el receptor.", hex(command))
+                : tr("el comando %@ no está permitido por el cable.", hex(command))
         case .frameShapeNotAllowed(let command):
-            "la trama del comando \(hex(command)) no tiene la forma permitida."
+            tr("la trama del comando %@ no tiene la forma permitida.", hex(command))
         }
     }
 

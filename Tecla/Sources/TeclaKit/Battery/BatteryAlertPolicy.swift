@@ -31,11 +31,12 @@ public struct BatteryAlertPolicy: Sendable {
 /// reconnect included. A dip below 100 % while still charging does not notify again: only a
 /// reading that is neither charging nor full ends the charge.
 public struct ChargeCompletePolicy: Sendable {
-    public static let title = "Teclado cargado"
+    public static var title: String { tr("Teclado cargado") }
 
     /// «El AULA F99 Pro ya tiene la batería llena».
     public static func body(model: KeyboardModel?) -> String {
-        "El \(model?.displayName ?? "teclado") ya tiene la batería llena"
+        guard let model else { return tr("El teclado ya tiene la batería llena") }
+        return tr("El %@ ya tiene la batería llena", model.displayName)
     }
 
     /// Keyboards (`BatteryHistory.keyboardKey`) seen charging and not full in this charge.

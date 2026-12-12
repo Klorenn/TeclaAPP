@@ -14,13 +14,13 @@ struct DiagnosticsView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 12) {
-                Text("→ enviada · ← recibida · últimas \(DiagnosticsLog.capacity) tramas")
+                Text(tr("→ enviada · ← recibida · últimas %ld tramas", DiagnosticsLog.capacity))
                     .foregroundStyle(.secondary)
                 Spacer()
                 Button {
                     copy()
                 } label: {
-                    Label("Copiar diagnóstico", systemImage: "doc.on.doc")
+                    Label(tr("Copiar diagnóstico"), systemImage: "doc.on.doc")
                 }
                 .disabled(lines.isEmpty)
             }
@@ -28,8 +28,8 @@ struct DiagnosticsView: View {
             .padding(.vertical, 14)
 
             if lines.isEmpty {
-                ContentUnavailableView("Sin tramas todavía", systemImage: "stethoscope",
-                                       description: Text("Aquí aparecen las tramas 0x13 que van y vienen del receptor."))
+                ContentUnavailableView(tr("Sin tramas todavía"), systemImage: "stethoscope",
+                                       description: Text(tr("Aquí aparecen las tramas 0x13 que van y vienen del receptor.")))
             } else {
                 ScrollViewReader { proxy in
                     ScrollView {
@@ -60,9 +60,9 @@ struct DiagnosticsView: View {
     }
 
     private func copy() {
-        var text = ["Tecla · diagnóstico", StatusFormatter.detail(model.state, battery: model.battery)]
+        var text = [tr("Tecla · diagnóstico"), StatusFormatter.detail(model.state, battery: model.battery)]
         if let identity = model.identity {
-            text.append("Código \(identity.code.hex) · firmware \(ModelCode(bytes: identity.firmware).hex)")
+            text.append(tr("Código %@ · firmware %@", identity.code.hex, ModelCode(bytes: identity.firmware).hex))
         }
         text.append("")
         text += lines

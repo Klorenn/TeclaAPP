@@ -120,16 +120,16 @@ struct LightingView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 22) {
                 KeyboardStage(keys: keys, lighting: draft.isCustom ? nil : draft, painting: painting, notes: stageNotes)
-                SettingsCard("Efecto") { effectGrid }
+                SettingsCard(tr("Efecto")) { effectGrid }
                 VStack(alignment: .leading, spacing: 8) {
                     SettingsCard { levels }
-                    Label("Los cambios se ven en el dibujo. «Aplicar» los guarda en el teclado por el cable, después de hacer una copia de lo que tiene.",
+                    Label(tr("Los cambios se ven en el dibujo. «Aplicar» los guarda en el teclado por el cable, después de hacer una copia de lo que tiene."),
                           systemImage: "info.circle")
                         .font(.callout)
                         .foregroundStyle(.secondary)
                         .padding(.horizontal, 4)
                 }
-                if draft.showsColor { SettingsCard("Color") { colour } }
+                if draft.showsColor { SettingsCard(tr("Color")) { colour } }
                 // The receiver preview (0x88) lights every key one colour: nothing to show on
                 // «Personalizado», where each key has its own.
                 if !draft.isCustom { SettingsCard { previewSwitch } }
@@ -169,17 +169,17 @@ struct LightingView: View {
     private var stageNotes: [StageNote] {
         var notes: [StageNote] = []
         if KeyboardLayout.isApproximate(for: keyboard) {
-            notes.append(StageNote(text: "Dibujo aproximado", symbol: "info.circle"))
+            notes.append(StageNote(text: tr("Dibujo aproximado"), symbol: "info.circle"))
         }
         if draft.isCustom { return notes + customNotes }
         if saved == nil {
-            notes.append(StageNote(text: "Sin datos del teclado: se muestra un ejemplo", symbol: "questionmark.circle"))
+            notes.append(StageNote(text: tr("Sin datos del teclado: se muestra un ejemplo"), symbol: "questionmark.circle"))
         }
         if !EffectSimulator.simulatedEffects.contains(draft.effect) {
-            notes.append(StageNote(text: "Efecto aproximado: se muestra con color fijo", symbol: "wand.and.stars"))
+            notes.append(StageNote(text: tr("Efecto aproximado: se muestra con color fijo"), symbol: "wand.and.stars"))
         }
         if draft.effect == EffectSimulator.reactiveEffect {
-            notes.append(StageNote(text: "Haz clic en una tecla para encenderla", symbol: "hand.tap"))
+            notes.append(StageNote(text: tr("Haz clic en una tecla para encenderla"), symbol: "hand.tap"))
         }
         return notes
     }
@@ -188,18 +188,18 @@ struct LightingView: View {
     private var customNotes: [StageNote] {
         guard keyMap != nil, savedPerKey != nil else {
             return switch save.perKeyAvailability {
-            case .needsCable: [StageNote(text: "Conecta el cable para ver y pintar las teclas", symbol: "cable.connector")]
-            case .unsupported: [StageNote(text: "Este modelo no admite colores por tecla", symbol: "exclamationmark.triangle")]
+            case .needsCable: [StageNote(text: tr("Conecta el cable para ver y pintar las teclas"), symbol: "cable.connector")]
+            case .unsupported: [StageNote(text: tr("Este modelo no admite colores por tecla"), symbol: "exclamationmark.triangle")]
             default: save.perKeyReadError.map {
-                [StageNote(text: "No se pudieron leer los colores de las teclas: \($0) Se vuelve a intentar cada 30 s.",
+                [StageNote(text: tr("No se pudieron leer los colores de las teclas: %@ Se vuelve a intentar cada 30 s.", $0),
                            symbol: "exclamationmark.triangle")]
-            } ?? [StageNote(text: "Leyendo los colores de las teclas por el cable…", symbol: "hourglass")]
+            } ?? [StageNote(text: tr("Leyendo los colores de las teclas por el cable…"), symbol: "hourglass")]
             }
         }
-        var notes = [StageNote(text: "Haz clic en una tecla para pintarla; arrastra para pintar varias",
+        var notes = [StageNote(text: tr("Haz clic en una tecla para pintarla; arrastra para pintar varias"),
                                symbol: "paintbrush.pointed")]
         if keys.contains(where: { PerKeyDraft.index(of: $0, in: keyMap) == nil }) {
-            notes.append(StageNote(text: "Las teclas atenuadas no tienen luz propia en este teclado", symbol: "circle.dashed"))
+            notes.append(StageNote(text: tr("Las teclas atenuadas no tienen luz propia en este teclado"), symbol: "circle.dashed"))
         }
         return notes
     }
@@ -269,7 +269,7 @@ struct LightingView: View {
     @ViewBuilder private var levels: some View {
         if draft.isCustom {
             // The firmware ignores brightness and speed on «Personalizado».
-            Label("En Personalizado cada tecla guarda su propio color", systemImage: "paintpalette")
+            Label(tr("En Personalizado cada tecla guarda su propio color"), systemImage: "paintpalette")
                 .foregroundStyle(.secondary)
                 .frame(maxWidth: .infinity, alignment: .leading)
         } else {
@@ -279,9 +279,9 @@ struct LightingView: View {
 
     private var sliders: some View {
         Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 14) {
-            levelRow("Brillo", value: $draft.brightness, max: EffectSimulator.maxBrightness,
+            levelRow(tr("Brillo"), value: $draft.brightness, max: EffectSimulator.maxBrightness,
                      low: "sun.min", high: "sun.max", enabled: draft.usesBrightness)
-            levelRow("Velocidad", value: $draft.speed, max: EffectSimulator.maxSpeed,
+            levelRow(tr("Velocidad"), value: $draft.speed, max: EffectSimulator.maxSpeed,
                      low: "tortoise", high: "hare", enabled: draft.usesSpeed)
         }
     }
@@ -297,7 +297,7 @@ struct LightingView: View {
                                       set: { value.wrappedValue = Int($0.rounded()) }),
                        in: 0...Double(max), step: 1)
                     .accessibilityLabel(title)
-                    .accessibilityValue("\(value.wrappedValue) de \(max)")
+                    .accessibilityValue(tr("%ld de %ld", value.wrappedValue, max))
                 Image(systemName: high).foregroundStyle(.secondary).frame(width: 24)
             }
             .disabled(!enabled)
@@ -316,16 +316,19 @@ struct LightingView: View {
         var id: String { name }
     }
 
-    private static let swatches = [
-        Swatch(name: "Rojo", color: KeyColor(r: 255, g: 0, b: 0)),
-        Swatch(name: "Naranja", color: KeyColor(r: 255, g: 110, b: 0)),
-        Swatch(name: "Amarillo", color: KeyColor(r: 255, g: 210, b: 0)),
-        Swatch(name: "Verde", color: KeyColor(r: 0, g: 255, b: 0)),
-        Swatch(name: "Turquesa", color: KeyColor(r: 0, g: 230, b: 200)),
-        Swatch(name: "Azul", color: KeyColor(r: 0, g: 70, b: 255)),
-        Swatch(name: "Morado", color: KeyColor(r: 150, g: 0, b: 255)),
-        Swatch(name: "Blanco", color: KeyColor(r: 255, g: 255, b: 255)),
-    ]
+    /// Named in `Localization.current`, so built on each use.
+    private static var swatches: [Swatch] {
+        [
+            Swatch(name: tr("Rojo"), color: KeyColor(r: 255, g: 0, b: 0)),
+            Swatch(name: tr("Naranja"), color: KeyColor(r: 255, g: 110, b: 0)),
+            Swatch(name: tr("Amarillo"), color: KeyColor(r: 255, g: 210, b: 0)),
+            Swatch(name: tr("Verde"), color: KeyColor(r: 0, g: 255, b: 0)),
+            Swatch(name: tr("Turquesa"), color: KeyColor(r: 0, g: 230, b: 200)),
+            Swatch(name: tr("Azul"), color: KeyColor(r: 0, g: 70, b: 255)),
+            Swatch(name: tr("Morado"), color: KeyColor(r: 150, g: 0, b: 255)),
+            Swatch(name: tr("Blanco"), color: KeyColor(r: 255, g: 255, b: 255)),
+        ]
+    }
 
     private var colour: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -336,25 +339,25 @@ struct LightingView: View {
                     }
                 }
                 Divider().frame(height: 22).padding(.horizontal, 6)
-                ColorPicker("Otro color", selection: Binding(get: { Color(draft.color) },
+                ColorPicker(tr("Otro color"), selection: Binding(get: { Color(draft.color) },
                                                              set: { pick(KeyColor($0)) }),
                             supportsOpacity: false)
                     .labelsHidden()
-                    .help("Otro color")
+                    .help(tr("Otro color"))
                 Spacer(minLength: 16)
                 if !draft.isCustom {
-                    Toggle("Multicolor", isOn: $draft.multicolor)
+                    Toggle(tr("Multicolor"), isOn: $draft.multicolor)
                         .toggleStyle(.switch)
                 }
             }
             if draft.isCustom { paintTools }
             Text(draft.isCustom
-                 ? "Elige un color y haz clic en las teclas para pintarlas"
+                 ? tr("Elige un color y haz clic en las teclas para pintarlas")
                  : !draft.savesColor
-                 ? "Este efecto no guarda un color propio; el color elegido se usa en la vista previa."
+                 ? tr("Este efecto no guarda un color propio; el color elegido se usa en la vista previa.")
                  : draft.multicolor
-                 ? "Con «Multicolor» cada tecla lleva su propio color; el color elegido se usa en la vista previa."
-                 : "Todo el teclado del color elegido.")
+                 ? tr("Con «Multicolor» cada tecla lleva su propio color; el color elegido se usa en la vista previa.")
+                 : tr("Todo el teclado del color elegido."))
                 .font(.callout)
                 .foregroundStyle(.secondary)
         }
@@ -363,19 +366,19 @@ struct LightingView: View {
     /// «Pintar» or «Borrar» for clicks and drags, and the whole keyboard at once.
     private var paintTools: some View {
         HStack(spacing: 12) {
-            Picker("Herramienta", selection: $tool) {
-                Label("Pintar", systemImage: "paintbrush.pointed").tag(PerKeyDraft.Tool.paint)
-                Label("Borrar", systemImage: "eraser").tag(PerKeyDraft.Tool.erase)
+            Picker(tr("Herramienta"), selection: $tool) {
+                Label(tr("Pintar"), systemImage: "paintbrush.pointed").tag(PerKeyDraft.Tool.paint)
+                Label(tr("Borrar"), systemImage: "eraser").tag(PerKeyDraft.Tool.erase)
             }
             .pickerStyle(.segmented)
             .labelsHidden()
             .fixedSize()
-            .help("Pintar pone el color elegido; Borrar deja la tecla en negro")
+            .help(tr("Pintar pone el color elegido; Borrar deja la tecla en negro"))
             Spacer(minLength: 16)
-            Button("Pintar todas") { perKey.paintAll(keys, color: draft.color, map: keyMap) }
-                .help("Pinta del color elegido todas las teclas del dibujo")
-            Button("Apagar todas") { perKey.turnOffAll() }
-                .help("Deja todas las teclas en negro")
+            Button(tr("Pintar todas")) { perKey.paintAll(keys, color: draft.color, map: keyMap) }
+                .help(tr("Pinta del color elegido todas las teclas del dibujo"))
+            Button(tr("Apagar todas")) { perKey.turnOffAll() }
+                .help(tr("Deja todas las teclas en negro"))
         }
         .disabled(!canPaint)
     }
@@ -392,15 +395,15 @@ struct LightingView: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .firstTextBaseline, spacing: 12) {
                 VStack(alignment: .leading, spacing: 3) {
-                    Text("Vista previa en el teclado")
+                    Text(tr("Vista previa en el teclado"))
                     Text(canPreview
-                         ? "Pinta todo el teclado del color elegido. Se apaga sola a los 60 s y no se guarda nada."
-                         : "Necesita el teclado conectado por el receptor.")
+                         ? tr("Pinta todo el teclado del color elegido. Se apaga sola a los 60 s y no se guarda nada.")
+                         : tr("Necesita el teclado conectado por el receptor."))
                         .font(.callout)
                         .foregroundStyle(.secondary)
                 }
                 Spacer(minLength: 16)
-                Toggle("Vista previa en el teclado", isOn: Binding(
+                Toggle(tr("Vista previa en el teclado"), isOn: Binding(
                     get: { preview.isActive },
                     set: { $0 ? preview.start(color: draft.color.channels) : preview.stop() }))
                     .toggleStyle(.switch)
@@ -419,36 +422,36 @@ struct LightingView: View {
 
     private var footer: some View {
         HStack(spacing: 12) {
-            Button("Deshacer") {
+            Button(tr("Deshacer")) {
                 draft = savedDraft
                 perKey = savedPerKeyDraft
             }
             .disabled(!hasChanges || availability == .saving)
-            .help("Vuelve los controles a lo leído del teclado; no cambia el teclado")
+            .help(tr("Vuelve los controles a lo leído del teclado; no cambia el teclado"))
             Spacer(minLength: 16)
             footerNote
-            Button("Aplicar") {
+            Button(tr("Aplicar")) {
                 if save.needsConfirmation { confirming = true } else { apply() }
             }
             .buttonStyle(.borderedProminent)
             .disabled(availability != .ready || !hasChanges)
-            .help(draft.isCustom ? "Guarda en el teclado el color de cada tecla"
-                                 : "Guarda en el teclado el efecto, el brillo, la velocidad y el color")
+            .help(draft.isCustom ? tr("Guarda en el teclado el color de cada tecla")
+                                 : tr("Guarda en el teclado el efecto, el brillo, la velocidad y el color"))
         }
         .padding(.horizontal, 24)
         .padding(.vertical, 12)
         .background(.bar)
         .overlay(alignment: .top) { Divider() }
-        .alert("¿Guardar en el teclado?", isPresented: $confirming) {
-            Button("Guardar") {
+        .alert(tr("¿Guardar en el teclado?"), isPresented: $confirming) {
+            Button(tr("Guardar")) {
                 save.confirm()
                 apply()
             }
-            Button("Cancelar", role: .cancel) {}
+            Button(tr("Cancelar"), role: .cancel) {}
         } message: {
             Text(draft.isCustom
-                 ? "Se guardarán en el teclado «Personalizado» y el color de cada tecla. Antes se hace una copia de lo que tiene ahora."
-                 : "Se guardará en el teclado el efecto, el brillo, la velocidad y el color. Antes se hace una copia de lo que tiene ahora.")
+                 ? tr("Se guardarán en el teclado «Personalizado» y el color de cada tecla. Antes se hace una copia de lo que tiene ahora.")
+                 : tr("Se guardará en el teclado el efecto, el brillo, la velocidad y el color. Antes se hace una copia de lo que tiene ahora."))
         }
     }
 
@@ -505,7 +508,7 @@ private struct EffectTile: View {
                     Circle()
                         .fill(.secondary)
                         .frame(width: 6, height: 6)
-                        .help("Efecto guardado en el teclado")
+                        .help(tr("Efecto guardado en el teclado"))
                 }
             }
             .padding(.horizontal, 10)
@@ -517,7 +520,7 @@ private struct EffectTile: View {
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(isSelected ? .isSelected : [])
-        .accessibilityHint(isSaved ? "Efecto guardado en el teclado" : "")
+        .accessibilityHint(isSaved ? tr("Efecto guardado en el teclado") : "")
     }
 }
 

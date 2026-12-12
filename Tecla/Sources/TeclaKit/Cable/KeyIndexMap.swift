@@ -126,14 +126,20 @@ public struct KeyIndexMap: Equatable, Sendable {
         }
         let notes = groups.keys.sorted { $0.lexicographicallyPrecedes($1) }.map { all -> String in
             let entries = groups[all]!
-            let listed = all.dropLast().map(String.init).joined(separator: ", ") + " y \(all.last!)"
+            let listed = Localization.list(all.map(String.init))
             let code = String(format: "0x%02X", entries[0].1.keyCode)
             let kept = Set(entries.map(\.1.kept))
-            let painted = kept.count == 1 && entries.count == maps.count
-                ? "se pinta el \(entries[0].1.kept)"
-                : "se pinta " + entries.map { "el \($0.1.kept) en \($0.0.rawValue.uppercased())" }.joined(separator: " y ")
-            return "los índices \(listed) son la misma tecla (código \(code)); \(painted)"
+            // One entry per physical layout, so one or two.
+            let painted = if kept.count == 1 && entries.count == maps.count {
+                tr("se pinta el %ld", entries[0].1.kept)
+            } else if entries.count == 1 {
+                tr("se pinta el %ld en %@", entries[0].1.kept, entries[0].0.rawValue.uppercased())
+            } else {
+                tr("se pinta el %1$ld en %2$@ y el %3$ld en %4$@", entries[0].1.kept, entries[0].0.rawValue.uppercased(),
+                   entries[1].1.kept, entries[1].0.rawValue.uppercased())
+            }
+            return tr("los índices %1$@ son la misma tecla (código %2$@); %3$@", listed, code, painted)
         }
-        return (["leído"] + notes).joined(separator: "; ")
+        return ([tr("leído")] + notes).joined(separator: "; ")
     }
 }

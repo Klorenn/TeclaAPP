@@ -7,13 +7,17 @@ import TeclaKit
 
 /// Renders the «Iluminación» pane with fake data into `docs/capturas/`, so the window can be
 /// shown without launching the app. Off by default: `TECLA_CAPTURAS=1 swift test --filter Captures`.
-/// Nothing here creates an `AppModel` or touches HID.
+/// In English unless `TECLA_CAPTURAS_IDIOMA` names another `AppLanguage` (`es`, `pt-BR`,
+/// `zh-Hans`, `ja`). Nothing here creates an `AppModel` or touches HID.
 @MainActor
 @Suite(.enabled(if: ProcessInfo.processInfo.environment["TECLA_CAPTURAS"] == "1"))
 struct Captures {
     private static let folder = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
         .deletingLastPathComponent().appendingPathComponent("docs/capturas", isDirectory: true)
+
+    private static let language = ProcessInfo.processInfo.environment["TECLA_CAPTURAS_IDIOMA"]
+        .flatMap(AppLanguage.init(rawValue:)) ?? .en
 
     @Test func lightingPane() throws {
         _ = NSApplication.shared
@@ -58,7 +62,11 @@ struct Captures {
         try discharging.write(to: Self.folder.appendingPathComponent("bateria-descargando.png"))
     }
 
+    /// In `language`: `Localization.current` is set for the render and restored afterwards.
     private func render(_ view: some View, size: CGSize, appearance: NSAppearance.Name) throws -> Data {
+        let previous = Localization.current
+        Localization.current = Self.language
+        defer { Localization.current = previous }
         let host = NSHostingView(rootView: view.frame(width: size.width, height: size.height))
         host.frame = CGRect(origin: .zero, size: size)
         let window = NSWindow(contentRect: host.frame, styleMask: [.borderless], backing: .buffered, defer: false)
@@ -94,7 +102,7 @@ private struct LightingCapture: View {
             LightingView(keys: KeyboardLayout.keys(for: .f99Pro, physical: physical), keyboard: .f99Pro,
                          saved: LightingSummary(effect: 7, effectName: "Ondas al pulsar", brightness: 7, speed: 2),
                          canPreview: !cable, preview: preview,
-                         save: cable ? CableSave(availability: .ready, result: "Guardado y comprobado") : .unavailable)
+                         save: cable ? CableSave(availability: .ready, result: tr("Guardado y comprobado")) : .unavailable)
         }
         .background(Color(nsColor: .windowBackgroundColor))
     }

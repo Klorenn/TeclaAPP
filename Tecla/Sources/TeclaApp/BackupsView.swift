@@ -45,13 +45,13 @@ struct BackupsView: View {
                 Button {
                     backUp()
                 } label: {
-                    Label("Hacer copia ahora", systemImage: "arrow.down.doc")
+                    Label(tr("Hacer copia ahora"), systemImage: "arrow.down.doc")
                 }
                 .disabled(!canBackUp || working)
                 if working {
                     ProgressView()
                         .controlSize(.small)
-                    Text("Leyendo el teclado…")
+                    Text(tr("Leyendo el teclado…"))
                         .foregroundStyle(.secondary)
                 } else if let result {
                     Text(result)
@@ -59,28 +59,28 @@ struct BackupsView: View {
                         .lineLimit(2)
                 }
                 Spacer()
-                Button("Mostrar en Finder") { showInFinder() }
+                Button(tr("Mostrar en Finder")) { showInFinder() }
             }
             .padding(.horizontal, 24)
             .padding(.vertical, 14)
 
             if let listError {
-                ContentUnavailableView("No se pudieron leer las copias", systemImage: "exclamationmark.triangle",
+                ContentUnavailableView(tr("No se pudieron leer las copias"), systemImage: "exclamationmark.triangle",
                                        description: Text(listError))
             } else if backups.isEmpty {
-                ContentUnavailableView("Sin copias", systemImage: "clock.arrow.circlepath",
-                                       description: Text("La primera copia se hace sola al conectar el teclado."))
+                ContentUnavailableView(tr("Sin copias"), systemImage: "clock.arrow.circlepath",
+                                       description: Text(tr("La primera copia se hace sola al conectar el teclado.")))
             } else {
                 Table(Row.rows(backups)) {
-                    TableColumn("Fecha") { row in
+                    TableColumn(tr("Fecha")) { row in
                         Text(row.manifest.date.formatted(date: .abbreviated, time: .shortened))
                     }
-                    TableColumn("Modelo") { row in Text(row.manifest.model ?? "Desconocido") }
-                    TableColumn("Canal") { row in Text(Self.channelName(row.manifest.channel)) }
+                    TableColumn(tr("Modelo")) { row in Text(row.manifest.model ?? tr("Desconocido")) }
+                    TableColumn(tr("Canal")) { row in Text(Self.channelName(row.manifest.channel)) }
                 }
             }
 
-            Text("Se guardan en ~/Library/Application Support/Tecla/Backups y nunca se borran.")
+            Text(tr("Se guardan en ~/Library/Application Support/Tecla/Backups y nunca se borran."))
                 .font(.callout)
                 .foregroundStyle(.secondary)
                 .padding(.horizontal, 24)
@@ -91,8 +91,8 @@ struct BackupsView: View {
 
     private static func channelName(_ channel: String) -> String {
         switch channel {
-        case "receptor": "Receptor 2.4G"
-        case "cable": "Cable"
+        case "receptor": tr("Receptor 2.4G")
+        case "cable": tr("Cable")
         default: channel
         }
     }
@@ -115,7 +115,7 @@ struct BackupsView: View {
         Task {
             do {
                 let folder = try await model.backupNow()
-                result = "Copia guardada: \(folder.lastPathComponent)"
+                result = tr("Copia guardada: %@", folder.lastPathComponent)
             } catch {
                 result = ErrorText.message(for: error)
             }

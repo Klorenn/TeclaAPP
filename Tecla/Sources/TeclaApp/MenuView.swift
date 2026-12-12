@@ -24,25 +24,25 @@ struct MenuView: View {
         }
         if let message = model.currentMessage { Text(message) }
         if let lighting = model.savedLighting {
-            Text("Luz: \(lighting.effectName) · Brillo \(lighting.brightness)")
+            Text(tr("Luz: %@ · Brillo %ld", LightingSummary.name(for: lighting.effect), lighting.brightness))
         }
         if model.state == .noPermission {
             Divider()
-            Button("Abrir Ajustes de privacidad") { NSWorkspace.shared.open(Self.privacyURL) }
+            Button(tr("Abrir Ajustes de privacidad")) { NSWorkspace.shared.open(Self.privacyURL) }
         }
         Divider()
-        Button("Abrir ajustes…") {
+        Button(tr("Abrir ajustes…")) {
             openWindow(id: "settings")
             NSApp.activate()
         }
         .keyboardShortcut(",")
-        Toggle("Abrir al iniciar sesión", isOn: Binding(
+        Toggle(tr("Abrir al iniciar sesión"), isOn: Binding(
             get: { loginItem.isEnabled }, set: { loginItem.set($0) }))
         if loginItem.needsApproval {
-            Text("Falta permitirlo en Ajustes del Sistema › General › Ítems de inicio")
-            Button("Abrir Ítems de inicio…") { loginItem.openSystemSettings() }
+            Text(tr("Falta permitirlo en Ajustes del Sistema › General › Ítems de inicio"))
+            Button(tr("Abrir Ítems de inicio…")) { loginItem.openSystemSettings() }
         }
         Divider()
-        Button("Salir") { NSApplication.shared.terminate(nil) }
+        Button(tr("Salir")) { NSApplication.shared.terminate(nil) }
     }
 }
