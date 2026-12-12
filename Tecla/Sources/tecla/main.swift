@@ -131,7 +131,7 @@ enum CLI {
             if let summary = LightingSummary.parse(data) {
                 output("Efecto \(summary.effect) (\(summary.effectName)) · Brillo \(summary.brightness) · Velocidad \(summary.speed)")
             } else {
-                output("El bloque no tiene el formato esperado (128 bytes terminados en 5A A5).")
+                output("El bloque no tiene el formato esperado (128 bytes con el marcador FF FF o FF F0).")
             }
         }
     }
@@ -149,7 +149,7 @@ enum CLI {
         }
         let folder = try BackupStore(root: BackupStore.defaultRoot).save(
             identity: identity, model: model, blocks: blocks,
-            lighting: blocks["lighting"].flatMap(LightingSummary.parse), date: Date())
+            lighting: blocks["lighting"].flatMap { LightingSummary.parse($0, palette: blocks["palettes"]) }, date: Date())
         output("Copia guardada en \(folder.path)")
     }
 
@@ -168,7 +168,7 @@ enum CLI {
             group.addTask {
                 for await event in relay {
                     switch event {
-                    case .connected(let info, _?) where info.kind == .receiver: return event
+                    case .connected(let info, .receiver?) where info.kind == .receiver: return event
                     case .openFailed: return event
                     default: continue
                     }
@@ -184,7 +184,7 @@ enum CLI {
             return first
         }
         switch found {
-        case .connected(let info, let transport?)?:
+        case .connected(let info, .receiver(let transport)?)?:
             note("Receptor: \(info)")
             return transport
         case .openFailed(_, let error)?:

@@ -1,0 +1,53 @@
+public enum CableSafetyError: Error, Equatable, Sendable {
+    /// Not 520 bytes, or byte 0 is not the report ID 0x06.
+    case malformedFrame
+    /// A command outside the six allowed ones (`0x11`, `0x08`, `0x03`, `0x05`, `0x06`, `0x86`…).
+    case cableCommandNotAllowed(command: UInt8)
+    /// An allowed command whose header or padding is not exactly the allowed shape.
+    case frameShapeNotAllowed(command: UInt8)
+    /// A lighting read or write without a cable identity of a model in `writableModels`.
+    case modelNotAllowed(command: UInt8)
+}
+
+/// Every frame sent by cable passes this gate. Default is deny: only six exact shapes, byte by
+/// byte (PCH §4.1, §10, §5.1, §7.9.2, §6.4, §7.9.3), and the lighting ones only for a model whose
+/// HUB effect list is the F99 Pro's (PCH §7.2). The receiver's `SafetyGate` is separate.
+public enum CableSafetyGate {
+    /// Identity, battery, read lighting, read palette, write lighting, write palette.
+    public static let allowedCommands: Set<UInt8> = [0x82, 0x87, 0x84, 0x8A, 0x04, 0x0A]
+    /// Allowed before the keyboard is identified, and for any model.
+    public static let commandsWithoutIdentity: Set<UInt8> = [0x82, 0x87]
+    /// Models sharing the HUB effect list and block layout of the F99 Pro (PCH §7.2).
+    public static let writableModels: Set<KeyboardModel> = [.f75, .f87, .f87Pro, .f99, .f99Pro]
+
+    /// Shape and model. `identity` is the model code read by cable on this same connection.
+    public static func check(_ bytes: [UInt8], identity: ModelCode?) throws(CableSafetyError) {
+        try checkShape(bytes)
+        let command = bytes[1]
+        guard commandsWithoutIdentity.contains(command)
+              || identity.flatMap(ModelCatalog.model(for:)).map(writableModels.contains) == true
+        else { throw .modelNotAllowed(command: command) }
+    }
+
+    /// One of the six shapes, whatever the model (the transport checks this too).
+    public static func checkShape(_ bytes: [UInt8]) throws(CableSafetyError) {
+        guard bytes.count == CableRequest.frameLength, bytes[0] == CableRequest.reportID else { throw .malformedFrame }
+        let command = bytes[1]
+        guard allowedCommands.contains(command) else { throw .cableCommandNotAllowed(command: command) }
+        func header(_ expected: [UInt8]) -> Bool { Array(bytes[1..<8]) == expected }
+        func zero(_ range: Range<Int>) -> Bool { bytes[range].allSatisfy { $0 == 0 } }
+        let ok = switch command {
+        case 0x82: header([0x82, 0x01, 0x00, 0x01, 0x00, 0x06, 0x00]) && zero(8..<520)
+        case 0x87: header([0x87, 0x00, 0x00, 0x01, 0x00, 0x02, 0x00]) && zero(8..<520)
+        case 0x84: header([0x84, 0x00, 0x00, 0x01, 0x00, 0x80, 0x00]) && zero(8..<520)
+        case 0x8A: header([0x8A, 0x00, 0x00, 0x01, 0x00, 0xE3, 0x01]) && zero(8..<520)
+        // 128 bytes of block at 8…135, any value.
+        case 0x04: header([0x04, 0x00, 0x00, 0x01, 0x00, 0x80, 0x00]) && zero(136..<520)
+        // 483 bytes of palette at 8…490, any value.
+        case 0x0A: header([0x0A, 0x00, 0x00, 0x00, 0x00, 0x00, 0x02]) && zero(491..<514)
+            && bytes[514] == 0x5A && bytes[515] == 0xA5 && zero(516..<520)
+        default: false
+        }
+        guard ok else { throw .frameShapeNotAllowed(command: command) }
+    }
+}

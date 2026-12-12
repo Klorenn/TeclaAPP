@@ -1,0 +1,142 @@
+import Foundation
+@testable import TeclaKit
+
+/// Time that only moves when someone sleeps on it: every timestamp in a test is exact.
+final class VirtualClock: CableClock, @unchecked Sendable {
+    private let lock = NSLock()
+    private var current = Duration.zero
+
+    func now() -> Duration { lock.withLock { current } }
+
+    func sleep(for duration: Duration) async throws {
+        try Task.checkCancellation()
+        lock.withLock { current += max(duration, .zero) }
+        await Task.yield()
+    }
+
+    func advance(by duration: Duration) { lock.withLock { current += duration } }
+}
+
+/// An F99 Pro on its cable, in memory: answers each GET from the SET before it, applies the
+/// writes it gets (unless told not to), and logs every call with the virtual time and how
+/// many backup folders existed at that moment.
+final class FakeCableTransport: CableTransport, @unchecked Sendable {
+    enum Call: Equatable, CustomStringConvertible {
+        case set(UInt8), get
+
+        var description: String {
+            switch self {
+            case .set(let command): "SET \(String(command, radix: 16, uppercase: true))"
+            case .get: "GET"
+            }
+        }
+    }
+
+    struct Entry {
+        let call: Call
+        let at: Duration
+        let backups: Int
+    }
+
+    private let lock = NSLock()
+    private let clock: VirtualClock
+    private let backupRoot: URL?
+    private var _entries: [Entry] = []
+    private var _frames: [[UInt8]] = []
+    private var lastSet: [UInt8]?
+
+    var modelCode: [UInt8] = [0x03, 0x00, 0x00, 0x00, 0x01, 0x58]
+    var batteryData: [UInt8] = [88, 0x10]
+    var block: [UInt8]
+    var palette: [UInt8]
+    /// The device takes the writes but keeps its old bytes (a failed save).
+    var ignoresWrites = false
+    /// Changes one byte of what it stores for a 0x04 or a 0x0A (a corrupted save).
+    var corruptsWrite: UInt8?
+    /// Raw GET reply after a SET of this command, instead of the normal answer.
+    var replyOverride: [UInt8: [UInt8]] = [:]
+    /// Replies padded to 520 bytes instead of 8 + length.
+    var longReplies = false
+    /// What a GET answers after this SET command, as an error.
+    var failGet: [UInt8: any Error] = [:]
+    /// Virtual time each SET and GET takes.
+    var latency = Duration.zero
+
+    init(clock: VirtualClock, backupRoot: URL? = nil, block: [UInt8] = realF99ProBlock,
+         palette: [UInt8] = Array(realF99ProReceiverPalettes.prefix(483))) {
+        self.clock = clock
+        self.backupRoot = backupRoot
+        self.block = block
+        self.palette = palette
+    }
+
+    var entries: [Entry] { lock.withLock { _entries } }
+    var calls: [Call] { entries.map(\.call) }
+    /// Commands of every SET, in order.
+    var setCommands: [UInt8] { entries.compactMap { if case .set(let c) = $0.call { c } else { nil } } }
+    var frames: [[UInt8]] { lock.withLock { _frames } }
+
+    func setFeature(_ bytes: [UInt8]) async throws {
+        lock.withLock {
+            _frames.append(bytes)
+            _entries.append(Entry(call: .set(bytes[1]), at: clock.now(), backups: backupCount()))
+            lastSet = bytes
+            guard !ignoresWrites else { return }
+            if bytes[1] == 0x04 {
+                block = Array(bytes[8..<136])
+                if corruptsWrite == 0x04 { block[100] ^= 0x01 }
+            }
+            if bytes[1] == 0x0A {
+                palette = Array(bytes[8..<491])
+                if corruptsWrite == 0x0A { palette[400] ^= 0x01 }
+            }
+        }
+        clock.advance(by: latency)
+    }
+
+    func getFeature() async throws -> [UInt8] {
+        let result: Result<[UInt8], any Error> = lock.withLock {
+            _entries.append(Entry(call: .get, at: clock.now(), backups: backupCount()))
+            guard let set = lastSet else { return .success([]) }
+            let command = set[1]
+            if let error = failGet[command] { return .failure(error) }
+            if let raw = replyOverride[command] { return .success(raw) }
+            let data: [UInt8] = switch command {
+            case 0x82: modelCode
+            case 0x87: batteryData
+            case 0x84: block
+            case 0x8A: palette
+            default: []
+            }
+            var reply = [0x06] + Array(set[1..<8]) + data
+            if longReplies { reply += [UInt8](repeating: 0, count: max(0, 520 - reply.count)) }
+            return .success(reply)
+        }
+        clock.advance(by: latency)
+        return try result.get()
+    }
+
+    private func backupCount() -> Int {
+        guard let backupRoot,
+              let items = try? FileManager.default.contentsOfDirectory(atPath: backupRoot.path) else { return 0 }
+        return items.count
+    }
+}
+
+extension FakeIdle {
+    /// Keys held until `typingUntil` on the virtual clock, then idle since then.
+    static func typing(until end: Duration, on clock: VirtualClock) -> FakeIdle {
+        FakeIdle(live: {
+            let now = clock.now()
+            return now < end ? (true, 0) : (false, (now - end).secondsValue)
+        })
+    }
+}
+
+extension Duration {
+    var secondsValue: Double { Double(components.seconds) + Double(components.attoseconds) * 1e-18 }
+}
+
+func temporaryBackupRoot() -> URL {
+    FileManager.default.temporaryDirectory.appendingPathComponent("tecla-cable-\(UUID().uuidString)", isDirectory: true)
+}

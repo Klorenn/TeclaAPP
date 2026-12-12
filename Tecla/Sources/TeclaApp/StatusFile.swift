@@ -12,16 +12,25 @@ enum StatusFile {
 
     static func text(for model: AppModel) -> String {
         var lines = [
-            "Estado: \(StatusFormatter.detail(model.state, battery: model.battery))",
-            "Batería: \(model.battery.map { "\($0.percent) %\($0.isCharging ? " (cargando)" : "")" } ?? "—")",
+            "Estado: \(StatusFormatter.detail(model.state, battery: model.currentBattery))",
+            "Batería: \(model.currentBattery.map { "\($0.percent) %\($0.isCharging ? " (cargando)" : "")" } ?? "—")",
             "Modelo: \(model.identity.map { "\($0.code.hex) · firmware \($0.firmware.map { String(format: "%02X", $0) }.joined(separator: " "))" } ?? "—")",
+            "Cable: \(cable(model))",
             "Luces: \(model.lighting.map { "\($0.effectName) (\($0.effect)), brillo \($0.brightness), velocidad \($0.speed)" } ?? "—")",
         ]
         if let message = model.message { lines.append("Aviso: \(message)") }
+        if let message = model.cableMessage { lines.append("Aviso del cable: \(message)") }
         lines.append("")
         lines.append("Últimas tramas:")
         lines.append(contentsOf: model.diagnostics.suffix(30))
         return lines.joined(separator: "\n") + "\n"
+    }
+
+    /// «03 00 00 00 01 58 (AULA F99 Pro)», «conectado, sin identificar» or «—».
+    private static func cable(_ model: AppModel) -> String {
+        guard !model.cableInterfaces.isEmpty else { return "—" }
+        guard let identity = model.cableIdentity else { return "conectado, sin identificar" }
+        return "\(identity.code.hex) (\(model.cableModel?.displayName ?? "modelo desconocido"))"
     }
 
     static func write(_ text: String) {

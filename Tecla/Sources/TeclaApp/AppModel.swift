@@ -2,12 +2,14 @@ import Foundation
 import Observation
 import TeclaKit
 
-/// Thin glue between the IOKit monitor, one `KeyboardSession` per receiver connection and the
-/// menu. Decisions live in TeclaKit (`BackupSchedule`, `AsleepRetry`, `DiagnosticsLog`,
-/// `BatteryAlertPolicy`, `StatusFormatter`).
+/// Thin glue between the IOKit monitor, one `KeyboardSession` per receiver connection, one
+/// `CableLightingWriter` per cable connection and the menu. Decisions live in TeclaKit
+/// (`BackupSchedule`, `AsleepRetry`, `DiagnosticsLog`, `BatteryAlertPolicy`, `StatusFormatter`).
 @MainActor @Observable
 final class AppModel {
-    private(set) var state: KeyboardState = .noReceiver
+    /// What the receiver path knows. `state` combines it with the cable.
+    private(set) var receiverState: KeyboardState = .noReceiver
+    /// Battery read through the receiver.
     private(set) var battery: BatteryStatus?
     private(set) var lighting: LightingSummary?
     private(set) var identity: Identity?
@@ -16,13 +18,27 @@ final class AppModel {
     /// Extra line under the status: connection in progress, or the last error as `ErrorText`.
     private(set) var message: String?
 
-    @ObservationIgnored private let monitor = IOKitDeviceMonitor()
+    /// Matched cable interfaces (registry IDs), opened or not.
+    private(set) var cableInterfaces: Set<UInt64> = []
+    /// Identity read by cable on the current cable connection.
+    private(set) var cableIdentity: Identity?
+    /// Battery read by cable (0x87).
+    private(set) var cableBattery: BatteryStatus?
+    /// Last cable problem as `ErrorText`, or a note about the model.
+    private(set) var cableMessage: String?
+    /// The cable interface could not be opened for lack of Input Monitoring.
+    private(set) var cablePermissionDenied = false
+
+    @ObservationIgnored private let monitor = IOKitDeviceMonitor(openCable: true)
     @ObservationIgnored private var monitorTask: Task<Void, Never>?
     @ObservationIgnored private var sessionTasks: [Task<Void, Never>] = []
     @ObservationIgnored private var started = false
     @ObservationIgnored private var generation = 0
     @ObservationIgnored private var receiverID: UInt64?
-    @ObservationIgnored private var cableConnected = false
+    @ObservationIgnored private var cableWriter: CableLightingWriter?
+    @ObservationIgnored private var cableID: UInt64?
+    @ObservationIgnored private var cableTask: Task<Void, Never>?
+    @ObservationIgnored private var cableGeneration = 0
     @ObservationIgnored private var awaitingIdentity = false
     @ObservationIgnored private var requestsInFlight = 0
     @ObservationIgnored private var frameSinceLastPoll = false
@@ -35,11 +51,42 @@ final class AppModel {
     private static let pollInterval: Duration = .seconds(300)
     private static let identifyRetryDelay: Duration = .seconds(30)
 
+    /// The receiver's state while it reaches the keyboard; otherwise the cable's, when one is
+    /// plugged in (a keyboard on its cable has its radio off).
+    var state: KeyboardState {
+        switch receiverState {
+        case .connected, .unknownModel: return receiverState
+        default: break
+        }
+        guard !cableInterfaces.isEmpty else { return receiverState }
+        if cablePermissionDenied, cableWriter == nil { return .noPermission }
+        return .cable(cableModel)
+    }
+
+    /// The model identified by cable, if it is in the catalog.
+    var cableModel: KeyboardModel? { cableIdentity.flatMap { ModelCatalog.model(for: $0.code) } }
+
+    /// The battery of whichever link `state` shows.
+    var currentBattery: BatteryStatus? {
+        if case .cable = state { cableBattery } else { battery }
+    }
+
+    /// Whether the state shown comes from the cable.
+    var isOnCable: Bool {
+        if case .cable = state { true } else { false }
+    }
+
+    /// The extra line of whichever link `state` shows.
+    var currentMessage: String? { isOnCable ? cableMessage : message }
+
+    /// The identity of whichever link `state` shows.
+    var currentIdentity: Identity? { isOnCable ? cableIdentity : identity }
+
     func start() {
         guard !started else { return }
         started = true
         Notifier.requestAuthorization()
-        if !InputMonitoringAccess.request() { state = .noPermission }
+        if !InputMonitoringAccess.request() { receiverState = .noPermission }
         // The stream must be read for the whole run: ending the iteration closes the receiver.
         let events = monitor.events()
         monitorTask = Task { [weak self] in
@@ -62,26 +109,37 @@ final class AppModel {
     private func handle(_ event: DeviceEvent) {
         switch event {
         case .connected(let info, let transport):
-            if info.kind == .cable {
-                cableConnected = true
-                if receiverID == nil { state = .cable }
-            } else if let transport {
+            switch transport {
+            case .receiver(let transport)?:
                 connect(info, transport)
+            case .cable(let transport)?:
+                connectCable(info, transport)
+            case nil:
+                if info.kind == .cable { cableInterfaces.insert(info.registryID) }
             }
         case .openFailed(let info, let error):
-            guard info.kind == .receiver else { return }
+            guard info.kind == .receiver else {
+                cableInterfaces.insert(info.registryID)
+                cablePermissionDenied = error == .notPermitted
+                cableMessage = ErrorText.message(for: error == .notPermitted ? error : CableError.transport(code: error.code))
+                return
+            }
             dropSession()
             receiverID = info.registryID
             if error == .notPermitted {
-                state = .noPermission
+                receiverState = .noPermission
             } else {
-                state = cableConnected ? .cable : .noReceiver
+                receiverState = .noReceiver
                 message = ErrorText.message(for: error)
             }
         case .disconnected(let info):
             if info.kind == .cable {
-                cableConnected = false
-                if state == .cable { state = .noReceiver }
+                cableInterfaces.remove(info.registryID)
+                if info.registryID == cableID || cableInterfaces.isEmpty { dropCable() }
+                if cableInterfaces.isEmpty {
+                    cablePermissionDenied = false
+                    cableMessage = nil
+                }
             } else if info.registryID == receiverID {
                 dropSession()
             }
@@ -97,7 +155,7 @@ final class AppModel {
         receiverID = info.registryID
         awaitingIdentity = true
         identifyRetriesLeft = 1
-        state = .connecting
+        receiverState = .connecting
         sessionTasks = [
             Task { [weak self] in
                 for await event in session.events { self?.handle(event, session, current) }
@@ -125,7 +183,7 @@ final class AppModel {
         requestsInFlight = 0
         frameSinceLastPoll = false
         identifyRetryPending = false
-        state = cableConnected ? .cable : .noReceiver
+        receiverState = .noReceiver
     }
 
     private func sessionEnded(_ current: Int) {
@@ -143,7 +201,7 @@ final class AppModel {
             apply(status)
         case .frame:
             frameSinceLastPoll = true
-            let waiting = state == .keyboardAsleep || (state == .connecting && identifyRetryPending)
+            let waiting = receiverState == .keyboardAsleep || (receiverState == .connecting && identifyRetryPending)
             if waiting, requestsInFlight == 0,
                AsleepRetry.shouldRetry(frameSeen: true, lastAttempt: lastAttempt, now: Date()) {
                 sessionTasks.append(Task { await identifyAndLoad(session, current) })
@@ -211,20 +269,20 @@ final class AppModel {
             message = nil
             self.identity = identity
             guard let model = ModelCatalog.model(for: identity.code) else {
-                state = .unknownModel(identity.code)
+                receiverState = .unknownModel(identity.code)
                 return
             }
-            state = .connected(model)
+            receiverState = .connected(model)
             await loadInitial(session, current, identity, model)
         } catch SessionError.noResponse {
             guard current == generation else { return }
             awaitingIdentity = false
             message = nil
-            state = .keyboardAsleep
+            receiverState = .keyboardAsleep
         } catch {
             fail(error, current)
             // First identify interrupted: one retry after 30 s, or sooner on a frame.
-            if current == generation, state == .connecting, identifyRetriesLeft > 0,
+            if current == generation, receiverState == .connecting, identifyRetriesLeft > 0,
                error as? SessionError == .userTyping || error as? SessionError == .deviceError {
                 identifyRetryPending = true
                 sessionTasks.append(Task { [weak self] in
@@ -248,7 +306,7 @@ final class AppModel {
         guard current == generation else { return }
         let block = await attempt(current) { try await session.readBlock(.lighting) }
         guard current == generation else { return }
-        lighting = block.flatMap(LightingSummary.parse)
+        lighting = block.flatMap { LightingSummary.parse($0) }
         guard BackupSchedule.isDue(latest: BackupStore(root: BackupStore.defaultRoot).latestDate(), now: Date()) else {
             return
         }
@@ -278,7 +336,8 @@ final class AppModel {
         guard current == generation else { throw CancellationError() }
         return try BackupStore(root: BackupStore.defaultRoot).save(
             identity: identity, model: model, blocks: blocks,
-            lighting: blocks["lighting"].flatMap(LightingSummary.parse), date: Date())
+            lighting: blocks["lighting"].flatMap { LightingSummary.parse($0, palette: blocks["palettes"]) },
+            date: Date())
     }
 
     // MARK: - Periodic work
@@ -289,7 +348,7 @@ final class AppModel {
         while !Task.isCancelled, current == generation {
             do { try await Task.sleep(for: Self.pollInterval) } catch { return }
             guard current == generation, requestsInFlight == 0 else { continue }
-            switch state {
+            switch receiverState {
             case .connected:
                 await pollBattery(session, current)
             case .keyboardAsleep:
@@ -339,12 +398,87 @@ final class AppModel {
             battery = nil
             lighting = nil
             message = nil
-            state = .keyboardAsleep
+            receiverState = .keyboardAsleep
         } catch SessionError.userTyping, SessionError.deviceError {
             // Inconclusive: stay connected until the next poll.
         } catch {
             fail(error, current)
         }
         lastAttempt = Date()
+    }
+
+    // MARK: - Cable
+
+    private static let cableIdentifyRetry: Duration = .seconds(30)
+
+    /// One writer per opened cable interface: identity, then the battery every 300 s.
+    private func connectCable(_ info: DeviceInfo, _ transport: any CableTransport) {
+        dropCable()
+        cableInterfaces.insert(info.registryID)
+        cableID = info.registryID
+        cablePermissionDenied = false
+        cableMessage = nil
+        let current = cableGeneration
+        let writer = CableLightingWriter(transport: transport, idle: SystemKeyIdle(),
+                                         backups: BackupStore(root: BackupStore.defaultRoot))
+        cableWriter = writer
+        cableTask = Task { [weak self] in await self?.runCable(writer, current) }
+    }
+
+    /// Forgets the cable connection and everything read through it.
+    private func dropCable() {
+        cableGeneration += 1
+        cableTask?.cancel()
+        cableTask = nil
+        cableWriter = nil
+        cableID = nil
+        cableIdentity = nil
+        cableBattery = nil
+    }
+
+    /// Identity first (again every 30 s until it answers), then the battery, every 300 s.
+    private func runCable(_ writer: CableLightingWriter, _ current: Int) async {
+        var lastBattery: ContinuousClock.Instant?
+        while current == cableGeneration, !Task.isCancelled {
+            if cableIdentity == nil { await identifyCable(writer, current) }
+            guard current == cableGeneration else { return }
+            if lastBattery.map({ ContinuousClock.now - $0 >= Self.pollInterval }) ?? true {
+                await pollCableBattery(writer, current)
+                lastBattery = .now
+            }
+            let wait = cableIdentity == nil ? Self.cableIdentifyRetry : Self.pollInterval
+            do { try await Task.sleep(for: wait) } catch { return }
+        }
+    }
+
+    private func identifyCable(_ writer: CableLightingWriter, _ current: Int) async {
+        do {
+            let identity = try await writer.identify()
+            guard current == cableGeneration else { return }
+            cableIdentity = identity
+            cableMessage = ModelCatalog.model(for: identity.code) == nil
+                ? "Modelo desconocido por cable · código \(identity.code.hex)" : nil
+        } catch {
+            failCable(error, current)
+        }
+    }
+
+    private func pollCableBattery(_ writer: CableLightingWriter, _ current: Int) async {
+        do {
+            let status = try await writer.readBattery()
+            guard current == cableGeneration else { return }
+            cableBattery = status
+            if cableModel != nil { cableMessage = nil }
+            if let alert = alertPolicy.evaluate(status) { Notifier.send(alert) }
+        } catch CableError.userTyping {
+            // Ignored until the next read.
+        } catch {
+            failCable(error, current)
+        }
+    }
+
+    private func failCable(_ error: any Error, _ current: Int) {
+        guard current == cableGeneration, !(error is CancellationError) else { return }
+        cableMessage = ErrorText.message(for: error)
     }
 }

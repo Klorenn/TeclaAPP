@@ -15,25 +15,27 @@ public struct KeyColor: Hashable, Sendable {
     public static let black = KeyColor(r: 0, g: 0, b: 0)
 }
 
-/// Imitates on screen the keyboard's lighting effects (numbers and names of `LightingSummary`),
-/// so the drawing can show an effect without sending anything. A pure function of its inputs.
+/// Imitates on screen the keyboard's lighting effects (the F99 Pro numbers and names of
+/// `LightingSummary`), so the drawing can show an effect without sending anything. A pure
+/// function of its inputs.
 ///
-/// Brightness 0…9 and speed 0…4 come from the official software; they are checked against the
-/// keyboard in Task 8. Effects without a simulation of their own are drawn as a fixed colour.
+/// Brightness 0…9 and speed 0…4, as the firmware stores them (`LightingSettings`). «Personalizado»
+/// (per-key colours, which Tecla does not read) is drawn as a fixed colour.
 public enum EffectSimulator {
-    public static let maxBrightness = 9
-    public static let maxSpeed = 4
+    public static let maxBrightness = LightingSettings.maxBrightness
+    public static let maxSpeed = LightingSettings.maxSpeed
 
-    /// «Reactivo»: keys stay dark until pressed (clicked, in the drawing).
+    /// «Sombra que sigue»: keys stay dark until pressed (clicked, in the drawing).
     public static let reactiveEffect = 12
 
-    /// Effects with a simulation of their own. Any other number is drawn like «Estático».
-    public static let simulatedEffects: Set<Int> = [1, 2, 3, 4, 5, 6, 7, 8, 10, 11, reactiveEffect, 13, 15, 16, 17]
+    /// Effects with a simulation of their own: the F99 Pro list but «Personalizado». Any other
+    /// number is drawn like «Estático».
+    public static let simulatedEffects: Set<Int> = [0, 1, 2, 3, 4, 5, 7, 8, 10, 11, reactiveEffect, 13, 15, 16, 17]
 
-    /// Whether the drawing changes over time. «Reactivo» only moves after a click
-    /// (`pressedColor`), so it does not count.
+    /// Whether the drawing changes over time. «Apagado» and «Estático» are still, and «Sombra que
+    /// sigue» only moves after a click (`pressedColor`), so they do not count.
     public static func isAnimated(_ effect: Int) -> Bool {
-        simulatedEffects.contains(effect) && effect != 1 && effect != reactiveEffect
+        simulatedEffects.contains(effect) && effect != 0 && effect != 1 && effect != reactiveEffect
     }
 
     public static func color(effect: Int, keyIndex: Int, key: KeyCap, time: Double, brightness: Int,
@@ -46,12 +48,12 @@ public enum EffectSimulator {
         return light.color.scaled(by: light.intensity * level)
     }
 
-    /// How long a clicked key stays lit with «Reactivo», in seconds (shorter when faster).
+    /// How long a clicked key stays lit with «Sombra que sigue», in seconds (shorter when faster).
     public static func reactiveDuration(speed: Int) -> Double {
         1.6 - 0.25 * Double(clamp(speed, maxSpeed))
     }
 
-    /// «Reactivo»: the colour of a key clicked `elapsed` seconds ago, fading to black.
+    /// «Sombra que sigue»: the colour of a key clicked `elapsed` seconds ago, fading to black.
     public static func pressedColor(keyIndex: Int, key: KeyCap, elapsed: Double, brightness: Int, speed: Int,
                                     base: KeyColor, multicolor: Bool) -> KeyColor {
         let duration = reactiveDuration(speed: speed)
@@ -77,61 +79,57 @@ public enum EffectSimulator {
                                  _ rate: Double, _ base: KeyColor, _ multicolor: Bool) -> Light {
         func tint(_ hue: Double) -> KeyColor { multicolor ? rainbow(hue) : base }
         switch effect {
+        case 0:  // Apagado.
+            return Light(color: base, intensity: 0)
         case 2:  // Respiración: the whole board fades in and out; a new hue each breath.
             let phase = t * rate * 0.5
             return Light(color: tint(fraction(floor(phase) * 0.15)), intensity: 0.5 - 0.5 * cos(2 * .pi * phase))
-        case 3:  // Espectro: the whole board cycles through the rainbow.
+        case 3:  // Arcoíris de ensueño: the whole board cycles through the rainbow.
             return Light(color: rainbow(fraction(t * rate * 0.15)), intensity: 1)
-        case 4:  // Onda por filas: a wave sweeps left to right, each row a little behind.
+        case 4:  // Disparo instantáneo: a wave sweeps left to right, each row a little behind.
             let phase = fraction(p.x / boardWidth + p.y * 0.06 - t * rate * 0.35)
             return Light(color: tint(phase), intensity: multicolor ? 1 : band(phase))
-        case 5:  // Gotas: random keys light up and fade.
+        case 5:  // Lluvia: random keys light up and fade.
             let cycle = t * rate * 0.8 + noise(index, 1)
             let slot = Int(floor(cycle))
             let lit = noise(index, slot, 2) < 0.22
             let fade = 1 - fraction(cycle)
             return Light(color: tint(noise(index, slot, 3)), intensity: lit ? fade * fade : 0)
-        case 6:  // Onda lenta: a slow, soft gradient drifting across the board.
-            let phase = fraction(p.x / boardWidth * 0.8 + p.y / boardHeight * 0.2 - t * rate * 0.08)
-            return Light(color: tint(phase), intensity: multicolor ? 1 : 0.35 + 0.65 * wave(phase))
-        case 7:  // Ondas: rings spreading from the centre.
+        case 7:  // Ondas al pulsar: rings spreading from the centre.
             let distance = hypot(p.x - centre.x, p.y - centre.y)
             let ring = pow(wave(distance / 5 - t * rate * 0.6), 4)
             return Light(color: tint(fraction(distance / 14 - t * rate * 0.1)), intensity: 0.1 + 0.9 * ring)
-        case 8:  // Destellos: keys twinkle over a dim background.
+        case 8:  // Cielo estrellado: keys twinkle over a dim background.
             let cycle = t * rate * 1.2 + noise(index, 4)
             let slot = Int(floor(cycle))
             let lit = noise(index, slot, 5) < 0.28
             let glow = sin(.pi * fraction(cycle))
             return Light(color: tint(noise(index, slot, 6)), intensity: lit ? max(0.12, glow) : 0.12)
-        case 10:  // Serpiente: a short trail running row by row, back and forth.
-            let rowLength = 20.0
-            let track = rowLength * boardHeight
-            let row = floor(p.y)
-            let along = row * rowLength + (Int(row) % 2 == 1 ? boardWidth - p.x : p.x)
-            let head = fraction(t * rate * 0.08) * track
-            let behind = (head - along).truncatingRemainder(dividingBy: track)
-            let distance = behind < 0 ? behind + track : behind
-            return Light(color: tint(along / track), intensity: distance < 5 ? 1 - distance / 5 : 0)
-        case 11:  // Corriente: diagonal streams flowing to the right.
+        case 10:  // Corriente: diagonal streams flowing to the right.
             let phase = fraction((p.x + p.y * 1.5) / 8 - t * rate * 0.5)
             return Light(color: tint(fraction(p.x / boardWidth + t * rate * 0.1)),
                          intensity: 0.15 + 0.85 * pow(wave(phase), 3))
+        case 11:  // A la deriva: a slow, soft gradient drifting across the board.
+            let phase = fraction(p.x / boardWidth * 0.8 + p.y / boardHeight * 0.2 - t * rate * 0.08)
+            return Light(color: tint(phase), intensity: multicolor ? 1 : 0.35 + 0.65 * wave(phase))
         case reactiveEffect:  // Dark until a key is pressed (see `pressedColor`).
             return Light(color: base, intensity: 0)
-        case 13:  // Onda central: waves leaving the middle column towards both sides.
+        case 13:  // Onda brillante: waves leaving the middle column towards both sides.
             let phase = fraction(abs(p.x - centre.x) / 10 - t * rate * 0.4)
             return Light(color: tint(phase), intensity: multicolor ? 1 : band(phase))
-        case 15:  // Rueda arcoíris: a wheel turning around the centre.
+        case 15:  // Molino giratorio: blades turning around the centre.
             let angle = atan2((p.y - centre.y) * 2.5, p.x - centre.x) / (2 * .pi)
             let blades = band(fraction(angle * 3 - t * rate * 0.3))
             return Light(color: tint(fraction(angle + t * rate * 0.2)), intensity: multicolor ? 1 : blades)
-        case 16:  // Cascada: colour falling from the top row to the bottom one.
+        case 16:  // Cascada de colores: colour falling from the top row to the bottom one.
             let phase = fraction(p.y / boardHeight * 0.9 + p.x / boardWidth * 0.3 - t * rate * 0.35)
             return Light(color: tint(phase), intensity: multicolor ? 1 : band(phase))
-        case 17:  // Parpadeo: the whole board blinks; a new hue each time.
-            let cycle = t * rate * 0.8
-            return Light(color: tint(fraction(floor(cycle) * 0.13)), intensity: fraction(cycle) < 0.5 ? 1 : 0)
+        case 17:  // Flor que se abre: light opening out from the centre, then fading.
+            let distance = hypot(p.x - centre.x, (p.y - centre.y) * 2)
+            let bloom = fraction(t * rate * 0.3)
+            let radius = bloom * 12
+            let petal = distance <= radius ? (1 - bloom) * (0.4 + 0.6 * wave(distance / 3 - bloom * 2)) : 0
+            return Light(color: tint(fraction(distance / 12 + floor(t * rate * 0.3) * 0.2)), intensity: petal)
         default:  // Estático, and every effect without its own simulation.
             return Light(color: tint(p.x / boardWidth), intensity: 1)
         }

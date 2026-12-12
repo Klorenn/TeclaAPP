@@ -36,12 +36,21 @@ extension DeviceInfo: CustomStringConvertible {
     }
 }
 
+/// The open link that comes with a connected interface.
+public enum DeviceTransport: Sendable {
+    /// The receiver's vendor interface: output and input report 0x13.
+    case receiver(any HIDTransport)
+    /// The keyboard's cable interface (page 0xFF00, usage 1): feature report 0x06.
+    case cable(any CableTransport)
+}
+
 public enum DeviceEvent: Sendable {
-    /// A matched interface appeared. The receiver comes with its open transport; the cable
-    /// is only detected (never opened), so its transport is `nil`.
-    case connected(DeviceInfo, (any HIDTransport)?)
-    /// A receiver interface appeared but could not be opened (`IOKitError.notPermitted`
-    /// without the Input Monitoring permission). Its removal is still reported.
+    /// A matched interface appeared. The receiver comes with its open transport. The cable
+    /// comes with its open transport only when the monitor was made with `openCable` and the
+    /// interface matched on page 0xFF00 usage 1; otherwise it is only detected (`nil`).
+    case connected(DeviceInfo, DeviceTransport?)
+    /// An interface appeared but could not be opened (`IOKitError.notPermitted` without the
+    /// Input Monitoring permission). Its removal is still reported.
     case openFailed(DeviceInfo, IOKitError)
     case disconnected(DeviceInfo)
 }
@@ -65,6 +74,12 @@ enum DeviceMatching {
         Criterion(kind: .receiver, vendorID: 0x3554, productID: 0xFA09, usagePage: 0xFF00, usage: 0x01),
         Criterion(kind: .cable, vendorID: 0x258A, productID: 0x010C, usagePage: 0xFF00, usage: nil),
     ]
+
+    /// The cable interface Tecla may open: 258A:010C matched on page 0xFF00, usage 1.
+    static func isCableControl(_ info: DeviceInfo) -> Bool {
+        info.kind == .cable && info.vendorID == 0x258A && info.productID == 0x010C
+            && info.usagePage == 0xFF00 && info.usage == 0x01
+    }
 
     /// Dictionaries for `IOHIDManagerSetDeviceMatchingMultiple`.
     static var dictionaries: [[String: Int]] {
@@ -119,17 +134,23 @@ extension DeviceInfo {
 }
 
 /// Watches for the receiver and the keyboard's cable. Never calls `IOHIDManagerOpen`; only
-/// the receiver's vendor interface is opened, non-exclusively, by `IOKitTransport`.
+/// the receiver's vendor interface is opened, non-exclusively, by `IOKitTransport`, and, with
+/// `openCable`, the cable's 0xFF00/1 interface by `IOKitCableTransport`, also non-exclusively.
 public final class IOKitDeviceMonitor: Sendable {
-    public init() {}
+    private let openCable: Bool
+
+    /// `openCable: false` (the CLI) only detects the cable, as before.
+    public init(openCable: Bool = false) {
+        self.openCable = openCable
+    }
 
     /// Devices already present are reported at once, then arrivals and removals. Each call
     /// starts an independent watch. Ending the stream (cancelling the task that iterates it,
-    /// or dropping it) stops the watch and closes the receivers it opened, so keep iterating
+    /// or dropping it) stops the watch and closes the interfaces it opened, so keep iterating
     /// for as long as their transports are in use.
     public func events() -> AsyncStream<DeviceEvent> {
         let (stream, sink) = AsyncStream.makeStream(of: DeviceEvent.self)
-        let watch = HIDWatch(sink: sink)
+        let watch = HIDWatch(sink: sink, openCable: openCable)
         sink.onTermination = { _ in watch.stop() }
         watch.start()
         return stream
@@ -153,6 +174,19 @@ public final class IOKitDeviceMonitor: Sendable {
     }
 }
 
+/// A transport this watch opened, to close on removal or stop.
+private enum OpenedTransport {
+    case receiver(IOKitTransport)
+    case cable(IOKitCableTransport)
+
+    func close() {
+        switch self {
+        case .receiver(let transport): transport.close()
+        case .cable(let transport): transport.close()
+        }
+    }
+}
+
 /// One `IOHIDManager` watch, from `events()` until its stream ends.
 ///
 /// `@unchecked Sendable`: `devices` and `stopped` are only touched on `queue`, where IOKit
@@ -161,11 +195,13 @@ private final class HIDWatch: @unchecked Sendable {
     private let queue = DispatchQueue(label: "local.tecla.hid-monitor")
     private let manager = IOHIDManagerCreate(kCFAllocatorDefault, IOOptionBits(kIOHIDOptionsTypeNone))
     private let sink: AsyncStream<DeviceEvent>.Continuation
-    private var devices: [(device: IOHIDDevice, info: DeviceInfo, transport: IOKitTransport?)] = []
+    private let openCable: Bool
+    private var devices: [(device: IOHIDDevice, info: DeviceInfo, transport: OpenedTransport?)] = []
     private var stopped = false
 
-    init(sink: AsyncStream<DeviceEvent>.Continuation) {
+    init(sink: AsyncStream<DeviceEvent>.Continuation, openCable: Bool) {
         self.sink = sink
+        self.openCable = openCable
     }
 
     /// The callback context holds a retain on `self` until the manager's cancel handler.
@@ -187,7 +223,7 @@ private final class HIDWatch: @unchecked Sendable {
         IOHIDManagerActivate(manager)
     }
 
-    /// Closes every receiver this watch opened and cancels the manager. Any thread.
+    /// Closes every interface this watch opened and cancels the manager. Any thread.
     func stop() {
         queue.async { [self] in
             guard !stopped else { return }
@@ -203,15 +239,28 @@ private final class HIDWatch: @unchecked Sendable {
     private func matched(_ device: IOHIDDevice) {
         guard !stopped, !devices.contains(where: { $0.device === device }), let info = DeviceInfo(device: device)
         else { return }
-        guard info.kind == .receiver else {
+        guard info.kind == .receiver else { return matchedCable(device, info) }
+        switch IOKitTransport.open(device) {
+        case .success(let transport):
+            devices.append((device, info, .receiver(transport)))
+            sink.yield(.connected(info, .receiver(transport)))
+        case .failure(let error):
+            devices.append((device, info, nil))
+            sink.yield(.openFailed(info, error))
+        }
+    }
+
+    /// Only the 0xFF00/1 interface is ever opened, and only with `openCable`.
+    private func matchedCable(_ device: IOHIDDevice, _ info: DeviceInfo) {
+        guard openCable, DeviceMatching.isCableControl(info) else {
             devices.append((device, info, nil))
             sink.yield(.connected(info, nil))
             return
         }
-        switch IOKitTransport.open(device) {
+        switch IOKitCableTransport.open(device) {
         case .success(let transport):
-            devices.append((device, info, transport))
-            sink.yield(.connected(info, transport))
+            devices.append((device, info, .cable(transport)))
+            sink.yield(.connected(info, .cable(transport)))
         case .failure(let error):
             devices.append((device, info, nil))
             sink.yield(.openFailed(info, error))

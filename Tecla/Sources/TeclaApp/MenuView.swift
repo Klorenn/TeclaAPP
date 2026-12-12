@@ -12,8 +12,8 @@ struct MenuView: View {
         string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ListenEvent")!
 
     var body: some View {
-        Text(StatusFormatter.detail(model.state, battery: model.battery))
-        if let message = model.message { Text(message) }
+        Text(StatusFormatter.detail(model.state, battery: model.currentBattery))
+        if let message = model.currentMessage { Text(message) }
         if let lighting = model.lighting {
             Text("Luz: \(lighting.effectName) · Brillo \(lighting.brightness)")
         }

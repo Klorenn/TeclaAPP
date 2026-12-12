@@ -64,7 +64,7 @@ struct SettingsWindow: View {
             .navigationSplitViewColumnWidth(min: 180, ideal: 200, max: 260)
         } detail: {
             VStack(spacing: 0) {
-                StatusHeader(state: model.state, battery: model.battery, message: model.message)
+                StatusHeader(state: model.state, battery: model.currentBattery, message: model.currentMessage)
                 Divider()
                 detail
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -139,7 +139,7 @@ struct StatusHeader: View {
         case .connecting: "Buscando el teclado…"
         case .keyboardAsleep: "Teclado dormido o apagado"
         case .noReceiver: "Sin receptor"
-        case .cable: "Conectado por cable"
+        case .cable(let model): model?.displayName ?? "Conectado por cable"
         case .noPermission: "Falta permiso de Monitorización de entrada"
         }
     }
@@ -149,7 +149,7 @@ struct StatusHeader: View {
         case .connected, .connecting, .keyboardAsleep: "Receptor 2.4G"
         case .unknownModel(let code): "Receptor 2.4G · código \(code.hex) · solo lectura"
         case .noReceiver: "Conecta el receptor 2.4G del teclado"
-        case .cable: "Funciones por cable pendientes"
+        case .cable(let model): model == nil ? "Cable USB · identificando el teclado…" : "Cable USB"
         case .noPermission: "Ajustes del Sistema → Privacidad y seguridad → Monitorización de entrada"
         }
     }

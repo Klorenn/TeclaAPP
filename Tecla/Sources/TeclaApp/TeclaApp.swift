@@ -21,7 +21,7 @@ private struct MenuLabel: View {
     @Environment(\.openWindow) private var openWindow
 
     var body: some View {
-        let title = StatusFormatter.menuTitle(model.battery)
+        let title = StatusFormatter.menuTitle(model.currentBattery)
         let status = StatusFile.text(for: model)
         HStack(spacing: 4) {
             Image(systemName: "keyboard")

@@ -13,15 +13,35 @@ struct LightingDraft: Equatable {
 
     static let defaultColor = KeyColor(r: 255, g: 0, b: 0)
 
-    /// The saved values. The lighting summary has no colour, so colour and «Multicolor» start
-    /// from fixed defaults; with no summary yet, an example (a still rainbow).
+    /// The saved values; red when the colour is not known (multicolour, or no palette read).
+    /// With no summary yet, an example (a still rainbow).
     init(saved: LightingSummary?) {
         effect = saved?.effect ?? 1
-        brightness = min(max(saved?.brightness ?? EffectSimulator.maxBrightness, 0), EffectSimulator.maxBrightness)
-        speed = min(max(saved?.speed ?? 2, 0), EffectSimulator.maxSpeed)
-        color = Self.defaultColor
-        multicolor = true
+        brightness = Self.clampBrightness(saved?.brightness ?? EffectSimulator.maxBrightness)
+        speed = Self.clampSpeed(saved?.speed ?? 2)
+        color = saved?.color ?? Self.defaultColor
+        multicolor = saved?.multicolor ?? true
     }
+
+    /// Picks `effect` with the brightness, speed and colour the keyboard keeps for it, so that
+    /// choosing an effect alone changes nothing else; values carry over when they are not known.
+    mutating func select(_ effect: Int, saved: LightingSummary?) {
+        self.effect = effect
+        guard let levels = saved?.levels[effect] else { return }
+        brightness = Self.clampBrightness(levels.brightness)
+        speed = Self.clampSpeed(levels.speed)
+        multicolor = levels.multicolor
+        if let stored = levels.color { color = stored }
+    }
+
+    /// Brightness and speed mean nothing for «Apagado» and «Personalizado»; speed neither for «Estático».
+    var usesBrightness: Bool { !LightingSettings.modesWithoutLevels.contains(effect) }
+    var usesSpeed: Bool { usesBrightness && effect != 1 }
+    /// The HUB hides the colour of these effects (PCH §7.4c).
+    var showsColor: Bool { !LightingSummary.colorHiddenEffects.contains(effect) }
+
+    private static func clampBrightness(_ value: Int) -> Int { min(max(value, 0), EffectSimulator.maxBrightness) }
+    private static func clampSpeed(_ value: Int) -> Int { min(max(value, 0), EffectSimulator.maxSpeed) }
 }
 
 /// «Iluminación»: the drawing animates the chosen effect; only the colour preview (0x88)
@@ -61,7 +81,7 @@ struct LightingView: View {
                         .foregroundStyle(.secondary)
                         .padding(.horizontal, 4)
                 }
-                SettingsCard("Color") { colour }
+                if draft.showsColor { SettingsCard("Color") { colour } }
                 SettingsCard { previewSwitch }
             }
             .padding(24)
@@ -113,7 +133,7 @@ struct LightingView: View {
             ForEach(effects, id: \.self) { effect in
                 EffectTile(name: LightingSummary.name(for: effect), symbol: Self.symbol(for: effect),
                            isSelected: draft.effect == effect, isSaved: saved?.effect == effect) {
-                    draft.effect = effect
+                    draft.select(effect, saved: saved)
                 }
             }
         }
@@ -121,22 +141,22 @@ struct LightingView: View {
 
     private static func symbol(for effect: Int) -> String {
         switch effect {
+        case 277: "paintpalette.fill"
         case 1: "lightbulb.fill"
         case 2: "lungs.fill"
         case 3: "rainbow"
-        case 4: "arrow.left.and.right"
-        case 5: "drop.fill"
-        case 6: "water.waves"
+        case 4: "bolt.fill"
+        case 5: "cloud.rain.fill"
         case 7: "dot.radiowaves.left.and.right"
         case 8: "sparkles"
-        case 10: "scribble.variable"
+        case 10: "water.waves"
         case 11: "wind"
         case EffectSimulator.reactiveEffect: "hand.tap.fill"
-        case 13: "arrow.left.and.line.vertical.and.arrow.right"
+        case 13: "waveform"
         case 15: "fanblades.fill"
         case 16: "water.waves.and.arrow.down"
-        case 17: "rays"
-        case 32: "paintpalette.fill"
+        case 17: "camera.macro"
+        case 0: "lightbulb.slash"
         default: "questionmark.circle"
         }
     }
@@ -146,13 +166,14 @@ struct LightingView: View {
     private var levels: some View {
         Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 14) {
             levelRow("Brillo", value: $draft.brightness, max: EffectSimulator.maxBrightness,
-                     low: "sun.min", high: "sun.max")
+                     low: "sun.min", high: "sun.max", enabled: draft.usesBrightness)
             levelRow("Velocidad", value: $draft.speed, max: EffectSimulator.maxSpeed,
-                     low: "tortoise", high: "hare")
+                     low: "tortoise", high: "hare", enabled: draft.usesSpeed)
         }
     }
 
-    private func levelRow(_ title: String, value: Binding<Int>, max: Int, low: String, high: String) -> some View {
+    private func levelRow(_ title: String, value: Binding<Int>, max: Int, low: String, high: String,
+                          enabled: Bool) -> some View {
         GridRow {
             Text(title)
                 .gridColumnAlignment(.trailing)
@@ -165,6 +186,7 @@ struct LightingView: View {
                     .accessibilityValue("\(value.wrappedValue) de \(max)")
                 Image(systemName: high).foregroundStyle(.secondary).frame(width: 24)
             }
+            .disabled(!enabled)
             Text("\(value.wrappedValue)")
                 .monospacedDigit()
                 .foregroundStyle(.secondary)

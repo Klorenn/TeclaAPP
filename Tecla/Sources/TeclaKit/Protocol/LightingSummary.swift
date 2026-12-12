@@ -1,38 +1,85 @@
-/// Summary of the 128-byte lighting block (F75 firmware layout) shown in the menu bar.
+/// One effect's stored values, ready for display (clamped to 0…9 and 0…4).
+public struct EffectLevels: Equatable, Sendable {
+    public let brightness: Int
+    public let speed: Int
+    public let multicolor: Bool
+    /// The single colour (slot `nibble` of the effect's palette group), when the palette was read.
+    public let color: KeyColor?
+
+    public init(brightness: Int, speed: Int, multicolor: Bool, color: KeyColor?) {
+        self.brightness = brightness
+        self.speed = speed
+        self.multicolor = multicolor
+        self.color = color
+    }
+}
+
+/// The lighting block as shown in the menu bar and the «Iluminación» pane. Parsing goes through
+/// `LightingSettings.parse` (the table is found by its marker); brightness and speed are clamped
+/// for display to 0…9 and 0…4.
 public struct LightingSummary: Equatable, Sendable {
     public let effect: Int
     public let effectName: String
     public let brightness: Int
     public let speed: Int
+    public let multicolor: Bool
+    /// The current single colour, if known (the palette was read and the effect is not multicolour).
+    public let color: KeyColor?
+    /// Stored values of every listed effect with levels, by effect number.
+    public let levels: [Int: EffectLevels]
 
-    public init(effect: Int, effectName: String, brightness: Int, speed: Int) {
+    public init(effect: Int, effectName: String, brightness: Int, speed: Int, multicolor: Bool = false,
+                color: KeyColor? = nil, levels: [Int: EffectLevels] = [:]) {
         self.effect = effect
         self.effectName = effectName
         self.brightness = brightness
         self.speed = speed
+        self.multicolor = multicolor
+        self.color = color
+        self.levels = levels
     }
 
-    public static func parse(_ block: [UInt8]) -> LightingSummary? {
-        guard block.count == 128, block[126] == 0x5A, block[127] == 0xA5 else { return nil }
-        let effect = Int(block[10])
-        var brightness = 0, speed = 0
-        if (1...32).contains(effect) {
-            brightness = Int(block[58 + 2 * (effect - 1)])
-            speed = Int(block[59 + 2 * (effect - 1)] >> 4)
+    /// `palette`: the palettes block (receiver, 490 bytes) or the cable palette (483), for the
+    /// single colour of each effect.
+    public static func parse(_ block: [UInt8], palette: [UInt8]? = nil) -> LightingSummary? {
+        guard let settings = LightingSettings.parse(block) else { return nil }
+        var levels: [Int: EffectLevels] = [:]
+        for effect in knownEffects where !LightingSettings.modesWithoutLevels.contains(effect) {
+            guard let entry = LightingSettings.entry(of: effect, in: block) else { continue }
+            let stored = block[entry.speed]
+            let slot = Int(stored & 0x0F)
+            let multicolor = slot == LightingSettings.multicolorNibble
+            levels[effect] = EffectLevels(
+                brightness: displayBrightness(Int(block[entry.brightness])), speed: displaySpeed(Int(stored >> 4)),
+                multicolor: multicolor,
+                color: multicolor ? nil : palette.flatMap { LightingSettings.storedColor(in: $0, mode: effect, slot: slot) })
         }
-        return LightingSummary(effect: effect, effectName: name(for: effect), brightness: brightness, speed: speed)
+        return LightingSummary(
+            effect: settings.mode, effectName: name(for: settings.mode),
+            brightness: displayBrightness(settings.brightness), speed: displaySpeed(settings.speed),
+            multicolor: settings.multicolor, color: settings.multicolor ? nil : levels[settings.mode]?.color,
+            levels: levels)
     }
 
-    // F75 firmware names; to be verified against hardware.
+    static func displayBrightness(_ value: Int) -> Int { min(max(value, 0), LightingSettings.maxBrightness) }
+    static func displaySpeed(_ value: Int) -> Int { min(max(value, 0), LightingSettings.maxSpeed) }
+
+    // MARK: - Effects
+
+    /// The F99 Pro's effects in the HUB's menu order (PCH §7.2; also the F75, F87, F87 Pro and
+    /// F99), then «Apagado» (mode 0, PCH §7.3). The one table for the view and the simulator.
+    public static let knownEffects: [Int] = [277, 1, 2, 3, 4, 5, 7, 8, 10, 11, 12, 13, 15, 16, 17, 0]
+
     private static let names: [Int: String] = [
-        1: "Estático", 2: "Respiración", 3: "Espectro", 4: "Onda por filas", 5: "Gotas",
-        6: "Onda lenta", 7: "Ondas", 8: "Destellos", 10: "Serpiente", 11: "Corriente",
-        12: "Reactivo", 13: "Onda central", 15: "Rueda arcoíris", 16: "Cascada",
-        17: "Parpadeo", 32: "Personalizado",
+        277: "Personalizado", 1: "Estático", 2: "Respiración", 3: "Arcoíris de ensueño", 4: "Disparo instantáneo",
+        5: "Lluvia", 7: "Ondas al pulsar", 8: "Cielo estrellado", 10: "Corriente", 11: "A la deriva",
+        12: "Sombra que sigue", 13: "Onda brillante", 15: "Molino giratorio", 16: "Cascada de colores",
+        17: "Flor que se abre", 0: "Apagado",
     ]
 
-    /// Effect numbers that have a name, in order (for the effect picker).
-    public static let knownEffects: [Int] = names.keys.sorted()
+    /// Effects whose colour the HUB hides (PCH §7.4c, without 275, which the F99 Pro lacks).
+    public static let colorHiddenEffects: Set<Int> = [3, 15, 16, 17]
 
+    /// The name, or «Efecto N» for a number outside the table.
     public static func name(for effect: Int) -> String { names[effect] ?? "Efecto \(effect)" }
 }

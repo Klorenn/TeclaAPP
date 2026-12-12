@@ -10,7 +10,7 @@ struct KeyboardInfoView: View {
         Form {
             Section("Teclado") {
                 LabeledContent("Modelo", value: modelName)
-                LabeledContent("Código") { Text(model.identity?.code.hex ?? "—").textSelection(.enabled) }
+                LabeledContent("Código") { Text(model.currentIdentity?.code.hex ?? "—").textSelection(.enabled) }
                 LabeledContent("Firmware") { Text(firmware).textSelection(.enabled) }
                 LabeledContent("Conexión", value: connection)
                 LabeledContent("Modo de iluminación actual", value: lighting)
@@ -34,13 +34,16 @@ struct KeyboardInfoView: View {
     private var modelName: String {
         switch model.state {
         case .connected(let keyboard): keyboard.displayName
+        case .cable(let keyboard?): keyboard.displayName
         case .unknownModel: "Desconocido"
         default: "—"
         }
     }
 
     private var firmware: String {
-        model.identity.map { ModelCode(bytes: $0.firmware).hex } ?? "—"
+        // The cable identity request does not carry the firmware version.
+        guard let identity = model.currentIdentity, !identity.firmware.isEmpty else { return "—" }
+        return ModelCode(bytes: identity.firmware).hex
     }
 
     private var connection: String {

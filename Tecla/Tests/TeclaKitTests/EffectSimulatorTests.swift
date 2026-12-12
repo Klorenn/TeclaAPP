@@ -2,7 +2,7 @@ import Testing
 @testable import TeclaKit
 
 private let keyA = KeyCap(label: "A", x: 1.75, row: 3, width: 1, tall: false, keyCode: 0x00)
-private let everyEffect = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 32, 99]
+private let everyEffect = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 32, 99, 277]
 private let times = [0.0, 0.37, 1.5, 12.25, 977.125, 800_000_000.5]
 
 private func sample(_ effect: Int, key: KeyCap = keyA, index: Int = 40, time: Double, brightness: Int = 9,
@@ -75,15 +75,31 @@ private func sample(_ effect: Int, key: KeyCap = keyA, index: Int = 40, time: Do
         #expect(Set(frames.map { $0.map { "\($0.r),\($0.g),\($0.b)" }.joined(separator: ";") }).count > 1,
                 "efecto \(effect)")
     }
+    #expect(!EffectSimulator.isAnimated(0))
     #expect(!EffectSimulator.isAnimated(1))
     #expect(!EffectSimulator.isAnimated(EffectSimulator.reactiveEffect))
-    #expect(!EffectSimulator.isAnimated(32))
+    #expect(!EffectSimulator.isAnimated(277))
+}
+
+/// The simulator follows the F99 Pro table: every effect but «Personalizado» has its own drawing.
+@Test func simulatorUsesTheF99ProTable() {
+    #expect(EffectSimulator.simulatedEffects == Set(LightingSummary.knownEffects).subtracting([277]))
+    #expect(EffectSimulator.reactiveEffect == 12)
+    #expect(LightingSummary.name(for: EffectSimulator.reactiveEffect) == "Sombra que sigue")
+}
+
+/// «Apagado» (0) is dark whatever the brightness.
+@Test func offIsDark() {
+    for time in times {
+        #expect(sample(0, time: time) == KeyColor(r: 0, g: 0, b: 0))
+        #expect(sample(0, time: time, multicolor: true) == KeyColor(r: 0, g: 0, b: 0))
+    }
 }
 
 /// Effects without their own simulation are drawn like «Estático» (fixed colour).
 @Test func unsimulatedEffectsAreFixedColour() {
-    #expect(!EffectSimulator.simulatedEffects.contains(32))
-    for effect in [0, 9, 14, 32, 99] {
+    #expect(!EffectSimulator.simulatedEffects.contains(277))
+    for effect in [6, 9, 14, 32, 99, 277] {
         for time in times {
             #expect(sample(effect, time: time) == sample(1, time: 0))
             #expect(sample(effect, time: time, multicolor: true) == sample(1, time: 0, multicolor: true))

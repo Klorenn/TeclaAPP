@@ -8,6 +8,16 @@ public protocol HIDTransport: Sendable {
     var inputReports: AsyncStream<[UInt8]> { get }
 }
 
+/// Feature-report channel to the keyboard's cable interface (258A:010C, page 0xFF00, report 0x06).
+///
+/// `setFeature` takes the whole 520-byte frame, report ID 0x06 first. `getFeature` returns the
+/// reply with the report ID 0x06 first, whatever IOKit gave back. Both run off the caller's
+/// thread and give up after 3 s (`CableError.noResponse`); neither retries.
+public protocol CableTransport: Sendable {
+    func setFeature(_ bytes: [UInt8]) async throws
+    func getFeature() async throws -> [UInt8]
+}
+
 /// Keyboard activity on this Mac, so nothing is sent while the user types.
 public protocol KeyIdleProvider: Sendable {
     func anyKeyDown() -> Bool

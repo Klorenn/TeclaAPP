@@ -64,5 +64,28 @@ import Testing
     #expect(StatusFormatter.detail(.noPermission, battery: nil) == "Falta permiso de Monitorización de entrada")
     #expect(StatusFormatter.detail(.noReceiver, battery: nil) == "Sin receptor")
     #expect(StatusFormatter.detail(.connecting, battery: nil) == "Receptor conectado · buscando el teclado…")
-    #expect(StatusFormatter.detail(.cable, battery: nil) == "Conectado por cable · funciones por cable pendientes")
+    #expect(StatusFormatter.detail(.cable(nil), battery: nil) == "Conectado por cable")
+    #expect(StatusFormatter.detail(.cable(.f99Pro), battery: nil) == "Conectado por cable · AULA F99 Pro")
+    #expect(StatusFormatter.detail(.cable(.f99Pro), battery: .init(percent: 88, isCharging: true))
+            == "Conectado por cable · AULA F99 Pro · 88 % · cargando")
+    #expect(StatusFormatter.detail(.cable(nil), battery: .init(percent: 40, isCharging: false))
+            == "Conectado por cable · 40 %")
+}
+
+@Test func cableBackupsAreMarkedAndNeverOverwritten() throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent("tecla-test-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: root) }
+    let store = BackupStore(root: root)
+    let id = Identity(code: ModelCode(bytes: [3, 0, 0, 0, 0x01, 0x58]), firmware: [])
+    let date = Date(timeIntervalSince1970: 1_800_000_000)
+    let blocks: [String: [UInt8]] = ["lighting": [1, 2], "palette": [3]]
+    let first = try store.save(identity: id, model: .f99Pro, blocks: blocks, lighting: nil, date: date, channel: .cable)
+    let second = try store.save(identity: id, model: .f99Pro, blocks: ["lighting": [9]], lighting: nil, date: date,
+                                channel: .cable)
+    #expect(first.lastPathComponent.hasSuffix("-f99Pro-cable"))
+    #expect(second.lastPathComponent.hasSuffix("-f99Pro-cable-2"))
+    #expect(try Data(contentsOf: first.appendingPathComponent("lighting.bin")) == Data([1, 2]))
+    #expect(try Data(contentsOf: first.appendingPathComponent("palette.bin")) == Data([3]))
+    #expect(try store.list().allSatisfy { $0.channel == "cable" })
+    #expect(try store.list().first { $0.blocks == ["lighting", "palette"] } != nil)
 }

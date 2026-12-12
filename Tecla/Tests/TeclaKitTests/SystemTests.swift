@@ -85,3 +85,35 @@ private func normalized(_ bytes: [UInt8]) -> [UInt8]? {
             == "Error de IOKit 0xE00002D9 al hablar con el receptor.")
     #expect(ErrorText.message(for: CancellationError()) == "Operación cancelada.")
 }
+
+@Test func spanishCableErrorTexts() {
+    #expect(ErrorText.message(for: CableError.noResponse) == "El teclado no contestó por el cable en 3 s.")
+    #expect(ErrorText.message(for: CableError.unexpectedReply(command: 0x84))
+            == "El teclado contestó por el cable algo inesperado al comando 0x84.")
+    #expect(ErrorText.message(for: CableError.userTyping)
+            == "No se envió nada porque se estaba usando el teclado. Vuelve a intentarlo sin tocarlo.")
+    #expect(ErrorText.message(for: CableError.disconnected) == "El cable se ha desconectado.")
+    #expect(ErrorText.message(for: CableError.transport(code: Int32(bitPattern: 0xE00002D9)))
+            == "Error de IOKit 0xE00002D9 al hablar con el teclado por el cable.")
+    #expect(ErrorText.message(for: CableError.blocked(.cableCommandNotAllowed(command: 0x11)))
+            == "Bloqueado por seguridad: el comando 0x11 no está permitido por el cable.")
+    #expect(ErrorText.message(for: CableError.blocked(.malformedFrame))
+            == "Bloqueado por seguridad: la trama por cable no tiene 520 bytes con 0x06 delante.")
+    #expect(ErrorText.message(for: CableSafetyError.frameShapeNotAllowed(command: 0x0A))
+            == "Bloqueado por seguridad: la trama del comando 0x0A no tiene la forma permitida.")
+    #expect(ErrorText.message(for: CableSafetyError.modelNotAllowed(command: 0x04))
+            == "Bloqueado por seguridad: el comando 0x04 solo se permite con un modelo de la lista identificado por cable.")
+}
+
+/// Only the cable's 0xFF00 usage 1 interface may be opened; the receiver never counts as one.
+@Test func onlyTheCableControlInterfaceIsOpened() {
+    func info(_ kind: ConnectionKind, _ vid: Int, _ pid: Int, _ page: Int, _ usage: Int) -> DeviceInfo {
+        DeviceInfo(kind: kind, vendorID: vid, productID: pid, usagePage: page, usage: usage, product: "", registryID: 1)
+    }
+    #expect(DeviceMatching.isCableControl(info(.cable, 0x258A, 0x010C, 0xFF00, 0x01)))
+    #expect(!DeviceMatching.isCableControl(info(.cable, 0x258A, 0x010C, 0xFF00, 0x02)))
+    #expect(!DeviceMatching.isCableControl(info(.cable, 0x258A, 0x010C, 0xFF01, 0x01)))
+    #expect(!DeviceMatching.isCableControl(info(.cable, 0x258A, 0x010D, 0xFF00, 0x01)))
+    #expect(!DeviceMatching.isCableControl(info(.receiver, 0x3554, 0xFA09, 0xFF00, 0x01)))
+    #expect(!DeviceMatching.isCableControl(info(.receiver, 0x258A, 0x010C, 0xFF00, 0x01)))
+}

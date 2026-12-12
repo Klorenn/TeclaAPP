@@ -46,7 +46,7 @@ struct Captures {
     }
 }
 
-/// Header plus «Iluminación» with an AULA F99 Pro on «Ondas», brightness 7.
+/// Header plus «Iluminación» with an AULA F99 Pro on «Ondas al pulsar», brightness 7.
 private struct LightingCapture: View {
     let physical: PhysicalLayout
     @State private var preview = PreviewController { nil }
@@ -57,7 +57,7 @@ private struct LightingCapture: View {
                          message: nil)
             Divider()
             LightingView(keys: KeyboardLayout.keys(for: .f99Pro, physical: physical), keyboard: .f99Pro,
-                         saved: LightingSummary(effect: 7, effectName: "Ondas", brightness: 7, speed: 2),
+                         saved: LightingSummary(effect: 7, effectName: "Ondas al pulsar", brightness: 7, speed: 2),
                          canPreview: true, preview: preview)
         }
         .background(Color(nsColor: .windowBackgroundColor))

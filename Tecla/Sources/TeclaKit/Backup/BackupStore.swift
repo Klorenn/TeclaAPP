@@ -18,7 +18,14 @@ public struct BackupManifest: Codable, Equatable, Sendable {
     }
 }
 
-/// On-disk backups of the blocks read from the keyboard. Backups are only ever added, never deleted.
+/// Which link a backup's blocks were read over; also the end of its folder name.
+public enum BackupChannel: String, Sendable {
+    case receiver = "receptor"
+    case cable
+}
+
+/// On-disk backups of the blocks read from the keyboard. Backups are only ever added, never
+/// deleted, and a new one never reuses an existing folder.
 public struct BackupStore: Sendable {
     public let root: URL
 
@@ -52,7 +59,7 @@ public struct BackupStore: Sendable {
     }
 
     public func save(identity: Identity, model: KeyboardModel?, blocks: [String: [UInt8]],
-                     lighting: LightingSummary?, date: Date) throws -> URL {
+                     lighting: LightingSummary?, date: Date, channel: BackupChannel = .receiver) throws -> URL {
         let fm = FileManager.default
         try fm.createDirectory(at: root, withIntermediateDirectories: true)
 
@@ -60,7 +67,7 @@ public struct BackupStore: Sendable {
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.timeZone = .current
         formatter.dateFormat = "yyyy-MM-dd_HHmmss"
-        let base = "\(formatter.string(from: date))-\(model?.rawValue ?? "desconocido")-receptor"
+        let base = "\(formatter.string(from: date))-\(model?.rawValue ?? "desconocido")-\(channel.rawValue)"
 
         var dir = root.appendingPathComponent(base, isDirectory: true)
         var n = 2
@@ -85,7 +92,7 @@ public struct BackupStore: Sendable {
         }
         let manifest = BackupManifest(
             date: date, model: model?.displayName, code: identity.code.hex,
-            firmware: ModelCode(bytes: identity.firmware).hex, channel: "receptor", blocks: keys)
+            firmware: ModelCode(bytes: identity.firmware).hex, channel: channel.rawValue, blocks: keys)
         try encoder.encode(manifest).write(to: dir.appendingPathComponent("manifest.json"), options: .atomic)
         return dir
     }
