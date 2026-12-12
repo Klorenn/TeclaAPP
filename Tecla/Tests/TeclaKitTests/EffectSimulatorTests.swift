@@ -1,0 +1,167 @@
+import Testing
+@testable import TeclaKit
+
+private let keyA = KeyCap(label: "A", x: 1.75, row: 3, width: 1, tall: false, keyCode: 0x00)
+private let everyEffect = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 32, 99]
+private let times = [0.0, 0.37, 1.5, 12.25, 977.125, 800_000_000.5]
+
+private func sample(_ effect: Int, key: KeyCap = keyA, index: Int = 40, time: Double, brightness: Int = 9,
+                    speed: Int = 2, base: KeyColor = KeyColor(r: 10, g: 132, b: 255),
+                    multicolor: Bool = false) -> KeyColor {
+    EffectSimulator.color(effect: effect, keyIndex: index, key: key, time: time, brightness: brightness,
+                          speed: speed, base: base, multicolor: multicolor)
+}
+
+@Test func staticFullBrightnessIsBase() {
+    let base = KeyColor(r: 10, g: 132, b: 255)
+    for time in times {
+        #expect(sample(1, time: time, brightness: 9, base: base, multicolor: false) == base)
+    }
+}
+
+@Test func zeroBrightnessIsBlack() {
+    let black = KeyColor(r: 0, g: 0, b: 0)
+    for effect in everyEffect {
+        for time in times {
+            #expect(sample(effect, time: time, brightness: 0) == black)
+            #expect(sample(effect, time: time, brightness: 0, multicolor: true) == black)
+        }
+    }
+}
+
+@Test func brightnessIsClamped() {
+    for effect in everyEffect {
+        for time in times {
+            for multicolor in [false, true] {
+                #expect(sample(effect, time: time, brightness: 15, multicolor: multicolor)
+                        == sample(effect, time: time, brightness: 9, multicolor: multicolor))
+                #expect(sample(effect, time: time, brightness: -3, multicolor: multicolor)
+                        == sample(effect, time: time, brightness: 0, multicolor: multicolor))
+            }
+        }
+    }
+}
+
+@Test func speedIsClamped() {
+    for effect in everyEffect {
+        for time in times {
+            #expect(sample(effect, time: time, speed: 9, multicolor: true) == sample(effect, time: time, speed: 4, multicolor: true))
+            #expect(sample(effect, time: time, speed: -2, multicolor: true) == sample(effect, time: time, speed: 0, multicolor: true))
+        }
+    }
+}
+
+@Test func simulatorIsPure() {
+    let keys = KeyboardLayout.keys(for: .f99Pro, physical: .iso)
+    for effect in everyEffect {
+        for (index, key) in keys.enumerated() where index % 7 == 0 {
+            for time in times {
+                #expect(sample(effect, key: key, index: index, time: time, multicolor: true)
+                        == sample(effect, key: key, index: index, time: time, multicolor: true))
+                #expect(sample(effect, key: key, index: index, time: time)
+                        == sample(effect, key: key, index: index, time: time))
+            }
+        }
+    }
+}
+
+/// Every effect with its own simulation, except the still ones, changes somewhere over time.
+@Test func animatedEffectsMove() {
+    let keys = KeyboardLayout.keys(for: .f99Pro, physical: .ansi)
+    for effect in EffectSimulator.simulatedEffects where EffectSimulator.isAnimated(effect) {
+        let frames = stride(from: 0.0, to: 4.0, by: 0.25).map { time in
+            keys.enumerated().map { sample(effect, key: $1, index: $0, time: time, multicolor: true) }
+        }
+        #expect(Set(frames.map { $0.map { "\($0.r),\($0.g),\($0.b)" }.joined(separator: ";") }).count > 1,
+                "efecto \(effect)")
+    }
+    #expect(!EffectSimulator.isAnimated(1))
+    #expect(!EffectSimulator.isAnimated(12))
+    #expect(!EffectSimulator.isAnimated(32))
+}
+
+/// Effects without their own simulation are drawn like «Estático» (fixed colour).
+@Test func unsimulatedEffectsAreFixedColour() {
+    #expect(!EffectSimulator.simulatedEffects.contains(32))
+    for effect in [0, 9, 14, 32, 99] {
+        for time in times {
+            #expect(sample(effect, time: time) == sample(1, time: 0))
+            #expect(sample(effect, time: time, multicolor: true) == sample(1, time: 0, multicolor: true))
+        }
+    }
+}
+
+@Test func reactiveKeyLightsAndFades() {
+    let base = KeyColor(r: 200, g: 40, b: 10)
+    #expect(sample(12, time: 3, base: base) == KeyColor(r: 0, g: 0, b: 0))
+    let lit = EffectSimulator.pressedColor(keyIndex: 3, key: keyA, elapsed: 0, brightness: 9, speed: 2,
+                                           base: base, multicolor: false)
+    #expect(lit == base)
+    let duration = EffectSimulator.reactiveDuration(speed: 2)
+    let half = EffectSimulator.pressedColor(keyIndex: 3, key: keyA, elapsed: duration / 2, brightness: 9,
+                                            speed: 2, base: base, multicolor: false)
+    #expect(half.r < base.r && half.r > 0)
+    let gone = EffectSimulator.pressedColor(keyIndex: 3, key: keyA, elapsed: duration, brightness: 9,
+                                            speed: 2, base: base, multicolor: false)
+    #expect(gone == KeyColor(r: 0, g: 0, b: 0))
+    #expect(EffectSimulator.reactiveDuration(speed: 4) < EffectSimulator.reactiveDuration(speed: 0))
+}
+
+@Test func layoutRowsDoNotOverlap() {
+    for physical in PhysicalLayout.allCases {
+        let keys = KeyboardLayout.keys(for: .f99Pro, physical: physical)
+        #expect(Set(keys.map(\.row)) == Set(0...5), "\(physical)")
+        for row in 0...5 {
+            var end = 0.0
+            for key in keys where key.row == row {
+                #expect(key.x >= end - 1e-9, "\(physical) fila \(row): \(key.label)")
+                #expect(key.width > 0)
+                end = key.x + key.width
+            }
+            #expect(end <= 23, "\(physical) fila \(row)")
+        }
+        // The lower part of a tall key (1,25 u, right-aligned) must not overlap the row below.
+        for tall in keys where tall.tall {
+            let lower = (start: tall.x + tall.width - 1.25, end: tall.x + tall.width)
+            for key in keys where key.row == tall.row + 1 {
+                #expect(key.x + key.width <= lower.start + 1e-9 || key.x >= lower.end - 1e-9,
+                        "\(key.label) bajo \(tall.label)")
+            }
+        }
+    }
+}
+
+@Test func isoHasOneMoreKey() {
+    let iso = KeyboardLayout.keys(for: .f99Pro, physical: .iso)
+    let ansi = KeyboardLayout.keys(for: .f99Pro, physical: .ansi)
+    #expect(iso.count == ansi.count + 1)
+    #expect(iso.filter(\.tall).count == 1)
+    #expect(iso.filter { $0.keyCode == 0x0A }.count == 1)
+    #expect(ansi.filter(\.tall).isEmpty)
+    #expect(ansi.filter { $0.keyCode == 0x0A }.isEmpty)
+}
+
+/// macOS gives ISO keyboards `kVK_ISO_Section` (0x0A) on the key left of 1 (º in Spanish) and
+/// `kVK_ANSI_Grave` (0x32) on the extra key beside the left ⇧ (`<`): checked with
+/// `UCKeyTranslate` on the «Spanish - ISO» and «German» layouts.
+@Test func isoSectionKeyIsLeftOfOne() {
+    let iso = KeyboardLayout.keys(for: .f99Pro, physical: .iso)
+    #expect(iso.first { $0.keyCode == 0x0A }.map { ($0.label, $0.row, $0.x) } ?? ("", -1, -1) == ("º", 1, 0))
+    #expect(iso.first { $0.keyCode == 0x32 }.map { ($0.label, $0.row) } ?? ("", -1) == ("<", 4))
+    let ansi = KeyboardLayout.keys(for: .f99Pro, physical: .ansi)
+    #expect(ansi.first { $0.keyCode == 0x32 }.map { ($0.label, $0.row, $0.x) } ?? ("", -1, -1) == ("`", 1, 0))
+}
+
+@Test func noDuplicateKeyCodes() {
+    for physical in PhysicalLayout.allCases {
+        let codes = KeyboardLayout.keys(for: .f99Pro, physical: physical).compactMap(\.keyCode)
+        #expect(Set(codes).count == codes.count, "\(physical)")
+    }
+}
+
+@Test func onlyF99IsExact() {
+    #expect(KeyboardLayout.isApproximate(for: .f99Pro) == false)
+    #expect(KeyboardLayout.isApproximate(for: .f99) == false)
+    #expect(KeyboardLayout.isApproximate(for: .f75) == true)
+    #expect(KeyboardLayout.isApproximate(for: nil) == true)
+}

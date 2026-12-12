@@ -6,6 +6,8 @@ struct MenuView: View {
     let model: AppModel
     let loginItem: LoginItem
 
+    @Environment(\.openWindow) private var openWindow
+
     private static let privacyURL = URL(
         string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ListenEvent")!
 
@@ -20,6 +22,11 @@ struct MenuView: View {
             Button("Abrir Ajustes de privacidad") { NSWorkspace.shared.open(Self.privacyURL) }
         }
         Divider()
+        Button("Abrir ajustes…") {
+            openWindow(id: "settings")
+            NSApp.activate()
+        }
+        .keyboardShortcut(",")
         Toggle("Abrir al iniciar sesión", isOn: Binding(
             get: { loginItem.isEnabled }, set: { loginItem.set($0) }))
         Divider()

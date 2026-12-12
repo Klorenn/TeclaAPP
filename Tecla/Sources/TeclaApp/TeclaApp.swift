@@ -5,6 +5,7 @@ import TeclaKit
 struct TeclaApp: App {
     @State private var model: AppModel
     @State private var loginItem = LoginItem()
+    @State private var keyLabels = KeyLabels()
 
     init() {
         let model = AppModel()
@@ -23,5 +24,13 @@ struct TeclaApp: App {
             }
             .id(title)
         }
+
+        Window("Tecla", id: "settings") {
+            SettingsWindow(model: model, keyLabels: keyLabels)
+        }
+        .defaultSize(width: 1040, height: 780)
+        .windowResizability(.contentMinSize)
+        .defaultLaunchBehavior(.suppressed)
+        .restorationBehavior(.disabled)
     }
 }

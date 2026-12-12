@@ -31,5 +31,8 @@ public struct LightingSummary: Equatable, Sendable {
         17: "Parpadeo", 32: "Personalizado",
     ]
 
-    static func name(for effect: Int) -> String { names[effect] ?? "Efecto \(effect)" }
+    /// Effect numbers that have a name, in order (for the effect picker).
+    public static let knownEffects: [Int] = names.keys.sorted()
+
+    public static func name(for effect: Int) -> String { names[effect] ?? "Efecto \(effect)" }
 }

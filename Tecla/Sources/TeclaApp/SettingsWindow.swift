@@ -1,0 +1,295 @@
+import AppKit
+import SwiftUI
+import TeclaKit
+
+enum SettingsSection: String, CaseIterable, Identifiable, Hashable {
+    case lighting, keys, macros, keyboard, backups, diagnostics
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .lighting: "Iluminación"
+        case .keys: "Teclas"
+        case .macros: "Macros"
+        case .keyboard: "Teclado"
+        case .backups: "Copias"
+        case .diagnostics: "Diagnóstico"
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .lighting: "sun.max"
+        case .keys: "keyboard"
+        case .macros: "record.circle"
+        case .keyboard: "info.circle"
+        case .backups: "clock.arrow.circlepath"
+        case .diagnostics: "stethoscope"
+        }
+    }
+}
+
+/// The «Tecla» settings window: sidebar of sections, with the keyboard status on top.
+struct SettingsWindow: View {
+    let model: AppModel
+    let keyLabels: KeyLabels
+
+    @State private var selection: SettingsSection? = .lighting
+    @State private var preview: PreviewController
+    @State private var windowIsVisible = true
+
+    init(model: AppModel, keyLabels: KeyLabels) {
+        self.model = model
+        self.keyLabels = keyLabels
+        _preview = State(initialValue: PreviewController { [model] in
+            if case .connected = model.state { model.session } else { nil }
+        })
+    }
+
+    private var section: SettingsSection { selection ?? .lighting }
+
+    /// Known model, only when connected through the receiver.
+    private var keyboard: KeyboardModel? {
+        if case .connected(let keyboard) = model.state { keyboard } else { nil }
+    }
+
+    var body: some View {
+        NavigationSplitView {
+            List(SettingsSection.allCases, selection: $selection) { section in
+                Label(section.title, systemImage: section.symbol)
+                    .tag(section)
+            }
+            .navigationSplitViewColumnWidth(min: 180, ideal: 200, max: 260)
+        } detail: {
+            VStack(spacing: 0) {
+                StatusHeader(state: model.state, battery: model.battery, message: model.message)
+                Divider()
+                detail
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+            .navigationTitle(section.title)
+        }
+        .frame(minWidth: 900, minHeight: 600)
+        .background(WindowVisibilityReader(isVisible: $windowIsVisible))
+        .environment(\.windowIsVisible, windowIsVisible)
+        .onChange(of: model.state) { preview.connectionChanged() }
+        .onAppear { keyLabels.refresh() }
+        .onDisappear { preview.stop() }
+    }
+
+    @ViewBuilder private var detail: some View {
+        let keys = keyLabels.keys(for: keyboard)
+        switch section {
+        case .lighting:
+            LightingView(keys: keys, keyboard: keyboard, saved: model.lighting,
+                         canPreview: keyboard != nil && model.session != nil, preview: preview)
+        case .keys, .macros:
+            PendingSectionView(keys: keys, keyboard: keyboard)
+        case .keyboard:
+            KeyboardInfoView(model: model, keyLabels: keyLabels)
+        case .backups:
+            BackupsView(model: model)
+        case .diagnostics:
+            DiagnosticsView(model: model)
+        }
+    }
+}
+
+// MARK: - Header
+
+/// Model, connection and battery, on top of every section.
+struct StatusHeader: View {
+    let state: KeyboardState
+    let battery: BatteryStatus?
+    let message: String?
+
+    var body: some View {
+        HStack(alignment: .center, spacing: 14) {
+            Image(systemName: "keyboard")
+                .font(.title2)
+                .foregroundStyle(.secondary)
+                .frame(width: 44, height: 44)
+                .background(.fill.tertiary, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                    .font(.title3.weight(.semibold))
+                Text(subtitle)
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                if let message {
+                    Label(message, systemImage: "exclamationmark.triangle.fill")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(2)
+                }
+            }
+            Spacer(minLength: 16)
+            BatteryBadge(battery: battery)
+        }
+        .padding(.horizontal, 24)
+        .padding(.vertical, 14)
+    }
+
+    private var title: String {
+        switch state {
+        case .connected(let model): model.displayName
+        case .unknownModel: "Modelo desconocido"
+        case .connecting: "Buscando el teclado…"
+        case .keyboardAsleep: "Teclado dormido o apagado"
+        case .noReceiver: "Sin receptor"
+        case .cable: "Conectado por cable"
+        case .noPermission: "Falta permiso de Monitorización de entrada"
+        }
+    }
+
+    private var subtitle: String {
+        switch state {
+        case .connected, .connecting, .keyboardAsleep: "Receptor 2.4G"
+        case .unknownModel(let code): "Receptor 2.4G · código \(code.hex) · solo lectura"
+        case .noReceiver: "Conecta el receptor 2.4G del teclado"
+        case .cable: "Funciones por cable pendientes"
+        case .noPermission: "Ajustes del Sistema → Privacidad y seguridad → Monitorización de entrada"
+        }
+    }
+}
+
+/// «87 %», or «—» with no reading (never an invented 0 %), and «Cargando».
+private struct BatteryBadge: View {
+    let battery: BatteryStatus?
+
+    var body: some View {
+        VStack(alignment: .trailing, spacing: 2) {
+            Text("Batería")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            HStack(spacing: 6) {
+                if let battery {
+                    Image(systemName: symbol(battery))
+                        .symbolRenderingMode(.hierarchical)
+                }
+                Text(battery.map { "\($0.percent) %" } ?? "—")
+                    .font(.title3.weight(.medium))
+                    .monospacedDigit()
+            }
+            if battery?.isCharging == true {
+                Label("Cargando", systemImage: "bolt.fill")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    private func symbol(_ battery: BatteryStatus) -> String {
+        if battery.isCharging { return "battery.100percent.bolt" }
+        return switch battery.percent {
+        case 88...: "battery.100percent"
+        case 63..<88: "battery.75percent"
+        case 38..<63: "battery.50percent"
+        case 13..<38: "battery.25percent"
+        default: "battery.0percent"
+        }
+    }
+}
+
+// MARK: - Shared pieces
+
+/// A rounded group, like the sections of a grouped form.
+struct SettingsCard<Content: View>: View {
+    var title: String?
+    @ViewBuilder var content: Content
+
+    init(_ title: String? = nil, @ViewBuilder content: () -> Content) {
+        self.title = title
+        self.content = content()
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if let title {
+                Text(title)
+                    .font(.headline)
+                    .padding(.horizontal, 4)
+            }
+            content
+                .padding(16)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Color(nsColor: .controlBackgroundColor),
+                            in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .overlay {
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .strokeBorder(Color(nsColor: .separatorColor), lineWidth: 0.5)
+                }
+        }
+    }
+}
+
+/// «Teclas» and «Macros»: the drawing, still, until the cable session.
+private struct PendingSectionView: View {
+    let keys: [KeyCap]
+    let keyboard: KeyboardModel?
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 22) {
+                KeyboardStage(keys: keys, notes: KeyboardLayout.isApproximate(for: keyboard)
+                              ? [StageNote(text: "Dibujo aproximado", symbol: "info.circle")] : [])
+                Label("Pendiente de la sesión por cable (plan 2)", systemImage: "cable.connector")
+                    .font(.title3)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity)
+                    .padding(.top, 8)
+            }
+            .padding(24)
+            .frame(maxWidth: 1000)
+            .frame(maxWidth: .infinity)
+        }
+    }
+}
+
+// MARK: - Window visibility
+
+extension EnvironmentValues {
+    /// `false` while the settings window is hidden, minimized or fully covered.
+    @Entry var windowIsVisible = true
+}
+
+/// Reports the hosting window's occlusion state, so the drawing can stop animating.
+private struct WindowVisibilityReader: NSViewRepresentable {
+    @Binding var isVisible: Bool
+
+    func makeNSView(context: Context) -> ObserverView {
+        let view = ObserverView()
+        view.onChange = { visible in isVisible = visible }
+        return view
+    }
+
+    func updateNSView(_ view: ObserverView, context: Context) {
+        view.onChange = { visible in isVisible = visible }
+    }
+
+    final class ObserverView: NSView {
+        var onChange: ((Bool) -> Void)?
+        private var observer: (any NSObjectProtocol)?
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            if let observer { NotificationCenter.default.removeObserver(observer) }
+            observer = nil
+            guard let window else { return }
+            observer = NotificationCenter.default.addObserver(
+                forName: NSWindow.didChangeOcclusionStateNotification, object: window, queue: .main
+            ) { [weak self] _ in
+                MainActor.assumeIsolated { self?.report() }
+            }
+            report()
+        }
+
+        private func report() {
+            let visible = window?.occlusionState.contains(.visible) ?? false
+            // Not during a SwiftUI update.
+            Task { @MainActor [weak self] in self?.onChange?(visible) }
+        }
+    }
+}

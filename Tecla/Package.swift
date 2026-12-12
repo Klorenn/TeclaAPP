@@ -17,5 +17,7 @@ let package = Package(
         .executableTarget(name: "tecla", dependencies: ["TeclaKit"]),
         .executableTarget(name: "TeclaApp", dependencies: ["TeclaKit"]),
         .testTarget(name: "TeclaKitTests", dependencies: ["TeclaKit"]),
+        // Opt-in screenshots of the settings window (TECLA_CAPTURAS=1); renders views offscreen only.
+        .testTarget(name: "TeclaAppTests", dependencies: ["TeclaApp", "TeclaKit"]),
     ]
 )

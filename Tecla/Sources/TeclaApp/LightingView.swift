@@ -1,0 +1,353 @@
+import AppKit
+import SwiftUI
+import TeclaKit
+
+/// What the «Iluminación» controls hold. The drawing and the preview use it; nothing here is
+/// saved on the keyboard.
+struct LightingDraft: Equatable {
+    var effect: Int
+    var brightness: Int
+    var speed: Int
+    var color: KeyColor
+    var multicolor: Bool
+
+    static let defaultColor = KeyColor(r: 255, g: 0, b: 0)
+
+    /// The saved values. The lighting summary has no colour, so colour and «Multicolor» start
+    /// from fixed defaults; with no summary yet, an example (a still rainbow).
+    init(saved: LightingSummary?) {
+        effect = saved?.effect ?? 1
+        brightness = min(max(saved?.brightness ?? EffectSimulator.maxBrightness, 0), EffectSimulator.maxBrightness)
+        speed = min(max(saved?.speed ?? 2, 0), EffectSimulator.maxSpeed)
+        color = Self.defaultColor
+        multicolor = true
+    }
+}
+
+/// «Iluminación»: the drawing animates the chosen effect; only the colour preview (0x88)
+/// reaches the keyboard, and only while its switch is on.
+struct LightingView: View {
+    let keys: [KeyCap]
+    let keyboard: KeyboardModel?
+    let saved: LightingSummary?
+    /// State `.connected(_)` with a session.
+    let canPreview: Bool
+    let preview: PreviewController
+
+    @State private var draft: LightingDraft
+
+    init(keys: [KeyCap], keyboard: KeyboardModel?, saved: LightingSummary?, canPreview: Bool,
+         preview: PreviewController) {
+        self.keys = keys
+        self.keyboard = keyboard
+        self.saved = saved
+        self.canPreview = canPreview
+        self.preview = preview
+        _draft = State(initialValue: LightingDraft(saved: saved))
+    }
+
+    private var savedDraft: LightingDraft { LightingDraft(saved: saved) }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 22) {
+                KeyboardStage(keys: keys, lighting: draft, notes: stageNotes)
+                SettingsCard("Efecto") { effectGrid }
+                VStack(alignment: .leading, spacing: 8) {
+                    SettingsCard { levels }
+                    Label("Los cambios de efecto, brillo y velocidad se ven en el dibujo; guardarlos en el teclado llegará con la sesión por cable.",
+                          systemImage: "info.circle")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                        .padding(.horizontal, 4)
+                }
+                SettingsCard("Color") { colour }
+                SettingsCard { previewSwitch }
+            }
+            .padding(24)
+            .frame(maxWidth: 1000)
+            .frame(maxWidth: .infinity)
+        }
+        .safeAreaInset(edge: .bottom, spacing: 0) { footer }
+        .onChange(of: saved) { old, new in
+            // Follow the keyboard while the user has not touched anything.
+            if draft == LightingDraft(saved: old) { draft = LightingDraft(saved: new) }
+        }
+        .onChange(of: draft.color) {
+            if preview.isActive { preview.start(color: draft.color.channels) }
+        }
+        .onDisappear { preview.stop() }
+    }
+
+    // MARK: - Drawing
+
+    private var stageNotes: [StageNote] {
+        var notes: [StageNote] = []
+        if KeyboardLayout.isApproximate(for: keyboard) {
+            notes.append(StageNote(text: "Dibujo aproximado", symbol: "info.circle"))
+        }
+        if saved == nil {
+            notes.append(StageNote(text: "Sin datos del teclado: se muestra un ejemplo", symbol: "questionmark.circle"))
+        }
+        if !EffectSimulator.simulatedEffects.contains(draft.effect) {
+            notes.append(StageNote(text: "Efecto aproximado: se muestra con color fijo", symbol: "wand.and.stars"))
+        }
+        if draft.effect == 12 {
+            notes.append(StageNote(text: "Haz clic en una tecla para encenderla", symbol: "hand.tap"))
+        }
+        return notes
+    }
+
+    // MARK: - Effect
+
+    private var effects: [Int] {
+        var list = LightingSummary.knownEffects
+        for extra in [saved?.effect, draft.effect].compactMap({ $0 }) where !list.contains(extra) {
+            list.append(extra)
+        }
+        return list
+    }
+
+    private var effectGrid: some View {
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 8)], spacing: 8) {
+            ForEach(effects, id: \.self) { effect in
+                EffectTile(name: LightingSummary.name(for: effect), symbol: Self.symbol(for: effect),
+                           isSelected: draft.effect == effect, isSaved: saved?.effect == effect) {
+                    draft.effect = effect
+                }
+            }
+        }
+    }
+
+    private static func symbol(for effect: Int) -> String {
+        switch effect {
+        case 1: "lightbulb.fill"
+        case 2: "lungs.fill"
+        case 3: "rainbow"
+        case 4: "arrow.left.and.right"
+        case 5: "drop.fill"
+        case 6: "water.waves"
+        case 7: "dot.radiowaves.left.and.right"
+        case 8: "sparkles"
+        case 10: "scribble.variable"
+        case 11: "wind"
+        case 12: "hand.tap.fill"
+        case 13: "arrow.left.and.line.vertical.and.arrow.right"
+        case 15: "fanblades.fill"
+        case 16: "water.waves.and.arrow.down"
+        case 17: "rays"
+        case 32: "paintpalette.fill"
+        default: "questionmark.circle"
+        }
+    }
+
+    // MARK: - Brightness and speed
+
+    private var levels: some View {
+        Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 14) {
+            levelRow("Brillo", value: $draft.brightness, max: EffectSimulator.maxBrightness,
+                     low: "sun.min", high: "sun.max")
+            levelRow("Velocidad", value: $draft.speed, max: EffectSimulator.maxSpeed,
+                     low: "tortoise", high: "hare")
+        }
+    }
+
+    private func levelRow(_ title: String, value: Binding<Int>, max: Int, low: String, high: String) -> some View {
+        GridRow {
+            Text(title)
+                .gridColumnAlignment(.trailing)
+            HStack(spacing: 10) {
+                Image(systemName: low).foregroundStyle(.secondary).frame(width: 24)
+                Slider(value: Binding(get: { Double(value.wrappedValue) },
+                                      set: { value.wrappedValue = Int($0.rounded()) }),
+                       in: 0...Double(max), step: 1)
+                    .accessibilityLabel(title)
+                    .accessibilityValue("\(value.wrappedValue) de \(max)")
+                Image(systemName: high).foregroundStyle(.secondary).frame(width: 24)
+            }
+            Text("\(value.wrappedValue)")
+                .monospacedDigit()
+                .foregroundStyle(.secondary)
+                .frame(minWidth: 22, alignment: .trailing)
+        }
+    }
+
+    // MARK: - Colour
+
+    private struct Swatch: Identifiable {
+        let name: String
+        let color: KeyColor
+        var id: String { name }
+    }
+
+    private static let swatches = [
+        Swatch(name: "Rojo", color: KeyColor(r: 255, g: 0, b: 0)),
+        Swatch(name: "Naranja", color: KeyColor(r: 255, g: 110, b: 0)),
+        Swatch(name: "Amarillo", color: KeyColor(r: 255, g: 210, b: 0)),
+        Swatch(name: "Verde", color: KeyColor(r: 0, g: 255, b: 0)),
+        Swatch(name: "Turquesa", color: KeyColor(r: 0, g: 230, b: 200)),
+        Swatch(name: "Azul", color: KeyColor(r: 0, g: 70, b: 255)),
+        Swatch(name: "Morado", color: KeyColor(r: 150, g: 0, b: 255)),
+        Swatch(name: "Blanco", color: KeyColor(r: 255, g: 255, b: 255)),
+    ]
+
+    private var colour: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(spacing: 8) {
+                ForEach(Self.swatches) { swatch in
+                    SwatchButton(name: swatch.name, color: swatch.color, isSelected: draft.color == swatch.color) {
+                        pick(swatch.color)
+                    }
+                }
+                Divider().frame(height: 22).padding(.horizontal, 6)
+                ColorPicker("Otro color", selection: Binding(get: { Color(draft.color) },
+                                                             set: { pick(KeyColor($0)) }),
+                            supportsOpacity: false)
+                    .labelsHidden()
+                    .help("Otro color")
+                Spacer(minLength: 16)
+                Toggle("Multicolor", isOn: $draft.multicolor)
+                    .toggleStyle(.switch)
+            }
+            Text(draft.multicolor
+                 ? "Con «Multicolor» cada tecla lleva su propio color; el color elegido se usa en la vista previa."
+                 : "Todo el teclado del color elegido.")
+                .font(.callout)
+                .foregroundStyle(.secondary)
+        }
+    }
+
+    /// Choosing a colour means using it: «Multicolor» turns off.
+    private func pick(_ color: KeyColor) {
+        draft.color = color
+        draft.multicolor = false
+    }
+
+    // MARK: - Live preview
+
+    private var previewSwitch: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .firstTextBaseline, spacing: 12) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Vista previa en el teclado")
+                    Text(canPreview
+                         ? "Pinta todo el teclado del color elegido. Se apaga sola a los 60 s y no se guarda nada."
+                         : "Necesita el teclado conectado por el receptor.")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 16)
+                Toggle("Vista previa en el teclado", isOn: Binding(
+                    get: { preview.isActive },
+                    set: { $0 ? preview.start(color: draft.color.channels) : preview.stop() }))
+                    .toggleStyle(.switch)
+                    .labelsHidden()
+                    .disabled(!canPreview && !preview.isActive)
+            }
+            if let note = preview.note {
+                Label(note, systemImage: "exclamationmark.triangle.fill")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    // MARK: - Footer
+
+    private var footer: some View {
+        HStack(spacing: 12) {
+            Button("Deshacer") { draft = savedDraft }
+                .disabled(draft == savedDraft)
+                .help("Vuelve los controles a lo guardado en el teclado")
+            Spacer()
+            Text("Guardar en el teclado llegará tras la sesión por cable")
+                .font(.callout)
+                .foregroundStyle(.secondary)
+            // Phases 0–2 never write settings: this button has no action and stays disabled.
+            Button("Aplicar") {}
+                .buttonStyle(.borderedProminent)
+                .disabled(true)
+        }
+        .padding(.horizontal, 24)
+        .padding(.vertical, 12)
+        .background(.bar)
+        .overlay(alignment: .top) { Divider() }
+    }
+}
+
+private struct EffectTile: View {
+    let name: String
+    let symbol: String
+    let isSelected: Bool
+    let isSaved: Bool
+    let action: () -> Void
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
+        Button(action: action) {
+            HStack(spacing: 8) {
+                Image(systemName: symbol)
+                    .frame(width: 20)
+                    .foregroundStyle(isSelected ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
+                Text(name)
+                    .lineLimit(1)
+                Spacer(minLength: 4)
+                if isSaved {
+                    Circle()
+                        .fill(.secondary)
+                        .frame(width: 6, height: 6)
+                        .help("Efecto guardado en el teclado")
+                }
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 8)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(shape.fill(isSelected ? AnyShapeStyle(Color.accentColor.opacity(0.16)) : AnyShapeStyle(.fill.quaternary)))
+            .overlay(shape.strokeBorder(isSelected ? Color.accentColor : .clear, lineWidth: 1.5))
+            .contentShape(shape)
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+        .accessibilityHint(isSaved ? "Efecto guardado en el teclado" : "")
+    }
+}
+
+private struct SwatchButton: View {
+    let name: String
+    let color: KeyColor
+    let isSelected: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Circle()
+                .fill(Color(color))
+                .overlay(Circle().strokeBorder(.separator, lineWidth: 1))
+                .frame(width: 22, height: 22)
+                .padding(3)
+                .overlay(Circle().strokeBorder(isSelected ? Color.accentColor : .clear, lineWidth: 2))
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .help(name)
+        .accessibilityLabel(name)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+    }
+}
+
+extension Color {
+    init(_ key: KeyColor) {
+        self.init(.sRGB, red: Double(key.r) / 255, green: Double(key.g) / 255, blue: Double(key.b) / 255)
+    }
+}
+
+extension KeyColor {
+    /// The colour in sRGB; wide-gamut picks are clamped to what the LEDs take.
+    @MainActor init(_ color: Color) {
+        let srgb = NSColor(color).usingColorSpace(.sRGB) ?? .black
+        func channel(_ value: CGFloat) -> UInt8 { UInt8((min(max(value, 0), 1) * 255).rounded()) }
+        self.init(r: channel(srgb.redComponent), g: channel(srgb.greenComponent), b: channel(srgb.blueComponent))
+    }
+
+    var channels: (UInt8, UInt8, UInt8) { (r, g, b) }
+}
