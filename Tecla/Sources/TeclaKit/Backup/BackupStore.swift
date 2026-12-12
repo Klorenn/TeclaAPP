@@ -120,4 +120,10 @@ public struct BackupStore: Sendable {
     public func latestDate() -> Date? {
         (try? list())?.first?.date
     }
+
+    /// The newest backup made over `channel`: the automatic receiver backup goes by its own,
+    /// so the backups made before each save by cable do not put it off.
+    public func latestDate(channel: BackupChannel) -> Date? {
+        (try? list())?.first { $0.channel == channel.rawValue }?.date
+    }
 }

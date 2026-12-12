@@ -47,10 +47,15 @@ public enum StatusFormatter {
 
     // MARK: - Battery estimate
 
-    /// «unos 40 min» (in fives) under 2 h, «unas 5 h» under 48 h, «unos 3 días» from there.
-    /// `spoken` spells the units out for VoiceOver: «unos 40 minutos», «unas 5 horas».
+    /// Past this, an estimate is no number: «más de 30 días».
+    static let maxDuration: TimeInterval = 30 * 86_400
+
+    /// «unos 40 min» (in fives) under 2 h, «unas 5 h» under 48 h, «unos 3 días» up to 30 days,
+    /// «más de 30 días» past them. `spoken` spells the units out for VoiceOver: «unos 40
+    /// minutos», «unas 5 horas».
     public static func duration(_ seconds: TimeInterval, spoken: Bool = false) -> String {
         let seconds = max(0, seconds)
+        if seconds > maxDuration { return "más de 30 días" }
         let minutes = max(5, Int((seconds / 300).rounded()) * 5)
         if minutes < 120 { return "unos \(minutes) \(spoken ? "minutos" : "min")" }
         let hours = Int((seconds / 3600).rounded())

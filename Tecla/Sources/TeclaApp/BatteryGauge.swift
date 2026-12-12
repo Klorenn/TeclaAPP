@@ -3,8 +3,8 @@ import TeclaKit
 
 /// A battery drawn like the system's: rounded outline, terminal and a fill in proportion to the
 /// percent. While charging a shine runs over the fill, left to right, every 1.6 s, and the bolt
-/// on top pulses; full, the bolt stays still. Nothing moves with Reduce Motion, nor while the
-/// settings window is hidden.
+/// on top pulses; full, the bolt stays still. At most 30 frames a second; nothing moves with
+/// Reduce Motion, nor while the settings window is hidden.
 struct BatteryGauge: View {
     let percent: Int
     let charging: Bool
@@ -32,7 +32,7 @@ struct BatteryGauge: View {
             ZStack(alignment: .leading) {
                 RoundedRectangle(cornerRadius: Self.outerRadius, style: .continuous)
                     .strokeBorder(.secondary, lineWidth: 1.3)
-                TimelineView(.animation(paused: !animates)) { context in
+                TimelineView(.animation(minimumInterval: 1.0 / 30, paused: !animates)) { context in
                     fill(shineAt: shinePhase(at: context.date))
                 }
                 .padding(Self.inset)

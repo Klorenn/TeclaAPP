@@ -26,9 +26,9 @@ struct KeyboardCanvas: View {
     /// «Reactivo»: when each clicked key was pressed, and when the last glow ends.
     @State private var presses: [Int: Date] = [:]
     @State private var pressesEnd: Date?
-    /// The drag being painted: where the pointer was last, and the keys already painted.
-    @State private var strokeEnd: CGPoint?
-    @State private var strokeKeys: Set<Int> = []
+    /// The drag being painted: where the pointer was last, and the keys already painted. A
+    /// gesture state, so it starts empty with each drag, even after one that was cancelled.
+    @GestureState private var stroke = Stroke()
 
     var body: some View {
         let painter = KeyboardPainter(keys: keys, lighting: lighting, painting: painting?.colors, presses: presses,
@@ -47,8 +47,7 @@ struct KeyboardCanvas: View {
         // Painting: a click is a drag that does not move. Off (subviews only) otherwise.
         .simultaneousGesture(
             DragGesture(minimumDistance: 0)
-                .onChanged { value in stroke(to: value.location) }
-                .onEnded { _ in endStroke() },
+                .updating($stroke) { value, stroke, _ in paint(&stroke, from: value.startLocation, to: value.location) },
             including: painting == nil ? .subviews : .all)
         .task(id: pressesEnd) { await clearPresses() }
         .accessibilityElement()
@@ -83,20 +82,15 @@ struct KeyboardCanvas: View {
         pressesEnd = now.addingTimeInterval(EffectSimulator.reactiveDuration(speed: lighting.speed))
     }
 
-    /// Paints every key between the last point of the drag and `location`, each once per drag.
-    private func stroke(to location: CGPoint) {
+    /// Paints every key between the last point of the drag (its start, the first time) and
+    /// `location`, each once per drag.
+    private func paint(_ stroke: inout Stroke, from start: CGPoint, to location: CGPoint) {
         guard let painting else { return }
-        let crossed = KeyboardGeometry(size: size).keyIndices(from: strokeEnd ?? location, to: location, in: keys)
-        strokeEnd = location
-        for index in crossed where !strokeKeys.contains(index) {
-            strokeKeys.insert(index)
+        let crossed = KeyboardGeometry(size: size).keyIndices(from: stroke.end ?? start, to: location, in: keys)
+        stroke.end = location
+        for index in crossed where stroke.keys.insert(index).inserted {
             painting.paint(index)
         }
-    }
-
-    private func endStroke() {
-        strokeEnd = nil
-        strokeKeys = []
     }
 
     private func clearPresses() async {
@@ -105,6 +99,12 @@ struct KeyboardCanvas: View {
         presses = [:]
         pressesEnd = nil
     }
+}
+
+/// One drag on the drawing while painting.
+private struct Stroke {
+    var end: CGPoint?
+    var keys: Set<Int> = []
 }
 
 struct StageNote: Identifiable {

@@ -5,10 +5,17 @@ import ServiceManagement
 @MainActor @Observable
 final class LoginItem {
     private(set) var isEnabled: Bool
+    /// Registered, but the user still has to allow it in System Settings › Login Items.
+    private(set) var needsApproval: Bool
 
     init() {
-        isEnabled = SMAppService.mainApp.status == .enabled
+        let status = SMAppService.mainApp.status
+        isEnabled = Self.isOn(for: status)
+        needsApproval = Self.awaitsApproval(for: status)
     }
+
+    static func isOn(for status: SMAppService.Status) -> Bool { status == .enabled }
+    static func awaitsApproval(for status: SMAppService.Status) -> Bool { status == .requiresApproval }
 
     func set(_ enabled: Bool) {
         do {
@@ -16,6 +23,17 @@ final class LoginItem {
         } catch {
             // Keep the real state: the toggle snaps back if the system refused.
         }
-        isEnabled = SMAppService.mainApp.status == .enabled
+        refresh()
+    }
+
+    /// Reads the state again: the user may have allowed it in System Settings meanwhile.
+    func refresh() {
+        let status = SMAppService.mainApp.status
+        isEnabled = Self.isOn(for: status)
+        needsApproval = Self.awaitsApproval(for: status)
+    }
+
+    func openSystemSettings() {
+        SMAppService.openSystemSettingsLoginItems()
     }
 }

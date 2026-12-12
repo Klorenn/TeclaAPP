@@ -1,4 +1,4 @@
-import Foundation
+import AppKit
 import Observation
 import TeclaKit
 
@@ -67,6 +67,9 @@ final class AppModel {
     @ObservationIgnored private var batteryHistory = BatteryHistory(url: BatteryHistory.defaultURL)
     @ObservationIgnored private var chargePolicy = ChargeCompletePolicy()
     @ObservationIgnored private var clockTask: Task<Void, Never>?
+    /// Interfaces that could not be opened for lack of Input Monitoring.
+    @ObservationIgnored private var permissionFailures: Set<UInt64> = []
+    @ObservationIgnored private var activeObserver: (any NSObjectProtocol)?
 
     private static let pollInterval: Duration = .seconds(300)
     private static let identifyRetryDelay: Duration = .seconds(30)
@@ -164,10 +167,10 @@ final class AppModel {
         started = true
         Notifier.requestAuthorization()
         if !InputMonitoringAccess.request() { receiverState = .noPermission }
-        // The stream must be read for the whole run: ending the iteration closes the receiver.
-        let events = monitor.events()
-        monitorTask = Task { [weak self] in
-            for await event in events { self?.handle(event) }
+        watchDevices()
+        activeObserver = NotificationCenter.default.addObserver(
+            forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.recheckPermission() }
         }
         let keyboards = presenceWatcher.keyboards()
         presenceTask = Task { [weak self] in
@@ -178,6 +181,34 @@ final class AppModel {
                 guard let self else { return }
                 batteryClock = Date()
             }
+        }
+    }
+
+    /// Input Monitoring again (the app became active, or the menu opened): once it is granted,
+    /// the devices that failed to open for lack of it are watched anew (`PermissionRecheck`).
+    func recheckPermission() {
+        let granted = InputMonitoringAccess.status() == .granted
+        let failed = !permissionFailures.isEmpty || receiverState == .noPermission || cablePermissionDenied
+        guard PermissionRecheck.shouldWatchAgain(granted: granted, failedForPermission: failed,
+                                                 anyOpen: session != nil || cable != nil)
+        else { return }
+        watchDevices()
+    }
+
+    /// Starts watching the devices, from scratch: the devices present are reported again and
+    /// opened. The stream must be read for the whole run: ending the iteration closes what it
+    /// opened (nothing, when this runs again: only while nothing is open).
+    private func watchDevices() {
+        monitorTask?.cancel()
+        dropSession()
+        dropCable()
+        cableInterfaces = []
+        cablePermissionDenied = false
+        cableOpenMessage = nil
+        permissionFailures = []
+        let events = monitor.events()
+        monitorTask = Task { [weak self] in
+            for await event in events { self?.handle(event) }
         }
     }
 
@@ -194,6 +225,14 @@ final class AppModel {
     // MARK: - Device events
 
     private func handle(_ event: DeviceEvent) {
+        switch event {
+        case .openFailed(let info, .notPermitted):
+            permissionFailures.insert(info.registryID)
+        case .connected(let info, _), .disconnected(let info):
+            permissionFailures.remove(info.registryID)
+        case .openFailed:
+            break
+        }
         switch event {
         case .connected(let info, let transport):
             switch transport {
@@ -398,7 +437,9 @@ final class AppModel {
         let block = await attempt(current) { try await session.readBlock(.lighting) }
         guard current == generation else { return }
         lighting = block.flatMap { LightingSummary.parse($0) }
-        guard BackupSchedule.isDue(latest: BackupStore(root: BackupStore.defaultRoot).latestDate(), now: Date()) else {
+        // By the receiver's own backups: the ones made before each save by cable do not count.
+        let latest = BackupStore(root: BackupStore.defaultRoot).latestDate(channel: .receiver)
+        guard BackupSchedule.isDue(latest: latest, now: Date()) else {
             return
         }
         // A failed backup is logged once and not retried until the next connection.

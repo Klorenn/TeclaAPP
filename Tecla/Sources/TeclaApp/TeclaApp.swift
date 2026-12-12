@@ -47,9 +47,22 @@ struct TeclaApp: App {
     @State private var keyLabels = KeyLabels()
 
     init() {
+        Self.leaveIfAlreadyRunning()
         let model = AppModel()
         _model = State(initialValue: model)
         model.start()
+    }
+
+    /// Only one Tecla at a time (`SingleInstance`): another copy already running is brought
+    /// forward and this one quits before opening anything.
+    private static func leaveIfAlreadyRunning() {
+        let bundleID = Bundle.main.bundleIdentifier
+        let running = bundleID.map { NSRunningApplication.runningApplications(withBundleIdentifier: $0) } ?? []
+        guard let pid = SingleInstance.other(bundleID: bundleID, ownPID: ProcessInfo.processInfo.processIdentifier,
+                                             running: running.map(\.processIdentifier))
+        else { return }
+        running.first { $0.processIdentifier == pid }?.activate()
+        exit(0)
     }
 
     var body: some Scene {

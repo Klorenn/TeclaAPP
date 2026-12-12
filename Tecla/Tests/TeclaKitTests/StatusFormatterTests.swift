@@ -28,6 +28,12 @@ private let full100 = BatteryStatus(percent: 100, isCharging: true, isFull: true
     #expect(StatusFormatter.duration(48 * hour) == "unos 2 días")
     #expect(StatusFormatter.duration(3 * day) == "unos 3 días")
     #expect(StatusFormatter.duration(14 * day) == "unos 14 días")
+    // Over 30 days the estimate means little: no number.
+    #expect(StatusFormatter.duration(30 * day) == "unos 30 días")
+    #expect(StatusFormatter.duration(30 * day + 1) == "más de 30 días")
+    #expect(StatusFormatter.duration(90 * day) == "más de 30 días")
+    #expect(StatusFormatter.duration(90 * day, spoken: true) == "más de 30 días")
+    #expect(StatusFormatter.batteryText(discharging88, estimate: .timeLeft(45 * day)) == "88 % · quedan más de 30 días")
 }
 
 @Test func spokenDurationSpellsTheUnitsOut() {

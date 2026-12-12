@@ -13,6 +13,11 @@ struct MenuView: View {
 
     var body: some View {
         Text(StatusFormatter.detail(model.state, battery: model.currentBattery))
+            .onAppear {
+                // The menu opened: the permission and the login item may have changed meanwhile.
+                model.recheckPermission()
+                loginItem.refresh()
+            }
         if let line = StatusFormatter.batteryLine(model.currentBattery, estimate: model.batteryEstimate,
                                                   now: model.batteryClock) {
             Text(line)
@@ -33,6 +38,10 @@ struct MenuView: View {
         .keyboardShortcut(",")
         Toggle("Abrir al iniciar sesión", isOn: Binding(
             get: { loginItem.isEnabled }, set: { loginItem.set($0) }))
+        if loginItem.needsApproval {
+            Text("Falta permitirlo en Ajustes del Sistema › General › Ítems de inicio")
+            Button("Abrir Ítems de inicio…") { loginItem.openSystemSettings() }
+        }
         Divider()
         Button("Salir") { NSApplication.shared.terminate(nil) }
     }

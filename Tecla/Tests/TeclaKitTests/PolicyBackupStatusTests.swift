@@ -131,3 +131,38 @@ import Testing
     #expect(ChargeCompletePolicy.body(model: .f99Pro) == "El AULA F99 Pro ya tiene la batería llena")
     #expect(ChargeCompletePolicy.body(model: nil) == "El teclado ya tiene la batería llena")
 }
+
+/// M10: the automatic receiver backup goes by the newest receiver backup only; a save by cable
+/// (with its own backup) does not put it off.
+@Test func latestDateByChannel() throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent("tecla-test-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: root) }
+    let store = BackupStore(root: root)
+    let id = Identity(code: ModelCode(bytes: [3, 0, 0, 0, 0x01, 0x58]), firmware: [])
+    let older = Date(timeIntervalSince1970: 1_800_000_000)
+    let newer = older.addingTimeInterval(86_400)
+    #expect(store.latestDate(channel: .receiver) == nil)
+    _ = try store.save(identity: id, model: .f99Pro, blocks: [:], lighting: nil, date: older, channel: .receiver)
+    _ = try store.save(identity: id, model: .f99Pro, blocks: [:], lighting: nil, date: newer, channel: .cable)
+    #expect(store.latestDate() == newer)
+    #expect(store.latestDate(channel: .receiver) == older)
+    #expect(store.latestDate(channel: .cable) == newer)
+}
+
+/// M8: once Input Monitoring is granted, what failed for lack of it is opened again by watching
+/// the devices anew, but only while nothing is open (a new watch closes what the old one opened).
+@Test func permissionRecheckWatchesAgain() {
+    #expect(PermissionRecheck.shouldWatchAgain(granted: true, failedForPermission: true, anyOpen: false))
+    #expect(!PermissionRecheck.shouldWatchAgain(granted: false, failedForPermission: true, anyOpen: false))
+    #expect(!PermissionRecheck.shouldWatchAgain(granted: true, failedForPermission: false, anyOpen: false))
+    #expect(!PermissionRecheck.shouldWatchAgain(granted: true, failedForPermission: true, anyOpen: true))
+}
+
+/// M7: another running copy of the app with the same bundle id, if any; none outside a bundle.
+@Test func singleInstanceFindsTheOtherCopy() {
+    #expect(SingleInstance.other(bundleID: "local.tecla.Tecla", ownPID: 10, running: [10]) == nil)
+    #expect(SingleInstance.other(bundleID: "local.tecla.Tecla", ownPID: 10, running: [10, 7]) == 7)
+    #expect(SingleInstance.other(bundleID: "local.tecla.Tecla", ownPID: 10, running: [3, 10, 7]) == 3)
+    #expect(SingleInstance.other(bundleID: nil, ownPID: 10, running: [7]) == nil)
+    #expect(SingleInstance.other(bundleID: "local.tecla.Tecla", ownPID: 10, running: []) == nil)
+}

@@ -130,7 +130,9 @@ struct LightingView: View {
                         .padding(.horizontal, 4)
                 }
                 if draft.showsColor { SettingsCard("Color") { colour } }
-                SettingsCard { previewSwitch }
+                // The receiver preview (0x88) lights every key one colour: nothing to show on
+                // «Personalizado», where each key has its own.
+                if !draft.isCustom { SettingsCard { previewSwitch } }
             }
             .padding(24)
             .frame(maxWidth: 1000)
@@ -154,7 +156,10 @@ struct LightingView: View {
             perKey = savedPerKeyDraft
         }
         .onChange(of: draft.color) {
-            if preview.isActive { preview.start(color: draft.color.channels) }
+            if preview.isActive, !draft.isCustom { preview.start(color: draft.color.channels) }
+        }
+        .onChange(of: draft.isCustom) { _, custom in
+            if custom { preview.stop() }
         }
         .onDisappear { preview.stop() }
     }
