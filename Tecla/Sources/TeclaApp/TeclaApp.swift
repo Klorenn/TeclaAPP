@@ -8,6 +8,11 @@ extension Notification.Name {
 /// Opening Tecla again (Finder, Spotlight, `open`) shows the settings window: on a Mac with a
 /// notch the menu-bar icon can be hidden, and this is the way in that never depends on it.
 final class AppDelegate: NSObject, NSApplicationDelegate {
+    /// `NSApp` may not exist yet in `TeclaApp.init`.
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        Appearance.stored().apply()
+    }
+
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         NotificationCenter.default.post(name: .teclaOpenSettings, object: nil)
         return true
@@ -15,12 +20,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 }
 
 /// The menu-bar label. It is the one view alive for the whole run, so it also opens the
-/// settings window on reopen and keeps `estado.txt` current.
+/// settings window on reopen, the welcome on the first run, and keeps `estado.txt` current.
 private struct MenuLabel: View {
     let model: AppModel
+    let prefs: AppPreferences
     @Environment(\.openWindow) private var openWindow
+    /// The label appears again whenever its `id` changes: the welcome opens once.
+    @State private var welcomeShown = false
 
     var body: some View {
+        // Read for Observation: the texts below follow the language.
+        let _ = prefs.language
         let title = StatusFormatter.menuTitle(model.currentBattery)
         let charging = model.currentBattery?.isCharging == true
         let status = StatusFile.text(for: model)
@@ -30,7 +40,14 @@ private struct MenuLabel: View {
             Text(charging ? "\(title) \(Image(systemName: "bolt.fill"))" : "\(title)")
         }
         .id(title + (charging ? " ⚡" : ""))
-        .onAppear { StatusFile.write(status) }
+        .onAppear {
+            StatusFile.write(status)
+            if prefs.isFirstRun, !welcomeShown {
+                welcomeShown = true
+                openWindow(id: "welcome")
+                NSApp.activate()
+            }
+        }
         .onChange(of: status) { _, new in StatusFile.write(new) }
         .onReceive(NotificationCenter.default.publisher(for: .teclaOpenSettings)) { _ in
             openWindow(id: "settings")
@@ -45,9 +62,13 @@ struct TeclaApp: App {
     @State private var model: AppModel
     @State private var loginItem = LoginItem()
     @State private var keyLabels = KeyLabels()
+    @State private var prefs: AppPreferences
 
     init() {
         Self.leaveIfAlreadyRunning()
+        let prefs = AppPreferences()
+        prefs.applyAtLaunch()
+        _prefs = State(initialValue: prefs)
         let model = AppModel()
         _model = State(initialValue: model)
         model.start()
@@ -70,16 +91,24 @@ struct TeclaApp: App {
 
     var body: some Scene {
         MenuBarExtra {
-            MenuView(model: model, loginItem: loginItem)
+            MenuView(model: model, loginItem: loginItem, prefs: prefs)
         } label: {
-            MenuLabel(model: model)
+            MenuLabel(model: model, prefs: prefs)
         }
 
         Window("Tecla", id: "settings") {
-            SettingsWindow(model: model, keyLabels: keyLabels)
+            SettingsWindow(model: model, keyLabels: keyLabels, prefs: prefs, loginItem: loginItem)
         }
         .defaultSize(width: 1040, height: 780)
         .windowResizability(.contentMinSize)
+        .defaultLaunchBehavior(.suppressed)
+        .restorationBehavior(.disabled)
+
+        // First run only (`MenuLabel` opens it): the language and the appearance.
+        Window("Tecla", id: "welcome") {
+            WelcomeView(prefs: prefs)
+        }
+        .windowResizability(.contentSize)
         .defaultLaunchBehavior(.suppressed)
         .restorationBehavior(.disabled)
     }

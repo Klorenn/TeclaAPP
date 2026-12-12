@@ -5,6 +5,7 @@ import TeclaKit
 struct MenuView: View {
     let model: AppModel
     let loginItem: LoginItem
+    let prefs: AppPreferences
 
     @Environment(\.openWindow) private var openWindow
 
@@ -12,6 +13,8 @@ struct MenuView: View {
         string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ListenEvent")!
 
     var body: some View {
+        // Read for Observation: every text below follows the language.
+        let _ = prefs.language
         Text(StatusFormatter.detail(model.state, battery: model.currentBattery))
             .onAppear {
                 // The menu opened: the permission and the login item may have changed meanwhile.

@@ -3,13 +3,14 @@ import SwiftUI
 import TeclaKit
 
 enum SettingsSection: String, CaseIterable, Identifiable, Hashable {
-    case lighting, keys, macros, keyboard, backups, diagnostics
+    case general, lighting, keys, macros, keyboard, backups, diagnostics
 
     /// The section itself, so the sidebar rows' implicit tags match the selection type.
     var id: Self { self }
 
     var title: String {
         switch self {
+        case .general: tr("General")
         case .lighting: tr("Iluminación")
         case .keys: tr("Teclas")
         case .macros: tr("Macros")
@@ -21,6 +22,7 @@ enum SettingsSection: String, CaseIterable, Identifiable, Hashable {
 
     var symbol: String {
         switch self {
+        case .general: "gearshape"
         case .lighting: "sun.max"
         case .keys: "keyboard"
         case .macros: "record.circle"
@@ -35,14 +37,18 @@ enum SettingsSection: String, CaseIterable, Identifiable, Hashable {
 struct SettingsWindow: View {
     let model: AppModel
     let keyLabels: KeyLabels
+    let prefs: AppPreferences
+    let loginItem: LoginItem
 
     @State private var selection: SettingsSection? = .lighting
     @State private var preview: PreviewController
     @State private var windowIsVisible = true
 
-    init(model: AppModel, keyLabels: KeyLabels) {
+    init(model: AppModel, keyLabels: KeyLabels, prefs: AppPreferences, loginItem: LoginItem) {
         self.model = model
         self.keyLabels = keyLabels
+        self.prefs = prefs
+        self.loginItem = loginItem
         _preview = State(initialValue: PreviewController { [model] in
             // Never while a save by cable runs.
             if case .connected = model.state, !model.cableBusy { model.session } else { nil }
@@ -57,11 +63,14 @@ struct SettingsWindow: View {
     }
 
     var body: some View {
+        // `tr` is not observed: the views are built anew when the language changes.
+        let language = prefs.language
         NavigationSplitView {
             List(SettingsSection.allCases, selection: $selection) { section in
                 Label(section.title, systemImage: section.symbol)
                     .tag(section)
             }
+            .id(language)
             .navigationSplitViewColumnWidth(min: 180, ideal: 200, max: 260)
         } detail: {
             VStack(spacing: 0) {
@@ -71,6 +80,7 @@ struct SettingsWindow: View {
                 detail
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
+            .id(language)
             .navigationTitle(section.title)
         }
         .frame(minWidth: 900, minHeight: 600)
@@ -102,6 +112,8 @@ struct SettingsWindow: View {
     @ViewBuilder private var detail: some View {
         let keys = keyLabels.keys(for: keyboard)
         switch section {
+        case .general:
+            GeneralView(prefs: prefs, loginItem: loginItem)
         case .lighting:
             LightingView(keys: keys, keyboard: keyboard ?? model.cableModel, saved: model.savedLighting,
                          savedPerKey: model.cablePerKey,
