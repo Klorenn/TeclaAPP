@@ -19,7 +19,8 @@ final class VirtualClock: CableClock, @unchecked Sendable {
 
 /// An F99 Pro on its cable, in memory: answers each GET from the SET before it, applies the
 /// writes it gets (unless told not to), and logs every call with the virtual time and how
-/// many backup folders existed at that moment.
+/// many backup folders existed at that moment. It starts with the real lighting block, palette,
+/// per-key colours and keymap (docs/datos-reales).
 final class FakeCableTransport: CableTransport, @unchecked Sendable {
     enum Call: Equatable, CustomStringConvertible {
         case set(UInt8), get
@@ -49,9 +50,13 @@ final class FakeCableTransport: CableTransport, @unchecked Sendable {
     var batteryData: [UInt8] = [88, 0x10]
     var block: [UInt8]
     var palette: [UInt8]
+    /// 378 bytes, planes R G B (0x86 / 0x06).
+    var perKey: [UInt8]
+    /// 504 bytes of layer 0 (0x83).
+    var keymap: [UInt8]
     /// The device takes the writes but keeps its old bytes (a failed save).
     var ignoresWrites = false
-    /// Changes one byte of what it stores for a 0x04 or a 0x0A (a corrupted save).
+    /// Changes one byte of what it stores for a 0x04, a 0x0A or a 0x06 (a corrupted save).
     var corruptsWrite: UInt8?
     /// Raw GET reply after a SET of this command, instead of the normal answer.
     var replyOverride: [UInt8: [UInt8]] = [:]
@@ -59,18 +64,22 @@ final class FakeCableTransport: CableTransport, @unchecked Sendable {
     var longReplies = false
     /// What a GET answers after this SET command, as an error.
     var failGet: [UInt8: any Error] = [:]
-    /// Every GET after the first 0x04 throws this (the keyboard stops answering mid-save).
+    /// Every GET after the first write (0x04, 0x0A or 0x06) throws this (the keyboard stops
+    /// answering mid-save).
     var failGetsAfterWrite: (any Error)?
     /// Virtual time each SET and GET takes.
     var latency = Duration.zero
-    private var wroteLighting = false
+    private var wrote = false
 
     init(clock: VirtualClock, backupRoot: URL? = nil, block: [UInt8] = realF99ProBlock,
-         palette: [UInt8] = Array(realF99ProReceiverPalettes.prefix(483))) {
+         palette: [UInt8] = Array(realF99ProReceiverPalettes.prefix(483)), perKey: [UInt8] = realF99ProPerKey,
+         keymap: [UInt8] = realF99ProKeymap) {
         self.clock = clock
         self.backupRoot = backupRoot
         self.block = block
         self.palette = palette
+        self.perKey = perKey
+        self.keymap = keymap
     }
 
     var entries: [Entry] { lock.withLock { _entries } }
@@ -84,7 +93,7 @@ final class FakeCableTransport: CableTransport, @unchecked Sendable {
             _frames.append(bytes)
             _entries.append(Entry(call: .set(bytes[1]), at: clock.now(), backups: backupCount()))
             lastSet = bytes
-            if bytes[1] == 0x04 { wroteLighting = true }
+            if [0x04, 0x0A, 0x06].contains(bytes[1]) { wrote = true }
             guard !ignoresWrites else { return }
             if bytes[1] == 0x04 {
                 block = Array(bytes[8..<136])
@@ -93,6 +102,10 @@ final class FakeCableTransport: CableTransport, @unchecked Sendable {
             if bytes[1] == 0x0A {
                 palette = Array(bytes[8..<491])
                 if corruptsWrite == 0x0A { palette[400] ^= 0x01 }
+            }
+            if bytes[1] == 0x06 {
+                perKey = Array(bytes[8..<386])
+                if corruptsWrite == 0x06 { perKey[300] ^= 0x01 }
             }
         }
         clock.advance(by: latency)
@@ -104,13 +117,15 @@ final class FakeCableTransport: CableTransport, @unchecked Sendable {
             guard let set = lastSet else { return .success([]) }
             let command = set[1]
             if let error = failGet[command] { return .failure(error) }
-            if wroteLighting, let error = failGetsAfterWrite { return .failure(error) }
+            if wrote, let error = failGetsAfterWrite { return .failure(error) }
             if let raw = replyOverride[command] { return .success(raw) }
             let data: [UInt8] = switch command {
             case 0x82: modelCode
             case 0x87: batteryData
             case 0x84: block
             case 0x8A: palette
+            case 0x86: perKey
+            case 0x83: keymap
             default: []
             }
             var reply = [0x06] + Array(set[1..<8]) + data

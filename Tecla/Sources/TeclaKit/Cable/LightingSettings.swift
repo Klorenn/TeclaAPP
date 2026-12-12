@@ -43,6 +43,8 @@ public struct LightingSettings: Equatable, Sendable {
     /// Modes with no brightness or speed of their own (off, 19, the two «Custom»): the HUB only
     /// writes bytes 9–10 for them and reads their levels as 0.
     public static let modesWithoutLevels: Set<Int> = [0, 19, 275, 277]
+    /// «Personalizado»: each key shows its own colour (`PerKeyColors`).
+    public static let customMode = 277
     static let multicolorNibble = 7
 
     /// `c`: two bytes after the first `FF FF` or `FF F0` (PCH §5.4), or `nil` if there is none.

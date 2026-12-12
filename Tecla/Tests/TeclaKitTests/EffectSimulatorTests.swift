@@ -180,7 +180,7 @@ private func sample(_ effect: Int, key: KeyCap = keyA, index: Int = 40, time: Do
         #expect(plus?.row == 2 && plus?.x == 18.25 && plus?.width == 1, "\(physical)")
         #expect(plus?.tall == true && plus?.height == 2, "\(physical)")
         #expect(plus?.lowerPart?.x == 18.25 && plus?.lowerPart?.width == 1, "\(physical)")
-        #expect(enter?.x == 18.25 && enter?.width == 1 && enter?.keyCode == nil, "\(physical)")
+        #expect(enter?.x == 18.25 && enter?.width == 1 && enter?.keyCode == 0x4C, "\(physical)")  // kVK_ANSI_KeypadEnter
         #expect(enter?.tall == true && enter?.height == 2, "\(physical)")
         #expect(enter?.lowerPart?.x == 18.25 && enter?.lowerPart?.width == 1, "\(physical)")
         #expect(keys.filter { !$0.tall }.allSatisfy { $0.height == 1 && $0.lowerPart == nil })

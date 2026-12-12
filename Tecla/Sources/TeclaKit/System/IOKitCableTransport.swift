@@ -10,8 +10,9 @@ enum FeatureReport {
     /// The reply with the report ID first. macOS returns numbered feature reports with their ID
     /// in byte 0 (the same buffer hidapi and Chrome's WebHID use, PCH §3.5), so a reply starting
     /// with 0x06 passes as it is. Otherwise the ID is put in front: the first byte of a reply to
-    /// our reads is the command echo (0x82, 0x84, 0x87 or 0x8A), never 0x06, so this cannot
-    /// mistake data for the ID. Empty or longer than 520 bytes: `nil`.
+    /// our reads is the command echo (0x82, 0x83, 0x84, 0x86, 0x87 or 0x8A), never 0x06 (no GET
+    /// follows the 0x06 write), so this cannot mistake data for the ID. Empty or longer than 520
+    /// bytes: `nil`.
     static func normalized(_ raw: UnsafeBufferPointer<UInt8>) -> [UInt8]? {
         guard !raw.isEmpty, raw.count <= length else { return nil }
         return raw[0] == reportID ? Array(raw) : [reportID] + raw
@@ -70,7 +71,7 @@ enum BlockingCall {
 ///   with 0x06 first (`FeatureReport.normalized`).
 /// - Both are synchronous IOKit calls: they run on a private serial queue, off the caller's actor,
 ///   and the caller stops waiting after 3 s (`CableError.noResponse`), without retrying.
-/// - `setFeature` refuses any frame that is not one of `CableSafetyGate`'s six shapes.
+/// - `setFeature` refuses any frame that is not one of `CableSafetyGate`'s nine shapes.
 ///
 /// `@unchecked Sendable`: `closed` is only touched on `queue`.
 final class IOKitCableTransport: CableTransport, @unchecked Sendable {

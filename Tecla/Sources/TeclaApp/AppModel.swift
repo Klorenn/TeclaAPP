@@ -30,6 +30,13 @@ final class AppModel {
     private(set) var cablePermissionDenied = false
     /// Lighting block and palette read by cable (0x84, 0x8A), or confirmed by the last save.
     private(set) var cableLighting: LightingSummary?
+    /// Per-key colours read by cable (0x86), or confirmed by the last per-key save.
+    private(set) var cablePerKey: PerKeyColors?
+    /// Layer 0 of the keymap read by cable (0x83, 504 bytes), once per connection: which key each
+    /// colour index lights (`KeyIndexMap`). Never written.
+    private(set) var cableKeymap: [UInt8]?
+    /// What the keymap says about itself for `estado.txt`: read, and any index that repeats a key.
+    private(set) var cableKeymapNote: String?
     /// A save by cable is running.
     private(set) var cableBusy = false
     /// «Guardado y comprobado», or the error of the last save, while the cable stays connected.
@@ -119,6 +126,50 @@ final class AppModel {
         guard cableIdentity != nil else { return .identifying }
         guard cableModelWritable else { return .unsupported }
         return cableLighting == nil ? .reading : .ready
+    }
+
+    /// Whether «Aplicar» can save per-key colours by cable now: as `cableSaveAvailability`, and
+    /// only once the keymap and the per-key colours have been read by cable.
+    var perKeySaveAvailability: CableSaveAvailability {
+        let lighting = cableSaveAvailability
+        guard lighting == .ready else { return lighting }
+        return cableKeymap == nil || cablePerKey == nil ? .reading : .ready
+    }
+
+    /// Saves the per-key colours by cable, switching the keyboard to «Personalizado» first if it
+    /// is on another effect: one backup, the writes, rereads and comparisons
+    /// (`CableLightingWriter.applyPerKey`). Like `applyLighting` otherwise.
+    func applyPerKey(_ colors: PerKeyColors, beforeSending: @MainActor () async -> Void) async {
+        guard perKeySaveAvailability == .ready, let writer = cableWriter else { return }
+        let current = cableGeneration
+        cableBusy = true
+        cableResult = nil
+        defer { cableBusy = false }
+        await beforeSending()
+        let outcome: String
+        do {
+            let folder = try await writer.applyPerKey(colors, ensureCustomMode: true)
+            let confirmed = await writer.lastConfirmed
+            let confirmedColors = await writer.lastConfirmedPerKey
+            if current == cableGeneration, let confirmed, let confirmedColors {
+                cableLighting = LightingSummary.parse(confirmed.block, palette: confirmed.palette)
+                cablePerKey = confirmedColors
+                cableSaves += 1
+            }
+            outcome = "Guardado y comprobado"
+            cableResultIsError = false
+            lastCableSave = "\(Self.timestamp()) · Colores por tecla · \(outcome) · copia previa \(folder.lastPathComponent)"
+        } catch {
+            // The keyboard may hold part of the change: read both again on the next 30 s round.
+            if case CableError.writeNotConfirmed = error, current == cableGeneration {
+                cableLighting = nil
+                cablePerKey = nil
+            }
+            outcome = ErrorText.message(for: error)
+            cableResultIsError = true
+            lastCableSave = "\(Self.timestamp()) · Colores por tecla · \(outcome)"
+        }
+        cableResult = outcome
     }
 
     /// Saves the lighting by cable: backup, write, reread and compare (`CableLightingWriter`).
@@ -519,11 +570,15 @@ final class AppModel {
         cableIdentity = nil
         cableBattery = nil
         cableLighting = nil
+        cablePerKey = nil
+        cableKeymap = nil
+        cableKeymapNote = nil
         cableResult = nil
     }
 
     /// Identity first, then the battery every 300 s (60 s while charging, `BatteryPolling`) and,
-    /// for a listed model, the lighting once (again after a save that could not be confirmed).
+    /// for a listed model, the lighting and the per-key colours once (again after a save that
+    /// could not be confirmed; a confirmed save brings its own reread) and the keymap once.
     /// Wakes every 30 s, so whatever has not been read yet (or failed, e.g. while the user
     /// typed) is tried again within 30 s.
     private func runCable(_ writer: CableLightingWriter, _ current: Int) async {
@@ -537,6 +592,8 @@ final class AppModel {
             }
             guard current == cableGeneration else { return }
             if cableModelWritable, cableLighting == nil { await readCableLighting(writer, current) }
+            guard current == cableGeneration else { return }
+            if cableModelWritable, cableKeymap == nil || cablePerKey == nil { await readCablePerKey(writer, current) }
             do { try await Task.sleep(for: Self.cableIdentifyRetry) } catch { return }
         }
     }
@@ -563,6 +620,37 @@ final class AppModel {
         } catch {
             failCable(error, current)
         }
+    }
+
+    /// The keymap (0x83), only once per connection, then the per-key colours (0x86).
+    private func readCablePerKey(_ writer: CableLightingWriter, _ current: Int) async {
+        do {
+            if cableKeymap == nil {
+                let keymap = try await writer.readKeymap()
+                guard current == cableGeneration else { return }
+                cableKeymap = keymap
+                cableKeymapNote = Self.keymapNote(keymap)
+            }
+            let colors = try await writer.readPerKey()
+            guard current == cableGeneration, !cableBusy else { return }
+            cablePerKey = colors
+        } catch CableError.userTyping {
+            // Tried again on the next round.
+        } catch {
+            failCable(error, current)
+        }
+    }
+
+    /// «leído», plus each key that more than one index gives (the lowest index is painted).
+    /// Written once per connection, when the keymap is read.
+    private static func keymapNote(_ keymap: [UInt8]) -> String {
+        // The duplicates do not depend on the physical layout (`KeyIndexMap.duplicates`).
+        let duplicates = KeyIndexMap.parse(keymap, physical: .ansi)?.duplicates ?? []
+        let notes = duplicates.map { duplicate in
+            let others = duplicate.dropped.map(String.init).joined(separator: ", ")
+            return "los índices \(duplicate.kept) y \(others) son la misma tecla (código \(String(format: "0x%02X", duplicate.keyCode))); se pinta el \(duplicate.kept)"
+        }
+        return (["leído"] + notes).joined(separator: "; ")
     }
 
     /// Whether the battery was read. Skipped while a save runs (the writer would queue it

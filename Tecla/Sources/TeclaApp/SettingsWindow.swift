@@ -90,6 +90,10 @@ struct SettingsWindow: View {
             confirm: { [model] in model.cableSaveConfirmed = true },
             apply: { [model, preview] settings, color in
                 await model.applyLighting(settings, color: color) { await preview.stopAndWait() }
+            },
+            perKeyAvailability: model.perKeySaveAvailability,
+            applyPerKey: { [model, preview] colors in
+                await model.applyPerKey(colors) { await preview.stopAndWait() }
             })
     }
 
@@ -98,6 +102,8 @@ struct SettingsWindow: View {
         switch section {
         case .lighting:
             LightingView(keys: keys, keyboard: keyboard ?? model.cableModel, saved: model.savedLighting,
+                         savedPerKey: model.cablePerKey,
+                         keyMap: model.cableKeymap.flatMap { KeyIndexMap.parse($0, physical: keyLabels.physical) },
                          canPreview: keyboard != nil && model.session != nil && !model.cableBusy, preview: preview,
                          save: cableSave)
         case .keys, .macros:

@@ -16,7 +16,9 @@ public struct KeyCap: Equatable, Sendable {
     /// Spans `row` and `row + 1`: numpad «+» and «Intro» (straight, 1 u wide) and the ISO Intro
     /// (an L: `width` on top, 1,25 u below, flush right). See `lowerPart`.
     public let tall: Bool
-    /// macOS virtual key code (`kVK_*` in Carbon `Events.h`); `nil` for keys without a character.
+    /// macOS virtual key code (`kVK_*` in Carbon `Events.h`). It picks the system's legend for
+    /// keys with a character and, through `HIDUsageMap`, the keyboard's per-key colour index. Every
+    /// key of `KeyboardLayout` has one.
     public let keyCode: UInt16?
 
     public init(label: String, x: Double, row: Int, width: Double = 1, tall: Bool = false, keyCode: UInt16? = nil) {
@@ -70,14 +72,17 @@ public enum KeyboardLayout {
 
         // Row 0: Esc, F1–F12 in groups of four, then four keys over the keypad.
         var r = Row(0)
-        r.key("Esc")
+        r.key("Esc", code: VK.escape)
         r.gap(1)
-        for (n, f) in (1...12).enumerated() {
+        for (n, code) in VK.functionKeys.enumerated() {
             if n == 4 || n == 8 { r.gap(0.5) }
-            r.key("F\(f)")
+            r.key("F\(n + 1)", code: code)
         }
         r.jump(to: rightBlock)
-        ["Supr", "Inicio", "RePág", "AvPág"].forEach { r.key($0) }
+        r.key("Supr", code: VK.forwardDelete)
+        r.key("Inicio", code: VK.home)
+        r.key("RePág", code: VK.pageUp)
+        r.key("AvPág", code: VK.pageDown)
         keys += r.keys
 
         // Row 1: numbers. On ISO Macs the key left of 1 is kVK_ISO_Section (0x0A), not 0x32.
@@ -88,9 +93,9 @@ public enum KeyboardLayout {
         }
         r.key(isISO ? "'" : "-", code: VK.minus)
         r.key(isISO ? "¡" : "=", code: VK.equal)
-        r.key("⌫", 2)
+        r.key("⌫", 2, code: VK.delete)
         r.jump(to: rightBlock)
-        r.key("Bloq Num")
+        r.key("Bloq Num", code: VK.keypadClear)
         r.key("/", code: VK.keypadDivide)
         r.key("*", code: VK.keypadMultiply)
         r.key("-", code: VK.keypadMinus)
@@ -98,12 +103,12 @@ public enum KeyboardLayout {
 
         // Row 2: Q–P.
         r = Row(2)
-        r.key("Tab", 1.5)
+        r.key("Tab", 1.5, code: VK.tab)
         for (letter, code) in zip("QWERTYUIOP", VK.qwerty) { r.key(String(letter), code: code) }
         if isISO {
             r.key("`", code: VK.leftBracket)
             r.key("+", code: VK.rightBracket)
-            r.key("Intro", 1.5, tall: true)
+            r.key("Intro", 1.5, tall: true, code: VK.returnKey)
         } else {
             r.key("[", code: VK.leftBracket)
             r.key("]", code: VK.rightBracket)
@@ -118,7 +123,7 @@ public enum KeyboardLayout {
 
         // Row 3: A–L.
         r = Row(3)
-        r.key("Bloq Mayús", 1.75)
+        r.key("Bloq Mayús", 1.75, code: VK.capsLock)
         for (letter, code) in zip("ASDFGHJKL", VK.asdf) { r.key(String(letter), code: code) }
         if isISO {
             r.key("Ñ", code: VK.semicolon)
@@ -128,7 +133,7 @@ public enum KeyboardLayout {
         } else {
             r.key(";", code: VK.semicolon)
             r.key("'", code: VK.quote)
-            r.key("Intro", 2.25)
+            r.key("Intro", 2.25, code: VK.returnKey)
         }
         r.jump(to: rightBlock)
         r.key("4", code: VK.keypad4)
@@ -139,40 +144,40 @@ public enum KeyboardLayout {
         // Row 4: Z–/. The ISO extra key beside ⇧ is kVK_ANSI_Grave (0x32) on a Mac.
         r = Row(4)
         if isISO {
-            r.key("⇧", 1.25)
+            r.key("⇧", 1.25, code: VK.shift)
             r.key("<", code: VK.grave)
             for (letter, code) in zip("ZXCVBNM", VK.zxcv) { r.key(String(letter), code: code) }
             r.key(",", code: VK.comma)
             r.key(".", code: VK.period)
             r.key("-", code: VK.slash)
         } else {
-            r.key("⇧", 2.25)
+            r.key("⇧", 2.25, code: VK.shift)
             for (letter, code) in zip("ZXCVBNM", VK.zxcv) { r.key(String(letter), code: code) }
             r.key(",", code: VK.comma)
             r.key(".", code: VK.period)
             r.key("/", code: VK.slash)
         }
-        r.key("⇧", 1.75)
-        r.key("↑")
+        r.key("⇧", 1.75, code: VK.rightShift)
+        r.key("↑", code: VK.upArrow)
         r.jump(to: rightBlock)
         r.key("1", code: VK.keypad1)
         r.key("2", code: VK.keypad2)
         r.key("3", code: VK.keypad3)
-        r.key("Intro", tall: true)  // rows 4–5
+        r.key("Intro", tall: true, code: VK.keypadEnter)  // rows 4–5
         keys += r.keys
 
         // Row 5: modifiers, space and arrows (← ↓ → under ⇧ ↑), then 0 and the decimal key.
         r = Row(5)
-        r.key("⌃", 1.25)
-        r.key("⌥", 1.25)
-        r.key("⌘", 1.25)
-        r.key("Espacio", 6.25)
-        r.key("⌘")
-        r.key("Fn")
-        r.key("⌃")
-        r.key("←")
-        r.key("↓")
-        r.key("→")
+        r.key("⌃", 1.25, code: VK.control)
+        r.key("⌥", 1.25, code: VK.option)
+        r.key("⌘", 1.25, code: VK.command)
+        r.key("Espacio", 6.25, code: VK.space)
+        r.key("⌘", code: VK.rightCommand)
+        r.key("Fn", code: VK.function)
+        r.key("⌃", code: VK.rightControl)
+        r.key("←", code: VK.leftArrow)
+        r.key("↓", code: VK.downArrow)
+        r.key("→", code: VK.rightArrow)
         r.gap(0.25)
         r.key("0", code: VK.keypad0)
         r.key(",", code: VK.keypadDecimal)  // then the lower part of the numpad «Intro»
@@ -201,6 +206,31 @@ public enum KeyboardLayout {
 
     /// Carbon `kVK_*` virtual key codes (Events.h), named by their ANSI position.
     private enum VK {
+        static let escape: UInt16 = 0x35
+        static let functionKeys: [UInt16] = [0x7A, 0x78, 0x63, 0x76, 0x60, 0x61, 0x62, 0x64, 0x65, 0x6D, 0x67, 0x6F]
+        static let forwardDelete: UInt16 = 0x75
+        static let home: UInt16 = 0x73
+        static let pageUp: UInt16 = 0x74
+        static let pageDown: UInt16 = 0x79
+        static let delete: UInt16 = 0x33
+        static let tab: UInt16 = 0x30
+        static let returnKey: UInt16 = 0x24
+        static let capsLock: UInt16 = 0x39
+        static let shift: UInt16 = 0x38
+        static let rightShift: UInt16 = 0x3C
+        static let control: UInt16 = 0x3B
+        static let rightControl: UInt16 = 0x3E
+        static let option: UInt16 = 0x3A
+        static let command: UInt16 = 0x37
+        static let rightCommand: UInt16 = 0x36
+        static let function: UInt16 = 0x3F
+        static let space: UInt16 = 0x31
+        static let leftArrow: UInt16 = 0x7B
+        static let rightArrow: UInt16 = 0x7C
+        static let downArrow: UInt16 = 0x7D
+        static let upArrow: UInt16 = 0x7E
+        static let keypadClear: UInt16 = 0x47
+        static let keypadEnter: UInt16 = 0x4C
         static let isoSection: UInt16 = 0x0A
         static let grave: UInt16 = 0x32
         static let digits: [UInt16] = [0x12, 0x13, 0x14, 0x15, 0x17, 0x16, 0x1A, 0x1C, 0x19, 0x1D]

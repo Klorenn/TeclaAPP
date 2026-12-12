@@ -1,20 +1,23 @@
 public enum CableSafetyError: Error, Equatable, Sendable {
     /// Not 520 bytes, or byte 0 is not the report ID 0x06.
     case malformedFrame
-    /// A command outside the six allowed ones (`0x11`, `0x08`, `0x03`, `0x05`, `0x06`, `0x86`…).
+    /// A command outside the nine allowed ones (`0x11`, `0x08`, `0x03`, `0x05`, `0x85`…).
     case cableCommandNotAllowed(command: UInt8)
     /// An allowed command whose header or padding is not exactly the allowed shape.
     case frameShapeNotAllowed(command: UInt8)
-    /// A lighting read or write without a cable identity of a model in `writableModels`.
+    /// A lighting, per-key or keymap read or write without a cable identity of a model in
+    /// `writableModels`.
     case modelNotAllowed(command: UInt8)
 }
 
-/// Every frame sent by cable passes this gate. Default is deny: only six exact shapes, byte by
-/// byte (PCH §4.1, §10, §5.1, §7.9.2, §6.4, §7.9.3), and the lighting ones only for a model whose
-/// HUB effect list is the F99 Pro's (PCH §7.2). The receiver's `SafetyGate` is separate.
+/// Every frame sent by cable passes this gate. Default is deny: only nine exact shapes, byte by
+/// byte (PCH §4.1, §10, §5.1, §7.9.2, §6.4, §7.9.3, §8.1–8.2; CPT §2.4), and all but identity
+/// and battery only for a model whose HUB effect list is the F99 Pro's (PCH §7.2). The keymap is
+/// read (layer 0 only) and never written. The receiver's `SafetyGate` is separate.
 public enum CableSafetyGate {
-    /// Identity, battery, read lighting, read palette, write lighting, write palette.
-    public static let allowedCommands: Set<UInt8> = [0x82, 0x87, 0x84, 0x8A, 0x04, 0x0A]
+    /// Identity, battery, read lighting, read palette, write lighting, write palette, read
+    /// per-key colours, read keymap, write per-key colours.
+    public static let allowedCommands: Set<UInt8> = [0x82, 0x87, 0x84, 0x8A, 0x04, 0x0A, 0x86, 0x83, 0x06]
     /// Allowed before the keyboard is identified, and for any model.
     public static let commandsWithoutIdentity: Set<UInt8> = [0x82, 0x87]
     /// Models sharing the HUB effect list and block layout of the F99 Pro (PCH §7.2).
@@ -29,7 +32,7 @@ public enum CableSafetyGate {
         else { throw .modelNotAllowed(command: command) }
     }
 
-    /// One of the six shapes, whatever the model (the transport checks this too).
+    /// One of the nine shapes, whatever the model (the transport checks this too).
     public static func checkShape(_ bytes: [UInt8]) throws(CableSafetyError) {
         guard bytes.count == CableRequest.frameLength, bytes[0] == CableRequest.reportID else { throw .malformedFrame }
         let command = bytes[1]
@@ -46,6 +49,11 @@ public enum CableSafetyGate {
         // 483 bytes of palette at 8…490, any value.
         case 0x0A: header([0x0A, 0x00, 0x00, 0x00, 0x00, 0x00, 0x02]) && zero(491..<514)
             && bytes[514] == 0x5A && bytes[515] == 0xA5 && zero(516..<520)
+        case 0x86: header([0x86, 0x00, 0x00, 0x01, 0x00, 0x7A, 0x01]) && zero(8..<520)
+        // Layer 0 of the normal system only (CPT §2.4: byte 2 = layer | system << 2).
+        case 0x83: header([0x83, 0x00, 0x00, 0x01, 0x00, 0xF8, 0x01]) && zero(8..<520)
+        // 378 bytes of per-key colours at 8…385, any value; no `5A A5`.
+        case 0x06: header([0x06, 0x00, 0x00, 0x01, 0x00, 0x7A, 0x01]) && zero(386..<520)
         default: false
         }
         guard ok else { throw .frameShapeNotAllowed(command: command) }

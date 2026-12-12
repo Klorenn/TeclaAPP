@@ -5,13 +5,17 @@ import Testing
 private func header(_ bytes: [UInt8]) -> [UInt8] { Array(bytes.prefix(8)) }
 private func allZero(_ bytes: [UInt8], _ range: Range<Int>) -> Bool { bytes[range].allSatisfy { $0 == 0 } }
 
-/// PCH §4.1, §10 (battery), §5.1 and §7.9.2: the four reads, 520 bytes with the ID, zeros after the header.
+/// PCH §4.1, §10 (battery), §5.1, §7.9.2 and §8.1, CPT §2.4: the six reads, 520 bytes with the
+/// ID, zeros after the header.
 @Test func cableReadRequestsAreExact() {
     let cases: [(CableRequest, [UInt8], UInt8)] = [
         (.identity, [0x06, 0x82, 0x01, 0x00, 0x01, 0x00, 0x06, 0x00], 0x82),
         (.battery, [0x06, 0x87, 0x00, 0x00, 0x01, 0x00, 0x02, 0x00], 0x87),
         (.readLighting, [0x06, 0x84, 0x00, 0x00, 0x01, 0x00, 0x80, 0x00], 0x84),
         (.readPalette, [0x06, 0x8A, 0x00, 0x00, 0x01, 0x00, 0xE3, 0x01], 0x8A),
+        // 378 per-key bytes (0x017A) and the 504-byte keymap of layer 0 (0x01F8).
+        (.readPerKey, [0x06, 0x86, 0x00, 0x00, 0x01, 0x00, 0x7A, 0x01], 0x86),
+        (.readKeymap, [0x06, 0x83, 0x00, 0x00, 0x01, 0x00, 0xF8, 0x01], 0x83),
     ]
     for (request, head, command) in cases {
         let bytes = request.bytes
@@ -47,12 +51,26 @@ private func allZero(_ bytes: [UInt8], _ range: Range<Int>) -> Bool { bytes[rang
     #expect(CableRequest.writePalette(palette).command == 0x0A)
 }
 
+/// PCH §8.2, CPT §1.4: header `06 00 00 01 00 7A 01`, the 378 bytes at 8…385, zeros after (no
+/// `5A A5`). The command byte is 0x06, like the report ID.
+@Test func cableWritePerKeyFrame() {
+    let colors = (0..<378).map { UInt8(truncatingIfNeeded: $0 * 11 + 3) }
+    let bytes = CableRequest.writePerKey(colors).bytes
+    #expect(bytes.count == 520)
+    #expect(header(bytes) == [0x06, 0x06, 0x00, 0x00, 0x01, 0x00, 0x7A, 0x01])
+    #expect(Array(bytes[8...385]) == colors)
+    #expect(allZero(bytes, 386..<520))
+    #expect(CableRequest.writePerKey(colors).command == 0x06)
+}
+
 /// A payload of the wrong length (a 490-byte receiver palette, a short block) never becomes a
 /// sendable frame: it is all zeros, which the gate refuses as malformed.
 @Test func wrongPayloadLengthIsNeverSendable() {
     let receiverPalette = [UInt8](repeating: 0xFF, count: 490)
     for request in [CableRequest.writePalette(receiverPalette), .writePalette([]), .writePalette(Array(receiverPalette.prefix(482))),
-                    .writeLighting([UInt8](repeating: 1, count: 127)), .writeLighting([UInt8](repeating: 1, count: 129))] {
+                    .writeLighting([UInt8](repeating: 1, count: 127)), .writeLighting([UInt8](repeating: 1, count: 129)),
+                    .writePerKey([]), .writePerKey([UInt8](repeating: 1, count: 377)),
+                    .writePerKey([UInt8](repeating: 1, count: 379)), .writePerKey([UInt8](repeating: 1, count: 512))] {
         #expect(!request.hasValidPayload)
         #expect(request.bytes == [UInt8](repeating: 0, count: 520))
         #expect(throws: CableSafetyError.malformedFrame) {
@@ -61,6 +79,7 @@ private func allZero(_ bytes: [UInt8], _ range: Range<Int>) -> Bool { bytes[rang
     }
     #expect(CableRequest.writePalette([UInt8](repeating: 0, count: 483)).hasValidPayload)
     #expect(CableRequest.writeLighting([UInt8](repeating: 0, count: 128)).hasValidPayload)
+    #expect(CableRequest.writePerKey([UInt8](repeating: 0, count: 378)).hasValidPayload)
     #expect(CableRequest.identity.hasValidPayload)
 }
 

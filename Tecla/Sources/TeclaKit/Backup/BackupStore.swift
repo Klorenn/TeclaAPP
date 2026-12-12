@@ -24,6 +24,14 @@ public enum BackupChannel: String, Sendable {
     case cable
 }
 
+extension BackupStore {
+    /// The blocks of a backup made by cable before a save, each as `<name>.bin`: the lighting
+    /// block (0x84) and the palette (0x8A); a save of per-key colours adds their 378 bytes (0x86).
+    public enum CableBlock: String, CaseIterable, Sendable {
+        case lighting, palette, perKey
+    }
+}
+
 /// On-disk backups of the blocks read from the keyboard. Backups are only ever added, never
 /// deleted, and a new one never reuses an existing folder.
 public struct BackupStore: Sendable {

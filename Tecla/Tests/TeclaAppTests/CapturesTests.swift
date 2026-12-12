@@ -33,6 +33,15 @@ struct Captures {
         }
     }
 
+    /// «Personalizado» by cable with the real keymap and per-key colours of the user's F99 Pro
+    /// (docs/datos-reales): A W S D and the arrows in blue.
+    @Test func customPane() throws {
+        _ = NSApplication.shared
+        try FileManager.default.createDirectory(at: Self.folder, withIntermediateDirectories: true)
+        let png = try render(CustomCapture(), size: CGSize(width: 860, height: 1060), appearance: .aqua)
+        try png.write(to: Self.folder.appendingPathComponent("personalizado.png"))
+    }
+
     /// The settings header's battery: gauge, percent and estimate line, light mode, one fixed
     /// frame of the charging shine.
     @Test func batteryBadge() throws {
@@ -84,6 +93,27 @@ private struct LightingCapture: View {
                          saved: LightingSummary(effect: 7, effectName: "Ondas al pulsar", brightness: 7, speed: 2),
                          canPreview: !cable, preview: preview,
                          save: cable ? CableSave(availability: .ready, result: "Guardado y comprobado") : .unavailable)
+        }
+        .background(Color(nsColor: .windowBackgroundColor))
+    }
+}
+
+/// Header plus «Iluminación» on «Personalizado» by cable, ISO drawing, with the keymap and the
+/// per-key colours read from the keyboard; «Aplicar» available.
+private struct CustomCapture: View {
+    @State private var preview = PreviewController { nil }
+
+    var body: some View {
+        let physical = PhysicalLayout.iso
+        VStack(spacing: 0) {
+            StatusHeader(state: .cable(.f99Pro), battery: BatteryStatus(percent: 88, isCharging: true), message: nil)
+            Divider()
+            LightingView(keys: KeyboardLayout.keys(for: .f99Pro, physical: physical), keyboard: .f99Pro,
+                         saved: LightingSummary(effect: 277, effectName: "Personalizado", brightness: 0, speed: 0),
+                         savedPerKey: PerKeyColors.parse(realData("f99pro-receptor-perkey.bin")),
+                         keyMap: KeyIndexMap.parse(realData("f99pro-receptor-keymap0.bin"), physical: physical),
+                         canPreview: false, preview: preview,
+                         save: CableSave(availability: .ready, perKeyAvailability: .ready))
         }
         .background(Color(nsColor: .windowBackgroundColor))
     }

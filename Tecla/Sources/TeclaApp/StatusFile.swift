@@ -17,6 +17,8 @@ enum StatusFile {
             "Modelo: \(model.currentIdentity.map { "\($0.code.hex) · firmware \(firmware($0))" } ?? "—")",
             "Cable: \(cable(model))",
             "Luces: \(model.savedLighting.map { "\($0.effectName) (\($0.effect)), brillo \($0.brightness), velocidad \($0.speed)" } ?? "—")",
+            "Colores por tecla: \(model.cablePerKey.map { "\($0.litIndices.count) de \(PerKeyColors.count) encendidas" } ?? "—")",
+            "Mapa de teclas por cable: \(model.cableKeymapNote ?? "—")",
             "Último guardado por cable: \(model.lastCableSave ?? "—")",
         ]
         if let message = model.message { lines.append("Aviso: \(message)") }

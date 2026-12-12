@@ -1,13 +1,24 @@
 import SwiftUI
 import TeclaKit
 
+/// «Personalizado» on the drawing: each key's own colour, and what a click or drag does.
+struct KeyPainting {
+    /// Colour of each key that can be painted, by its position in `keys`. The others are dimmed.
+    var colors: [Int: KeyColor]
+    /// Called with the position in `keys` of the key clicked, and of each key a drag crosses.
+    var paint: @MainActor (Int) -> Void
+}
+
 /// The keyboard drawing: one `Canvas` inside a `TimelineView`, no view per key. It animates the
-/// lighting with `EffectSimulator` only while the effect moves and the window is visible.
+/// lighting with `EffectSimulator` only while the effect moves and the window is visible, or
+/// shows the per-key colours of `painting`, at full brightness, still.
 /// Fixed colours are used here on purpose: it is a picture of a black keyboard in both modes.
 struct KeyboardCanvas: View {
     let keys: [KeyCap]
-    /// What to imitate; `nil` draws the keys unlit and still.
+    /// What to imitate; `nil` draws the keys unlit and still (unless `painting` is set).
     var lighting: LightingDraft?
+    /// Per-key colours to show and paint; takes over from `lighting`.
+    var painting: KeyPainting?
 
     @Environment(\.windowIsVisible) private var windowIsVisible
     @State private var epoch = Date()
@@ -15,9 +26,13 @@ struct KeyboardCanvas: View {
     /// «Reactivo»: when each clicked key was pressed, and when the last glow ends.
     @State private var presses: [Int: Date] = [:]
     @State private var pressesEnd: Date?
+    /// The drag being painted: where the pointer was last, and the keys already painted.
+    @State private var strokeEnd: CGPoint?
+    @State private var strokeKeys: Set<Int> = []
 
     var body: some View {
-        let painter = KeyboardPainter(keys: keys, lighting: lighting, presses: presses, epoch: epoch)
+        let painter = KeyboardPainter(keys: keys, lighting: lighting, painting: painting?.colors, presses: presses,
+                                      epoch: epoch)
         TimelineView(.animation(minimumInterval: 1.0 / 30, paused: isPaused)) { timeline in
             Canvas { context, size in
                 painter.paint(&context, size: size, date: timeline.date)
@@ -29,6 +44,12 @@ struct KeyboardCanvas: View {
         .onGeometryChange(for: CGSize.self) { $0.size } action: { size = $0 }
         .contentShape(Rectangle())
         .onTapGesture { location in press(at: location) }
+        // Painting: a click is a drag that does not move. Off (subviews only) otherwise.
+        .simultaneousGesture(
+            DragGesture(minimumDistance: 0)
+                .onChanged { value in stroke(to: value.location) }
+                .onEnded { _ in endStroke() },
+            including: painting == nil ? .subviews : .all)
         .task(id: pressesEnd) { await clearPresses() }
         .accessibilityElement()
         .accessibilityLabel("Dibujo del teclado")
@@ -36,7 +57,7 @@ struct KeyboardCanvas: View {
     }
 
     private var isPaused: Bool {
-        guard windowIsVisible, let lighting, lighting.brightness > 0 else { return true }
+        guard windowIsVisible, painting == nil, let lighting, lighting.brightness > 0 else { return true }
         if lighting.effect == EffectSimulator.reactiveEffect { return pressesEnd == nil }
         return !EffectSimulator.isAnimated(lighting.effect)
     }
@@ -62,6 +83,22 @@ struct KeyboardCanvas: View {
         pressesEnd = now.addingTimeInterval(EffectSimulator.reactiveDuration(speed: lighting.speed))
     }
 
+    /// Paints every key between the last point of the drag and `location`, each once per drag.
+    private func stroke(to location: CGPoint) {
+        guard let painting else { return }
+        let crossed = KeyboardGeometry(size: size).keyIndices(from: strokeEnd ?? location, to: location, in: keys)
+        strokeEnd = location
+        for index in crossed where !strokeKeys.contains(index) {
+            strokeKeys.insert(index)
+            painting.paint(index)
+        }
+    }
+
+    private func endStroke() {
+        strokeEnd = nil
+        strokeKeys = []
+    }
+
     private func clearPresses() async {
         guard let end = pressesEnd else { return }
         do { try await Task.sleep(for: .seconds(max(0, end.timeIntervalSinceNow) + 0.05)) } catch { return }
@@ -80,12 +117,13 @@ struct StageNote: Identifiable {
 struct KeyboardStage: View {
     let keys: [KeyCap]
     var lighting: LightingDraft?
+    var painting: KeyPainting?
     var notes: [StageNote] = []
 
     var body: some View {
         SettingsCard {
             VStack(spacing: 16) {
-                KeyboardCanvas(keys: keys, lighting: lighting)
+                KeyboardCanvas(keys: keys, lighting: lighting, painting: painting)
                     .frame(maxWidth: 920)
                     .padding(.horizontal, 6)
                     .padding(.top, 6)
@@ -173,6 +211,20 @@ struct KeyboardGeometry {
         keys.firstIndex { parts(of: $0).contains { $0.contains(point) } }
     }
 
+    /// The keys a straight move from `start` to `end` crosses, in order, each once: sampled every
+    /// 0,1 key units, so a fast drag that jumps several keys between two events skips none.
+    func keyIndices(from start: CGPoint, to end: CGPoint, in keys: [KeyCap]) -> [Int] {
+        let step = max(unit * 0.1, 1)
+        let steps = Int((hypot(end.x - start.x, end.y - start.y) / step).rounded(.up))
+        var crossed: [Int] = []
+        for i in 0...steps {
+            let t = steps == 0 ? 0 : CGFloat(i) / CGFloat(steps)
+            let point = CGPoint(x: start.x + (end.x - start.x) * t, y: start.y + (end.y - start.y) * t)
+            if let index = keyIndex(at: point, in: keys), !crossed.contains(index) { crossed.append(index) }
+        }
+        return crossed
+    }
+
     var keysRect: CGRect {
         CGRect(x: origin.x, y: origin.y, width: unit * Self.keysWidth, height: unit * (6 + Self.functionRowGap))
     }
@@ -198,8 +250,13 @@ struct KeyboardGeometry {
 private struct KeyboardPainter {
     let keys: [KeyCap]
     let lighting: LightingDraft?
+    /// Per-key colours by position in `keys`; keys missing are dimmed.
+    let painting: [Int: KeyColor]?
     let presses: [Int: Date]
     let epoch: Date
+
+    /// Opacity of a key that cannot be painted.
+    private static let dimmed = 0.35
 
     func paint(_ context: inout GraphicsContext, size: CGSize, date: Date) {
         let geometry = KeyboardGeometry(size: size)
@@ -224,8 +281,9 @@ private struct KeyboardPainter {
         }
 
         // Caps: side, top face and legend, tinted by their LED.
-        let lit = lighting != nil
-        for (key, led) in zip(keys, leds) {
+        let lit = lighting != nil || painting != nil
+        for (index, (key, led)) in zip(keys, leds).enumerated() {
+            context.opacity = painting.map { $0[index] == nil ? Self.dimmed : 1 } ?? 1
             let side = Palette.side.mixed(with: led.hue, by: 0.32 * led.peak)
             let face = Palette.face.mixed(with: led.hue, by: 0.16 * led.peak)
             context.fill(geometry.shape(of: key, left: 0.05, top: 0.05, right: 0.05, bottom: 0.05, radius: 0.13),
@@ -243,9 +301,11 @@ private struct KeyboardPainter {
             context.draw(text, in: CGRect(x: area.midX - measured.width / 2 - 0.5, y: area.midY - measured.height / 2,
                                           width: measured.width + 1, height: measured.height))
         }
+        context.opacity = 1
     }
 
     private func led(for index: Int, date: Date) -> KeyColor {
+        if let painting { return painting[index] ?? .black }  // as stored: full brightness
         guard let lighting else { return .black }
         let key = keys[index]
         if lighting.effect == EffectSimulator.reactiveEffect, let pressed = presses[index] {

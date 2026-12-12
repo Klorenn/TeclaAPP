@@ -58,10 +58,16 @@ public struct CableLighting: Equatable, Sendable {
 /// Saving (`apply`) is read, back up, modify, write, reread: 0x84 and 0x8A; a backup of both
 /// (channel `cable`, never overwriting); 100 ms, 0x04; 100 ms, 0x0A only for a single colour that
 /// fits the palette; 100 ms, 0x84 and 0x8A again, compared byte by byte with what was written.
+///
+/// Saving per-key colours (`applyPerKey`) is one save in the same turn: 0x86, 0x84 and 0x8A; one
+/// backup of the three; if the keyboard is not on «Personalizado», the lighting save above to
+/// mode 277; ≥ 30 ms, 0x06 with the 378 bytes; 100 ms, 0x86 again, compared byte by byte.
 public actor CableLightingWriter {
     public private(set) var identity: Identity?
-    /// What the last successful `apply` wrote and read back.
+    /// What the last successful `apply` or `applyPerKey` wrote and read back.
     public private(set) var lastConfirmed: CableLighting?
+    /// The per-key colours the last successful `applyPerKey` wrote and read back.
+    public private(set) var lastConfirmedPerKey: PerKeyColors?
     /// SETs handed to the transport on this connection.
     private var setsStarted = 0
     public var model: KeyboardModel? { identity.flatMap { ModelCatalog.model(for: $0.code) } }
@@ -125,6 +131,23 @@ public actor CableLightingWriter {
         return (current.block, current.palette)
     }
 
+    /// The per-key colours of «Personalizado» (0x86), for a listed model only.
+    public func readPerKey() async throws -> PerKeyColors {
+        try await acquire()
+        defer { release() }
+        try requireWritableModel()
+        return try await readPerKeyColors()
+    }
+
+    /// The 504 bytes of layer 0 of the keymap (0x83), for a listed model only, to know which key
+    /// each colour index lights (`KeyIndexMap.parse(_:physical:)`). The keymap is never written.
+    public func readKeymap() async throws -> [UInt8] {
+        try await acquire()
+        defer { release() }
+        try requireWritableModel()
+        return try await exchange(.readKeymap, length: CableRequest.keymapLength)
+    }
+
     /// Saves `settings` (and, for a single colour, `color` in slot 0 of the mode's palette group)
     /// and returns the folder of the backup made before the first write. 0x04 is sent only if the
     /// block changes and 0x0A only if the palette changes; with nothing to change, nothing is
@@ -150,14 +173,104 @@ public actor CableLightingWriter {
 
     private func save(_ settings: LightingSettings, color: (UInt8, UInt8, UInt8)?) async throws -> URL {
         let (identity, model) = try requireWritableModel()
+        try Self.check(settings)
+        let current = try await readLighting()
+        let plan = try Self.plan(settings, color: color, from: current)
+        let folder = try backUp(current, perKey: nil, identity: identity, model: model)
+
+        // Nothing to change: the keyboard already holds it, as just read.
+        guard plan.writesAnything else {
+            lastConfirmed = current
+            return folder
+        }
+        lastConfirmed = try await confirming(backup: folder) { try await write(plan, backup: folder) }
+        return folder
+    }
+
+    /// Saves `colors` as the per-key colours and returns the folder of the backup made before the
+    /// first write. With `ensureCustomMode`, a keyboard on another effect is first switched to
+    /// «Personalizado» (277) by the lighting save of `apply` (0x04 and its reread). 0x06 is sent
+    /// only if the colours change, and the keyboard is switched only if its mode is not 277; with
+    /// nothing to change, nothing is written (the reads and the backup still happen).
+    ///
+    /// One turn, one backup (lighting, palette and per-key blocks as read), the same waits and
+    /// rules as `apply`. Nothing is written unless the identity read by cable is a listed model,
+    /// the per-key read is 378 bytes, the backup was saved and, for the switch, the block read has
+    /// the marker and the palette read is sound. A failure once something was written is
+    /// `writeNotConfirmed`; a reread that differs stops at once, so a switch to 277 that does not
+    /// read back never reaches the 0x06. Giving up on the user's typing before anything was
+    /// written is `notSavedWhileTyping`.
+    public func applyPerKey(_ colors: PerKeyColors, ensureCustomMode: Bool) async throws -> URL {
+        try await acquire()
+        defer { release() }
+        do {
+            return try await savePerKey(colors, ensureCustomMode: ensureCustomMode)
+        } catch CableError.userTyping {
+            throw CableError.notSavedWhileTyping  // after a write it would be `writeNotConfirmed`
+        }
+    }
+
+    private func savePerKey(_ colors: PerKeyColors, ensureCustomMode: Bool) async throws -> URL {
+        let (identity, model) = try requireWritableModel()
+        let currentColors = try await readPerKeyColors()
+        let current = try await readLighting()
+        var switchToCustom: LightingPlan?
+        if ensureCustomMode {
+            guard let settings = LightingSettings.parse(current.block) else { throw CableError.badBlock }
+            if settings.mode != LightingSettings.customMode {
+                let custom = LightingSettings(mode: LightingSettings.customMode, brightness: 0, speed: 0, multicolor: false)
+                switchToCustom = try Self.plan(custom, color: nil, from: current)
+            }
+        }
+        let writesColors = colors != currentColors
+        let folder = try backUp(current, perKey: currentColors, identity: identity, model: model)
+
+        guard writesColors || switchToCustom?.writesAnything == true else {
+            lastConfirmed = current
+            lastConfirmedPerKey = currentColors
+            return folder
+        }
+        let confirmed = try await confirming(backup: folder) { () async throws -> (CableLighting, PerKeyColors) in
+            var lighting = current
+            if let switchToCustom, switchToCustom.writesAnything {
+                lighting = try await write(switchToCustom, backup: folder)
+            }
+            guard writesColors else { return (lighting, currentColors) }
+            try await send(.writePerKey(colors.bytes))  // ≥ 30 ms after the last SET, no debounce
+            let reread = try await exchange(.readPerKey, length: CableRequest.perKeyLength, settle: timing.writeSettle)
+            guard reread == colors.bytes else { throw CableError.writeNotConfirmed(backup: folder, mismatch: true) }
+            return (lighting, colors)
+        }
+        lastConfirmed = confirmed.0
+        lastConfirmedPerKey = confirmed.1
+        return folder
+    }
+
+    /// What a lighting save writes, worked out from what was just read.
+    private struct LightingPlan {
+        let block: [UInt8]
+        /// `nil`: the palette is not written, and not compared.
+        let palette: [UInt8]?
+        let writesBlock: Bool
+
+        var writesAnything: Bool { writesBlock || palette != nil }
+    }
+
+    /// The effect is in the F99 Pro list; brightness is 0…9 and speed 0…4.
+    private static func check(_ settings: LightingSettings) throws {
         guard LightingSummary.knownEffects.contains(settings.mode) else {
             throw CableError.effectNotAllowed(settings.mode)
         }
         guard (0...LightingSettings.maxBrightness).contains(settings.brightness),
               (0...LightingSettings.maxSpeed).contains(settings.speed)
         else { throw CableError.settingsOutOfRange }
+    }
 
-        let current = try await readLighting()
+    /// The block and palette to write for `settings` (and `color`) over `current`, or why not:
+    /// the block must parse and the palette be 483 bytes, not all 0x00 or all 0xFF.
+    private static func plan(_ settings: LightingSettings, color: (UInt8, UInt8, UInt8)?,
+                             from current: CableLighting) throws -> LightingPlan {
+        try check(settings)
         guard LightingSettings.parse(current.block) != nil else { throw CableError.badBlock }
         // `exchange` always returns 483 bytes; a palette that is all 0x00 or all 0xFF is not trusted.
         guard current.palette.count == CableRequest.paletteLength,
@@ -175,36 +288,46 @@ public actor CableLightingWriter {
         let palette = paletteColor
             .map { LightingSettings.palette(current.palette, settingColor: $0, mode: mode) }
             .flatMap { $0 == current.palette ? nil : $0 }  // unchanged: not written, not compared
-        let writesBlock = block != current.block
+        return LightingPlan(block: block, palette: palette, writesBlock: block != current.block)
+    }
 
-        let folder = try backups.save(
-            identity: identity, model: model, blocks: ["lighting": current.block, "palette": current.palette],
-            lighting: LightingSummary.parse(current.block, palette: current.palette), date: Date(), channel: .cable)
+    /// The backup made before the first write of a save (channel `cable`, never overwriting).
+    private func backUp(_ current: CableLighting, perKey: PerKeyColors?, identity: Identity,
+                        model: KeyboardModel) throws -> URL {
+        var blocks = [BackupStore.CableBlock.lighting.rawValue: current.block,
+                      BackupStore.CableBlock.palette.rawValue: current.palette]
+        if let perKey { blocks[BackupStore.CableBlock.perKey.rawValue] = perKey.bytes }
+        return try backups.save(identity: identity, model: model, blocks: blocks,
+                                lighting: LightingSummary.parse(current.block, palette: current.palette),
+                                date: Date(), channel: .cable)
+    }
 
-        // Nothing to change: the keyboard already holds it, as just read.
-        guard writesBlock || palette != nil else {
-            lastConfirmed = current
-            return folder
+    /// 100 ms, 0x04 if the block changes; 100 ms, 0x0A if the palette does; 100 ms, 0x84 and
+    /// 0x8A again. Returns what was read back; a reread that differs is a mismatch at once.
+    private func write(_ plan: LightingPlan, backup folder: URL) async throws -> CableLighting {
+        if plan.writesBlock { try await send(.writeLighting(plan.block), settle: timing.writeSettle) }
+        if let palette = plan.palette { try await send(.writePalette(palette), settle: timing.writeSettle) }
+        let rereadBlock = try await exchange(.readLighting, length: CableRequest.blockLength, settle: timing.writeSettle)
+        guard rereadBlock == plan.block else { throw CableError.writeNotConfirmed(backup: folder, mismatch: true) }
+        let rereadPalette = try await exchange(.readPalette, length: CableRequest.paletteLength)
+        if let palette = plan.palette, rereadPalette != palette {
+            throw CableError.writeNotConfirmed(backup: folder, mismatch: true)
         }
-        // Once a write has been handed to the transport, any failure means the keyboard may hold
-        // part of the change. Before that (typing, cancelled) nothing was written: the cause stands.
+        return CableLighting(block: rereadBlock, palette: rereadPalette)
+    }
+
+    /// Runs the writes of a save. Once a SET has been handed to the transport, any failure means
+    /// the keyboard may hold part of the change: `writeNotConfirmed` with the backup. Before that
+    /// (typing, cancelled) nothing was written, and the cause stands.
+    private func confirming<T>(backup folder: URL, _ body: () async throws -> T) async throws -> T {
         let setsBefore = setsStarted
         do {
-            if writesBlock { try await send(.writeLighting(block), settle: timing.writeSettle) }
-            if let palette { try await send(.writePalette(palette), settle: timing.writeSettle) }
-            let rereadBlock = try await exchange(.readLighting, length: CableRequest.blockLength, settle: timing.writeSettle)
-            guard rereadBlock == block else { throw CableError.writeNotConfirmed(backup: folder, mismatch: true) }
-            let rereadPalette = try await exchange(.readPalette, length: CableRequest.paletteLength)
-            if let palette, rereadPalette != palette {
-                throw CableError.writeNotConfirmed(backup: folder, mismatch: true)
-            }
-            lastConfirmed = CableLighting(block: rereadBlock, palette: rereadPalette)
+            return try await body()
         } catch {
             if case CableError.writeNotConfirmed = error { throw error }
             guard setsStarted > setsBefore else { throw error }
             throw CableError.writeNotConfirmed(backup: folder, mismatch: false)
         }
-        return folder
     }
 
     /// The identity, and its model if it shares the F99 Pro's effect list.
@@ -220,6 +343,12 @@ public actor CableLightingWriter {
         let block = try await exchange(.readLighting, length: CableRequest.blockLength)
         let palette = try await exchange(.readPalette, length: CableRequest.paletteLength)
         return CableLighting(block: block, palette: palette)
+    }
+
+    private func readPerKeyColors() async throws -> PerKeyColors {
+        let data = try await exchange(.readPerKey, length: CableRequest.perKeyLength)
+        guard let colors = PerKeyColors.parse(data) else { throw CableError.unexpectedReply(command: 0x86) }
+        return colors
     }
 
     // MARK: - Turns
