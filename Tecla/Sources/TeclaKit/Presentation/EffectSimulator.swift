@@ -24,13 +24,16 @@ public enum EffectSimulator {
     public static let maxBrightness = 9
     public static let maxSpeed = 4
 
+    /// «Reactivo»: keys stay dark until pressed (clicked, in the drawing).
+    public static let reactiveEffect = 12
+
     /// Effects with a simulation of their own. Any other number is drawn like «Estático».
-    public static let simulatedEffects: Set<Int> = [1, 2, 3, 4, 5, 6, 7, 8, 10, 11, 12, 13, 15, 16, 17]
+    public static let simulatedEffects: Set<Int> = [1, 2, 3, 4, 5, 6, 7, 8, 10, 11, reactiveEffect, 13, 15, 16, 17]
 
     /// Whether the drawing changes over time. «Reactivo» only moves after a click
     /// (`pressedColor`), so it does not count.
     public static func isAnimated(_ effect: Int) -> Bool {
-        simulatedEffects.contains(effect) && effect != 1 && effect != 12
+        simulatedEffects.contains(effect) && effect != 1 && effect != reactiveEffect
     }
 
     public static func color(effect: Int, keyIndex: Int, key: KeyCap, time: Double, brightness: Int,
@@ -114,7 +117,7 @@ public enum EffectSimulator {
             let phase = fraction((p.x + p.y * 1.5) / 8 - t * rate * 0.5)
             return Light(color: tint(fraction(p.x / boardWidth + t * rate * 0.1)),
                          intensity: 0.15 + 0.85 * pow(wave(phase), 3))
-        case 12:  // Reactivo: dark until a key is pressed (see `pressedColor`).
+        case reactiveEffect:  // Dark until a key is pressed (see `pressedColor`).
             return Light(color: base, intensity: 0)
         case 13:  // Onda central: waves leaving the middle column towards both sides.
             let phase = fraction(abs(p.x - centre.x) / 10 - t * rate * 0.4)

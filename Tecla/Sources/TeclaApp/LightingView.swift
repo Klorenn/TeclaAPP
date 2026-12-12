@@ -92,7 +92,7 @@ struct LightingView: View {
         if !EffectSimulator.simulatedEffects.contains(draft.effect) {
             notes.append(StageNote(text: "Efecto aproximado: se muestra con color fijo", symbol: "wand.and.stars"))
         }
-        if draft.effect == 12 {
+        if draft.effect == EffectSimulator.reactiveEffect {
             notes.append(StageNote(text: "Haz clic en una tecla para encenderla", symbol: "hand.tap"))
         }
         return notes
@@ -131,7 +131,7 @@ struct LightingView: View {
         case 8: "sparkles"
         case 10: "scribble.variable"
         case 11: "wind"
-        case 12: "hand.tap.fill"
+        case EffectSimulator.reactiveEffect: "hand.tap.fill"
         case 13: "arrow.left.and.line.vertical.and.arrow.right"
         case 15: "fanblades.fill"
         case 16: "water.waves.and.arrow.down"

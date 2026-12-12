@@ -37,7 +37,7 @@ struct KeyboardCanvas: View {
 
     private var isPaused: Bool {
         guard windowIsVisible, let lighting, lighting.brightness > 0 else { return true }
-        if lighting.effect == 12 { return pressesEnd == nil }
+        if lighting.effect == EffectSimulator.reactiveEffect { return pressesEnd == nil }
         return !EffectSimulator.isAnimated(lighting.effect)
     }
 
@@ -54,7 +54,7 @@ struct KeyboardCanvas: View {
     }
 
     private func press(at location: CGPoint) {
-        guard let lighting, lighting.effect == 12,
+        guard let lighting, lighting.effect == EffectSimulator.reactiveEffect,
               let index = KeyboardGeometry(size: size).keyIndex(at: location, in: keys)
         else { return }
         let now = Date()
@@ -131,12 +131,14 @@ struct KeyboardGeometry {
         origin.y + unit * (CGFloat(row) + (row > 0 ? Self.functionRowGap : 0))
     }
 
-    /// The key's area in points: one rectangle, or two for the ISO Intro (top, then bottom).
+    /// The key's area in points: one rectangle (two rows high for numpad «+» and «Intro»), or the
+    /// two parts of the L-shaped ISO Intro (top, then bottom).
     func parts(of key: KeyCap) -> [CGRect] {
         let top = CGRect(x: origin.x + unit * key.x, y: top(ofRow: key.row), width: unit * key.width, height: unit)
-        guard key.tall else { return [top] }
-        let lowerWidth = unit * KeyboardLayout.tallLowerWidth
-        return [top, CGRect(x: top.maxX - lowerWidth, y: self.top(ofRow: key.row + 1), width: lowerWidth, height: unit)]
+        guard let lower = key.lowerPart else { return [top] }
+        let bottom = CGRect(x: origin.x + unit * lower.x, y: self.top(ofRow: key.row + 1),
+                            width: unit * lower.width, height: unit)
+        return lower.width < key.width ? [top, bottom] : [top.union(bottom)]
     }
 
     /// The key shape inset by `left`, `top`, `right` and `bottom` key units.
@@ -160,7 +162,8 @@ struct KeyboardGeometry {
         return Self.roundedPolygon(points, radius: radius * unit)
     }
 
-    /// Area of the legend: the cap's top face (the upper part of the ISO Intro).
+    /// Area of the legend: the cap's top face (the upper part of the ISO Intro; the whole of a
+    /// straight tall key).
     func legendRect(of key: KeyCap) -> CGRect {
         let top = parts(of: key)[0]
         return top.insetBy(dx: unit * 0.14, dy: unit * 0.12).offsetBy(dx: 0, dy: -unit * 0.04)
@@ -245,7 +248,7 @@ private struct KeyboardPainter {
     private func led(for index: Int, date: Date) -> KeyColor {
         guard let lighting else { return .black }
         let key = keys[index]
-        if lighting.effect == 12, let pressed = presses[index] {
+        if lighting.effect == EffectSimulator.reactiveEffect, let pressed = presses[index] {
             return EffectSimulator.pressedColor(
                 keyIndex: index, key: key, elapsed: max(0, date.timeIntervalSince(pressed)),
                 brightness: lighting.brightness, speed: lighting.speed, base: lighting.color,

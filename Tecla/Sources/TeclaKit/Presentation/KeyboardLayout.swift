@@ -13,8 +13,8 @@ public struct KeyCap: Equatable, Sendable {
     public let x: Double
     public let row: Int
     public let width: Double
-    /// Only the ISO Intro: it spans `row` and `row + 1`, drawn as an L (`width` on top, 1,25 u
-    /// below, right-aligned).
+    /// Spans `row` and `row + 1`: numpad «+» and «Intro» (straight, 1 u wide) and the ISO Intro
+    /// (an L: `width` on top, 1,25 u below, flush right). See `lowerPart`.
     public let tall: Bool
     /// macOS virtual key code (`kVK_*` in Carbon `Events.h`); `nil` for keys without a character.
     public let keyCode: UInt16?
@@ -28,15 +28,26 @@ public struct KeyCap: Equatable, Sendable {
         self.keyCode = keyCode
     }
 
+    /// Rows the key covers: 2 when `tall`, otherwise 1.
+    public var height: Int { tall ? 2 : 1 }
+
+    /// A tall key's extent in `row + 1`, in key units: the full width, or 1,25 u flush right when
+    /// the key is wider (the ISO Intro). `nil` for one-row keys.
+    public var lowerPart: (x: Double, width: Double)? {
+        guard tall else { return nil }
+        let lower = min(width, KeyboardLayout.tallLowerWidth)
+        return (x + width - lower, lower)
+    }
+
     public func relabeled(_ label: String) -> KeyCap {
         KeyCap(label: label, x: x, row: row, width: width, tall: tall, keyCode: keyCode)
     }
 }
 
-/// The keyboard drawing. One 1800 layout (F99 style) for every model in this plan; only the
-/// F99 and F99 Pro are drawn as they are.
+/// The keyboard drawing. One 1800 layout (F99 style, standard 1800 numpad with two-row «+» and
+/// «Intro») for every model in this plan; only the F99 and F99 Pro are drawn as they are.
 public enum KeyboardLayout {
-    /// Lower part of the ISO Intro, in key units.
+    /// Widest lower part of a tall key (the ISO Intro's), in key units.
     public static let tallLowerWidth = 1.25
 
     public static func isApproximate(for model: KeyboardModel?) -> Bool {
@@ -102,7 +113,7 @@ public enum KeyboardLayout {
         r.key("7", code: VK.keypad7)
         r.key("8", code: VK.keypad8)
         r.key("9", code: VK.keypad9)
-        r.key("+", code: VK.keypadPlus)
+        r.key("+", tall: true, code: VK.keypadPlus)  // rows 2–3
         keys += r.keys
 
         // Row 3: A–L.
@@ -122,7 +133,7 @@ public enum KeyboardLayout {
         r.jump(to: rightBlock)
         r.key("4", code: VK.keypad4)
         r.key("5", code: VK.keypad5)
-        r.key("6", code: VK.keypad6)
+        r.key("6", code: VK.keypad6)  // then the lower part of «+»
         keys += r.keys
 
         // Row 4: Z–/. The ISO extra key beside ⇧ is kVK_ANSI_Grave (0x32) on a Mac.
@@ -147,7 +158,7 @@ public enum KeyboardLayout {
         r.key("1", code: VK.keypad1)
         r.key("2", code: VK.keypad2)
         r.key("3", code: VK.keypad3)
-        r.key("Intro")
+        r.key("Intro", tall: true)  // rows 4–5
         keys += r.keys
 
         // Row 5: modifiers, space and arrows (← ↓ → under ⇧ ↑), then 0 and the decimal key.
@@ -164,7 +175,7 @@ public enum KeyboardLayout {
         r.key("→")
         r.gap(0.25)
         r.key("0", code: VK.keypad0)
-        r.key(",", code: VK.keypadDecimal)
+        r.key(",", code: VK.keypadDecimal)  // then the lower part of the numpad «Intro»
         keys += r.keys
 
         return keys

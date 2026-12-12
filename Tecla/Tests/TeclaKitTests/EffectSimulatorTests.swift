@@ -76,7 +76,7 @@ private func sample(_ effect: Int, key: KeyCap = keyA, index: Int = 40, time: Do
                 "efecto \(effect)")
     }
     #expect(!EffectSimulator.isAnimated(1))
-    #expect(!EffectSimulator.isAnimated(12))
+    #expect(!EffectSimulator.isAnimated(EffectSimulator.reactiveEffect))
     #expect(!EffectSimulator.isAnimated(32))
 }
 
@@ -93,7 +93,8 @@ private func sample(_ effect: Int, key: KeyCap = keyA, index: Int = 40, time: Do
 
 @Test func reactiveKeyLightsAndFades() {
     let base = KeyColor(r: 200, g: 40, b: 10)
-    #expect(sample(12, time: 3, base: base) == KeyColor(r: 0, g: 0, b: 0))
+    #expect(EffectSimulator.reactiveEffect == 12)
+    #expect(sample(EffectSimulator.reactiveEffect, time: 3, base: base) == KeyColor(r: 0, g: 0, b: 0))
     let lit = EffectSimulator.pressedColor(keyIndex: 3, key: keyA, elapsed: 0, brightness: 9, speed: 2,
                                            base: base, multicolor: false)
     #expect(lit == base)
@@ -120,11 +121,16 @@ private func sample(_ effect: Int, key: KeyCap = keyA, index: Int = 40, time: Do
             }
             #expect(end <= 23, "\(physical) fila \(row)")
         }
-        // The lower part of a tall key (1,25 u, right-aligned) must not overlap the row below.
+        // A tall key's part in the row below must stay on the board and not overlap that row.
         for tall in keys where tall.tall {
-            let lower = (start: tall.x + tall.width - 1.25, end: tall.x + tall.width)
+            #expect(tall.height == 2 && tall.row + 1 <= 5, "\(tall.label)")
+            guard let lower = tall.lowerPart else {
+                Issue.record("\(tall.label) alta sin parte inferior")
+                continue
+            }
+            #expect(lower.width > 0 && lower.x >= tall.x && lower.x + lower.width <= tall.x + tall.width + 1e-9)
             for key in keys where key.row == tall.row + 1 {
-                #expect(key.x + key.width <= lower.start + 1e-9 || key.x >= lower.end - 1e-9,
+                #expect(key.x + key.width <= lower.x + 1e-9 || key.x >= lower.x + lower.width - 1e-9,
                         "\(key.label) bajo \(tall.label)")
             }
         }
@@ -134,11 +140,35 @@ private func sample(_ effect: Int, key: KeyCap = keyA, index: Int = 40, time: Do
 @Test func isoHasOneMoreKey() {
     let iso = KeyboardLayout.keys(for: .f99Pro, physical: .iso)
     let ansi = KeyboardLayout.keys(for: .f99Pro, physical: .ansi)
+    #expect(ansi.count == 98)
+    #expect(iso.count == 99)
     #expect(iso.count == ansi.count + 1)
-    #expect(iso.filter(\.tall).count == 1)
+    // Tall keys: numpad «+» and «Intro» in both, plus the ISO Intro (the only L-shaped one).
+    #expect(iso.filter(\.tall).count == 3)
+    #expect(ansi.filter(\.tall).count == 2)
+    let isoL = iso.filter { key in key.lowerPart.map { $0.width < key.width } ?? false }
+    #expect(isoL.map(\.label) == ["Intro"])
+    #expect(isoL.first?.row == 2)
+    #expect(ansi.allSatisfy { key in key.lowerPart.map { $0.width == key.width } ?? true })
     #expect(iso.filter { $0.keyCode == 0x0A }.count == 1)
-    #expect(ansi.filter(\.tall).isEmpty)
     #expect(ansi.filter { $0.keyCode == 0x0A }.isEmpty)
+}
+
+/// Ruling O: the F99 Pro has the standard 1800 numpad, with «+» (rows 2–3) and «Intro» (rows 4–5)
+/// two rows tall and a straight 1 u wide.
+@Test func numpadPlusAndIntroSpanTwoRows() {
+    for physical in PhysicalLayout.allCases {
+        let keys = KeyboardLayout.keys(for: .f99Pro, physical: physical)
+        let plus = keys.first { $0.keyCode == 0x45 }
+        let enter = keys.first { $0.label == "Intro" && $0.row == 4 }
+        #expect(plus?.row == 2 && plus?.x == 18.25 && plus?.width == 1, "\(physical)")
+        #expect(plus?.tall == true && plus?.height == 2, "\(physical)")
+        #expect(plus?.lowerPart?.x == 18.25 && plus?.lowerPart?.width == 1, "\(physical)")
+        #expect(enter?.x == 18.25 && enter?.width == 1 && enter?.keyCode == nil, "\(physical)")
+        #expect(enter?.tall == true && enter?.height == 2, "\(physical)")
+        #expect(enter?.lowerPart?.x == 18.25 && enter?.lowerPart?.width == 1, "\(physical)")
+        #expect(keys.filter { !$0.tall }.allSatisfy { $0.height == 1 && $0.lowerPart == nil })
+    }
 }
 
 /// macOS gives ISO keyboards `kVK_ISO_Section` (0x0A) on the key left of 1 (º in Spanish) and

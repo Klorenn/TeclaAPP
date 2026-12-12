@@ -7,6 +7,8 @@ struct BackupsView: View {
     let model: AppModel
 
     @State private var backups: [BackupManifest] = []
+    /// Why the list could not be read (`ErrorText`), instead of showing «Sin copias».
+    @State private var listError: String?
     @State private var working = false
     @State private var result: String?
 
@@ -16,9 +18,25 @@ struct BackupsView: View {
         if case .connected = model.state { model.session != nil } else { false }
     }
 
+    /// Keyed by the manifest date. Two backups in the same second (the store gives them folders
+    /// `…` and `…-2`) also carry their order among those equal dates.
     private struct Row: Identifiable {
-        let id: Int
+        struct ID: Hashable {
+            let date: Date
+            let sameSecond: Int
+        }
+
+        let id: ID
         let manifest: BackupManifest
+
+        static func rows(_ manifests: [BackupManifest]) -> [Row] {
+            var seen: [Date: Int] = [:]
+            return manifests.map { manifest in
+                let n = seen[manifest.date, default: 0]
+                seen[manifest.date] = n + 1
+                return Row(id: ID(date: manifest.date, sameSecond: n), manifest: manifest)
+            }
+        }
     }
 
     var body: some View {
@@ -46,11 +64,14 @@ struct BackupsView: View {
             .padding(.horizontal, 24)
             .padding(.vertical, 14)
 
-            if backups.isEmpty {
+            if let listError {
+                ContentUnavailableView("No se pudieron leer las copias", systemImage: "exclamationmark.triangle",
+                                       description: Text(listError))
+            } else if backups.isEmpty {
                 ContentUnavailableView("Sin copias", systemImage: "clock.arrow.circlepath",
                                        description: Text("La primera copia se hace sola al conectar el teclado."))
             } else {
-                Table(backups.enumerated().map { Row(id: $0.offset, manifest: $0.element) }) {
+                Table(Row.rows(backups)) {
                     TableColumn("Fecha") { row in
                         Text(row.manifest.date.formatted(date: .abbreviated, time: .shortened))
                     }
@@ -78,7 +99,14 @@ struct BackupsView: View {
 
     private func reload() async {
         let store = store
-        backups = await Task.detached { (try? store.list()) ?? [] }.value
+        switch await Task.detached(operation: { Result { try store.list() } }).value {
+        case .success(let list):
+            backups = list
+            listError = nil
+        case .failure(let error):
+            backups = []
+            listError = ErrorText.message(for: error)
+        }
     }
 
     private func backUp() {
