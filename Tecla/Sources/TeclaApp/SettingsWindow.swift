@@ -5,7 +5,8 @@ import TeclaKit
 enum SettingsSection: String, CaseIterable, Identifiable, Hashable {
     case lighting, keys, macros, keyboard, backups, diagnostics
 
-    var id: String { rawValue }
+    /// The section itself, so the sidebar rows' implicit tags match the selection type.
+    var id: Self { self }
 
     var title: String {
         switch self {
