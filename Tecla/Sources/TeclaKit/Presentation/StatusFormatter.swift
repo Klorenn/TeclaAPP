@@ -2,6 +2,8 @@ public enum ConnectionKind: Sendable, Equatable { case receiver, cable }
 
 public enum KeyboardState: Equatable, Sendable {
     case noPermission, noReceiver, keyboardAsleep
+    /// A receiver session exists and the first identify is running (or being retried).
+    case connecting
     case connected(KeyboardModel)
     case unknownModel(ModelCode)
     case cable
@@ -17,6 +19,7 @@ public enum StatusFormatter {
         switch s {
         case .noPermission: return "Falta permiso de Monitorización de entrada"
         case .noReceiver: return "Sin receptor"
+        case .connecting: return "Receptor conectado · buscando el teclado…"
         case .keyboardAsleep: return "Teclado dormido o apagado"
         case .connected(let model):
             var text = "\(model.displayName) · receptor 2.4G"

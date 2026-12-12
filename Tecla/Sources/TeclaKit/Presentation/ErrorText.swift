@@ -7,6 +7,8 @@ public enum ErrorText {
         case let error as SessionError: message(for: error)
         case let error as SafetyError: "Bloqueado por seguridad: " + reason(error)
         case let error as IOKitError: message(for: error)
+        case AppError.notIdentified: "Todavía no se ha identificado el teclado."
+        case AppError.unknownModel: "Modelo desconocido: no se hacen copias."
         case is CancellationError: "Operación cancelada."
         default: "Error: " + error.localizedDescription
         }

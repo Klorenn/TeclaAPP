@@ -1,6 +1,6 @@
 # Tecla
 
-App de barra de menús para teclados AULA con receptor 2.4G Compx (3554:FA09). Muestra el modelo y la batería, avisa cuando baja al 20 % y al 10 %, y guarda una copia de la configuración del teclado cada 24 h.
+App de barra de menús para teclados AULA con receptor 2.4G Compx (3554:FA09). Muestra el modelo y la batería, avisa cuando baja al 20 % y al 10 %, y guarda una copia de la configuración del teclado cuando se conecta, si la última tiene más de 24 h.
 
 ## Compilar y abrir
 
@@ -21,8 +21,8 @@ El receptor comparte dispositivo con colecciones de teclado, así que macOS exig
 ## Lo que la app nunca envía
 
 - Nada mientras estás escribiendo (espera a que el teclado esté en reposo).
-- Nada que `SafetyGate` no permita: solo lecturas conocidas (identidad 0x05, batería 0x4A y lectura de bloques de configuración).
-- Ninguna escritura de configuración, ni de teclas, ni de luces, ni de macros; ningún comando de firmware o de actualización.
+- Nada que `SafetyGate` no permita: solo lecturas (0x05, 0x4A y lectura de bloques) y, desde la ventana de ajustes, la vista previa de color 0x88, que nunca se guarda.
+- Nunca escribe ajustes: ni teclas, ni luces, ni macros; ningún comando de firmware o de actualización.
 - Con modelos desconocidos, solo identificación: no se lee nada más.
 - Por el cable USB no abre ni envía nada.
 - Nunca registra ni muestra las teclas pulsadas (el transporte las descarta).

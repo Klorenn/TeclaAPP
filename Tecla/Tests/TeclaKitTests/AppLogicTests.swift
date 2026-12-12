@@ -36,3 +36,17 @@ import Testing
     log.append(.battery(.init(percent: 5, isCharging: false)))
     #expect(log.lines.count == 50)
 }
+
+@Test func probeOnlyWhenNoResponseAndNoFrame() {
+    #expect(KeyboardProbe.shouldProbe(pollNoResponse: true, frameSinceLastPoll: false))
+    #expect(!KeyboardProbe.shouldProbe(pollNoResponse: true, frameSinceLastPoll: true))
+    #expect(!KeyboardProbe.shouldProbe(pollNoResponse: false, frameSinceLastPoll: false))
+    #expect(!KeyboardProbe.shouldProbe(pollNoResponse: false, frameSinceLastPoll: true))
+    #expect(KeyboardProbe.isAsleep(probeNoResponse: true))
+    #expect(!KeyboardProbe.isAsleep(probeNoResponse: false))
+}
+
+@Test func appErrorTexts() {
+    #expect(ErrorText.message(for: AppError.notIdentified) == "Todavía no se ha identificado el teclado.")
+    #expect(ErrorText.message(for: AppError.unknownModel) == "Modelo desconocido: no se hacen copias.")
+}

@@ -63,5 +63,6 @@ import Testing
     #expect(StatusFormatter.detail(.keyboardAsleep, battery: nil) == "Teclado dormido o apagado")
     #expect(StatusFormatter.detail(.noPermission, battery: nil) == "Falta permiso de Monitorización de entrada")
     #expect(StatusFormatter.detail(.noReceiver, battery: nil) == "Sin receptor")
+    #expect(StatusFormatter.detail(.connecting, battery: nil) == "Receptor conectado · buscando el teclado…")
     #expect(StatusFormatter.detail(.cable, battery: nil) == "Conectado por cable · funciones por cable pendientes")
 }
