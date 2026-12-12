@@ -1,6 +1,12 @@
 import Testing
 @testable import TeclaKit
 
+/// A correctly shaped frame for `cmd` (0x88 needs its live-preview shape).
+private func canonical(_ cmd: UInt8) -> [UInt8] {
+    cmd == 0x88 ? LivePreview.wholeBoard(red: 1, green: 2, blue: 3).encoded() : ReceiverFrame(command: cmd).encoded()
+}
+private func raw(_ b: [UInt8]) -> [UInt8] { b + Array(repeating: 0, count: 20 - b.count) }
+
 @Test func unidentifiedOnlyIdentity() throws {
     try SafetyGate.check(Request.identity.encoded(), channel: .receiver, model: nil)
     #expect(throws: SafetyError.commandNotAllowed(command: 0x4A, channel: .receiver)) {
@@ -8,7 +14,7 @@ import Testing
 }
 @Test func knownModelReadsAndLive() throws {
     for cmd: UInt8 in [0x05,0x4A,0x41,0x42,0x43,0x44,0x49,0x88] {
-        try SafetyGate.check(ReceiverFrame(command: cmd).encoded(), channel: .receiver, model: .f99Pro)
+        try SafetyGate.check(canonical(cmd), channel: .receiver, model: .f99Pro)
     }
 }
 @Test(arguments: Array(SafetyGate.neverOnReceiver))
@@ -19,7 +25,7 @@ func neverOnReceiverIsRejected(cmd: UInt8) {
 @Test(arguments: Array(0...255).map(UInt8.init))
 func everythingElseRejectedOnReceiver(cmd: UInt8) {
     let allowed = SafetyGate.allowedCommands(channel: .receiver, model: .f99Pro)
-    let result = Result { try SafetyGate.check(ReceiverFrame(command: cmd).encoded(), channel: .receiver, model: .f99Pro) }
+    let result = Result { try SafetyGate.check(canonical(cmd), channel: .receiver, model: .f99Pro) }
     #expect((try? result.get()) != nil ? allowed.contains(cmd) : !allowed.contains(cmd))
 }
 @Test(arguments: Array(0...255).map(UInt8.init))
@@ -31,4 +37,60 @@ func nothingOnCableInThisPlan(cmd: UInt8) {
     var bad = Request.identity.encoded(); bad[19] ^= 1
     #expect(throws: SafetyError.malformedFrame) { try SafetyGate.check(bad, channel: .receiver, model: nil) }
     #expect(throws: SafetyError.malformedFrame) { try SafetyGate.check([0x13, 0x05], channel: .receiver, model: nil) }
+}
+
+@Test func listsAreFixedLiterals() {
+    #expect(SafetyGate.allowedCommands(channel: .receiver, model: nil) == [0x05])
+    #expect(SafetyGate.allowedCommands(channel: .cable, model: nil) == [])
+    let models: [KeyboardModel] = [.f75, .f87, .f87Pro, .f99, .f99Pro, .h108]
+    for m in models {
+        #expect(SafetyGate.allowedCommands(channel: .receiver, model: m) == [0x05, 0x4A, 0x41, 0x42, 0x43, 0x44, 0x49, 0x88])
+        #expect(SafetyGate.allowedCommands(channel: .cable, model: m) == [])
+    }
+    #expect(SafetyGate.neverOnReceiver == [0x01,0x02,0x03,0x04,0x06,0x07,0x08,0x09,0x0A,0x0B,0x45,0x46,0x47,0x48,0x52,0x81,0x8E,0xFC,0xFD,0xFE])
+    #expect(SafetyGate.neverOnCable == [0x11,0x81,0x88,0x89,0x8B,0x8E,0x91,0x9D,0x9E,0x9F,0xA0,0xA1,0xA2])
+}
+@Test func unidentifiedSweepOnlyIdentityPasses() {
+    for cmd in 0...255 {
+        let ok = (try? SafetyGate.check(ReceiverFrame(command: UInt8(cmd)).encoded(), channel: .receiver, model: nil)) != nil
+        #expect(ok == (cmd == 0x05))
+    }
+}
+@Test func factoryResetRejectedForEveryModel() {
+    for m: KeyboardModel in [.f75, .f87, .f87Pro, .f99, .f99Pro, .h108] {
+        #expect(throws: SafetyError.commandNotAllowed(command: 0x06, channel: .receiver)) {
+            try SafetyGate.check(ReceiverFrame(command: 0x06).encoded(), channel: .receiver, model: m) }
+    }
+}
+@Test func exactShapesPass() throws {
+    var frames = [Request.identity, Request.battery, Request.read(.keymap, layer: 1),
+                  LivePreview.wholeBoard(red: 255, green: 0, blue: 0)]
+    frames += Block.allCases.map { Request.read($0) }
+    for f in frames { try SafetyGate.check(f.encoded(), channel: .receiver, model: .f99Pro) }
+}
+@Test func wrongShapesRejected() {
+    let cases: [ReceiverFrame] = [
+        ReceiverFrame(command: 0x88, sub: 1, payload: [1, 2, 3]),
+        ReceiverFrame(command: 0x88, sub: 2, payload: [1, 2, 3, 4]),
+        ReceiverFrame(command: 0x88, total: 2, sub: 2, payload: [1, 2, 3]),
+        ReceiverFrame(command: 0x44, sub: 1),
+        ReceiverFrame(command: 0x41, sub: 2),
+        ReceiverFrame(command: 0x05, payload: [1]),
+        ReceiverFrame(command: 0x05, total: 0x81),
+        ReceiverFrame(command: 0x05, index: 1),
+    ]
+    for f in cases {
+        #expect(throws: SafetyError.frameShapeNotAllowed(command: f.command)) {
+            try SafetyGate.check(f.encoded(), channel: .receiver, model: .f99Pro) }
+    }
+}
+@Test func moreMalformed() {
+    var wrongID = Request.identity.encoded(); wrongID[0] = 0x12; wrongID[19] = wrongID[19] &- 1
+    let long = Request.identity.encoded() + [0]
+    let seqs: [[UInt8]] = [[0x05, 0x75], [0x05, 0xC9, 0x60], [0x05, 0x45, 0x45, 0x45, 0x45, 0x45]]
+    var all = [wrongID, long]
+    for s in seqs { all += [s, raw(s)] }
+    for b in all { for ch in [Channel.receiver, .cable] {
+        #expect(throws: SafetyError.malformedFrame) { try SafetyGate.check(b, channel: ch, model: .f99Pro) }
+    } }
 }
