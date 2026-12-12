@@ -154,3 +154,27 @@ private let full100 = BatteryStatus(percent: 100, isCharging: true, isFull: true
     // Not charging: never shown.
     #expect(StatusFormatter.batteryLine(discharging88, estimate: soon, now: now) == "Calculando cuánto queda…")
 }
+
+/// The nominal time left (`DischargeModel`): the usual duration plus « (aprox.)». 53 h is past
+/// the 48 h where the duration turns to days.
+@Test func approximateTimeLeftTexts() {
+    let hundred = BatteryStatus(percent: 100, isCharging: false)
+    #expect(StatusFormatter.batteryLine(hundred, estimate: .timeLeftApprox(53 * hour)) == "Quedan unos 2 días (aprox.)")
+    #expect(StatusFormatter.batteryLine(hundred, estimate: .timeLeftApprox(400 * hour)) == "Quedan unos 17 días (aprox.)")
+    #expect(StatusFormatter.batteryText(hundred, estimate: .timeLeftApprox(53 * hour))
+            == "100 % · quedan unos 2 días (aprox.)")
+    #expect(StatusFormatter.batteryText(hundred, estimate: .timeLeftApprox(400 * hour))
+            == "100 % · quedan unos 17 días (aprox.)")
+    #expect(StatusFormatter.batteryLine(discharging88, estimate: .timeLeftApprox(8.75 * hour)) == "Quedan unas 9 h (aprox.)")
+    #expect(StatusFormatter.batteryAccessibilityLabel(hundred, estimate: .timeLeftApprox(400 * hour))
+            == "Batería 100 %, quedan unos 17 días, aproximadamente")
+    // Under an hour, 0 % included: no count of minutes for a figure this rough.
+    let zero = BatteryStatus(percent: 0, isCharging: false)
+    #expect(StatusFormatter.batteryLine(zero, estimate: .timeLeftApprox(0)) == "Quedan menos de 1 h (aprox.)")
+    #expect(StatusFormatter.batteryText(zero, estimate: .timeLeftApprox(0)) == "0 % · quedan menos de 1 h (aprox.)")
+    #expect(StatusFormatter.batteryLine(discharging88, estimate: .timeLeftApprox(50 * minute)) == "Quedan menos de 1 h (aprox.)")
+    #expect(StatusFormatter.batteryAccessibilityLabel(zero, estimate: .timeLeftApprox(0))
+            == "Batería 0 %, quedan menos de 1 hora, aproximadamente")
+    // Never while charging.
+    #expect(StatusFormatter.batteryLine(charging88, estimate: .timeLeftApprox(53 * hour)) == "Cargando · calculando cuánto falta…")
+}

@@ -66,6 +66,9 @@ final class AppModel {
     @ObservationIgnored private var presenceTask: Task<Void, Never>?
     @ObservationIgnored private var batteryHistory = BatteryHistory(url: BatteryHistory.defaultURL)
     @ObservationIgnored private var chargePolicy = ChargeCompletePolicy()
+    /// The keys lit in «Personalizado» per keyboard, as each cable connection of this run last
+    /// read them (kept at `dropCable`), for the nominal time left by the receiver.
+    @ObservationIgnored private var litKeysByKeyboard: [String: Int] = [:]
     @ObservationIgnored private var clockTask: Task<Void, Never>?
     /// Interfaces that could not be opened for lack of Input Monitoring.
     @ObservationIgnored private var permissionFailures: Set<UInt64> = []
@@ -116,11 +119,25 @@ final class AppModel {
     var currentIdentity: Identity? { isOnCable ? cableIdentity : identity }
 
     /// Time to full or time left for the keyboard `state` shows, from its own readings only
-    /// (`BatteryHistory`, by identity) and its model's charge rate, as of `batteryClock`.
+    /// (`BatteryHistory`, by identity), its model's charge rate and, with no measured discharge
+    /// yet, its nominal battery life with the lighting shown (`DischargeModel`), as of
+    /// `batteryClock`.
     var batteryEstimate: BatteryEstimate? {
         let model = currentIdentity.flatMap { ModelCatalog.model(for: $0.code) }
         guard let key = BatteryHistory.keyboardKey(identity: currentIdentity, model: model) else { return nil }
-        return batteryHistory.estimate(for: key, model: model, now: batteryClock)
+        return batteryHistory.estimate(for: key, model: model, now: batteryClock, lighting: savedLighting,
+                                       litKeys: litKeys(of: key))
+    }
+
+    /// The keys lit in «Personalizado» on keyboard `key` (`BatteryHistory.keyboardKey`): by the
+    /// cable now, or as the last cable connection of this run read them; `nil` if never read.
+    private func litKeys(of key: String) -> Int? {
+        if let cable, Self.keyboardKey(of: cable) == key, let perKey = cable.perKey { return perKey.litIndices.count }
+        return litKeysByKeyboard[key]
+    }
+
+    private static func keyboardKey(of connection: CableConnection) -> String? {
+        BatteryHistory.keyboardKey(identity: connection.identity, model: connection.model)
     }
 
     /// The lighting read by cable when there is one (it comes straight from the keyboard),
@@ -567,6 +584,9 @@ final class AppModel {
     /// Forgets the cable connection and everything read through it. The last save's result
     /// stays (`cableResult`).
     private func dropCable() {
+        if let cable, let key = Self.keyboardKey(of: cable), let perKey = cable.perKey {
+            litKeysByKeyboard[key] = perKey.litIndices.count
+        }
         cable?.close()
         cableTask?.cancel()
         cableTask = nil

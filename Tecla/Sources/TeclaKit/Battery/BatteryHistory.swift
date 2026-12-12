@@ -87,9 +87,14 @@ public struct BatteryHistory: Sendable {
         return learnedRates[model.rawValue] ?? ChargeRate.nominal(model)
     }
 
-    /// The estimate for `keyboard` from its own samples only, with its model's rate.
-    public func estimate(for keyboard: String, model: KeyboardModel?, now: Date) -> BatteryEstimate? {
-        ChargeEstimator.estimate(samples(for: keyboard), now: now, minutesPerPercent: rate(for: model))
+    /// The estimate for `keyboard` from its own samples only, with its model's charge rate and,
+    /// while discharging with no measured slope, its nominal battery life with `lighting` and,
+    /// in «Personalizado», `litKeys` (`DischargeModel`); `nil` lighting counts as lights on.
+    public func estimate(for keyboard: String, model: KeyboardModel?, now: Date,
+                         lighting: LightingSummary? = nil, litKeys: Int? = nil) -> BatteryEstimate? {
+        ChargeEstimator.estimate(samples(for: keyboard), now: now, minutesPerPercent: rate(for: model),
+                                 hoursOnFullCharge: DischargeModel.hoursOnFullCharge(model, lighting: lighting,
+                                                                                     litKeys: litKeys))
     }
 
     /// Learns from `status` (see `learn`) and offers it to the history. `remeasured`: the first

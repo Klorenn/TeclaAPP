@@ -4,8 +4,11 @@ public enum BatteryEstimate: Equatable, Sendable {
     case full
     /// Seconds until 100 %, while charging.
     case timeToFull(TimeInterval)
-    /// Seconds until 0 %, while discharging.
+    /// Seconds until 0 %, while discharging, from the measured slope.
     case timeLeft(TimeInterval)
+    /// Seconds until 0 %, while discharging, by the nominal battery life (`DischargeModel`):
+    /// approximate, until the history measures a slope.
+    case timeLeftApprox(TimeInterval)
     /// Charging for a long while and the keyboard never changed the percent it reports (by
     /// cable the firmware keeps the percent of the plug-in): charging since this date, the first
     /// sample of the charging stretch.
@@ -51,9 +54,10 @@ public enum ChargeEstimator {
     /// `nil` with too little data or a slope that does not point that way. While charging
     /// without a measured slope, `minutesPerPercent` gives a countdown from the first sample of
     /// the stretch, `rate × (100 − p0)`; with no rate, after 20 min at the same percent,
-    /// `.chargingNoProgress`.
-    public static func estimate(_ samples: [BatterySample], now: Date,
-                                minutesPerPercent: Double? = nil) -> BatteryEstimate? {
+    /// `.chargingNoProgress`. While discharging without a measured slope, `hoursOnFullCharge`
+    /// gives the nominal time left, `hours × percent / 100` (`.timeLeftApprox`).
+    public static func estimate(_ samples: [BatterySample], now: Date, minutesPerPercent: Double? = nil,
+                                hoursOnFullCharge: Double? = nil) -> BatteryEstimate? {
         let samples = samples.sorted { $0.date < $1.date }
         guard let last = samples.last else { return nil }
         if last.full || (last.charging && last.percent >= 100) { return .full }
@@ -75,7 +79,10 @@ public enum ChargeEstimator {
         } else {
             guard first.percent - last.percent >= minDischargeDrop, span >= minDischargeSpan,
                   let slope = slope(stretch.filter { $0.date >= now.addingTimeInterval(-dischargeWindow) }), slope < 0
-            else { return nil }
+            else {
+                guard let hoursOnFullCharge else { return nil }
+                return .timeLeftApprox(hoursOnFullCharge * 3600 * Double(max(last.percent, 0)) / 100)
+            }
             return .timeLeft(Double(last.percent) / -slope)
         }
     }

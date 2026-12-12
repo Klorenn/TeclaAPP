@@ -63,6 +63,12 @@ public enum StatusFormatter {
         return "unos \(max(2, Int((seconds / 86_400).rounded()))) días"
     }
 
+    /// A nominal time left (`DischargeModel`): «menos de 1 h» (spoken «menos de 1 hora») under
+    /// an hour, 0 included, since minutes would be false precision; `duration` from there.
+    static func approxDuration(_ seconds: TimeInterval, spoken: Bool = false) -> String {
+        seconds < 3600 ? "menos de 1 \(spoken ? "hora" : "h")" : duration(seconds, spoken: spoken)
+    }
+
     /// «9 min» under an hour, «1 h 10 min» from there: whole minutes, rounded down.
     public static func hoursAndMinutes(_ seconds: TimeInterval) -> String {
         let minutes = max(0, Int(seconds / 60))
@@ -70,8 +76,9 @@ public enum StatusFormatter {
     }
 
     /// For `estado.txt`: «88 % · cargando · lleno en unos 40 min», «100 % · cargado»,
-    /// «88 % · quedan unos 3 días», «88 % · cargando desde hace 1 h 10 min; el teclado no
-    /// actualiza el % hasta volver a enchufar el cable», or «88 % · calculando cuánto queda…»
+    /// «88 % · quedan unos 3 días», «100 % · quedan unos 17 días (aprox.)», «88 % · cargando
+    /// desde hace 1 h 10 min; el teclado no actualiza el % hasta volver a enchufar el cable», or
+    /// «88 % · calculando cuánto queda…»
     /// while there is no estimate yet; «—» without a reading. `now` places the countdown and the
     /// time since the plug-in.
     public static func batteryText(_ b: BatteryStatus?, estimate: BatteryEstimate?, now: Date = Date()) -> String {
@@ -86,8 +93,8 @@ public enum StatusFormatter {
     /// The line under the percentage (settings header and menu): «Cargando · lleno en unos
     /// 40 min», «Cargando · lleno en unos 25 min (aprox.)», «Cargando desde hace 1 h 10 min ·
     /// para ver el % real, desenchufa y vuelve a enchufar el cable», «Cargando · calculando
-    /// cuánto falta…», «Cargado», «Quedan unos 3 días» or «Calculando cuánto queda…»; `nil`
-    /// without a reading.
+    /// cuánto falta…», «Cargado», «Quedan unos 3 días», «Quedan unos 17 días (aprox.)» or
+    /// «Calculando cuánto queda…»; `nil` without a reading.
     public static func batteryLine(_ b: BatteryStatus?, estimate: BatteryEstimate?, now: Date = Date()) -> String? {
         guard let b else { return nil }
         return line(b, estimate: estimate, now: now)
@@ -109,6 +116,7 @@ public enum StatusFormatter {
                 + "; el teclado no actualiza el % hasta volver a enchufar el cable"
         case (true, _): return head + ", cargando"
         case (false, .timeLeft(let t)?): return head + ", quedan \(duration(t, spoken: true))"
+        case (false, .timeLeftApprox(let t)?): return head + ", quedan \(approxDuration(t, spoken: true)), aproximadamente"
         case (false, _): return head
         }
     }
@@ -127,6 +135,7 @@ public enum StatusFormatter {
                 + " · para ver el % real, desenchufa y vuelve a enchufar el cable"
         case (true, _): return "Cargando · calculando cuánto falta…"
         case (false, .timeLeft(let t)?): return "Quedan \(duration(t))"
+        case (false, .timeLeftApprox(let t)?): return "Quedan \(approxDuration(t)) (aprox.)"
         case (false, _): return "Calculando cuánto queda…"
         }
     }
