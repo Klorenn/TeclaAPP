@@ -29,5 +29,7 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
 </plist>
 PLIST
 
-codesign --force --sign - "$APP"
+# Stable designated requirement (bundle id, not the ad-hoc cdhash), so the Input Monitoring
+# permission survives rebuilds instead of having to be granted again after each one.
+codesign --force --sign - -r='designated => identifier "local.tecla.Tecla"' "$APP"
 echo "Listo: $APP"
