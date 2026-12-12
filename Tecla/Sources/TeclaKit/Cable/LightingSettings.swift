@@ -104,19 +104,7 @@ public struct LightingSettings: Equatable, Sendable {
     /// (big-endian) and, except for `modesWithoutLevels`, `[c+2m−2]` = brightness and `[c+2m−1]` =
     /// speed << 4 | (7 if multicolour, else 0). Brightness above 9 or speed above 4 is refused.
     public func applied(to block: [UInt8]) throws(LightingSettingsError) -> [UInt8] {
-        guard block.count == Self.blockLength else { throw .wrongBlockLength(block.count) }
-        guard Self.marker(in: block) != nil else { throw .noMarker }
-        guard (0...0xFFFF).contains(mode), (0...Self.maxBrightness).contains(brightness),
-              (0...Self.maxSpeed).contains(speed)
-        else { throw .outOfRange }
-        var written = block
-        written[9] = UInt8(mode >> 8)
-        written[10] = UInt8(mode & 0xFF)
-        guard !Self.modesWithoutLevels.contains(mode) else { return written }
-        guard let entry = Self.entry(of: mode, in: block) else { throw .entryOutsideBlock(mode: mode) }
-        written[entry.brightness] = UInt8(brightness)
-        written[entry.speed] = UInt8(speed << 4 | (multicolor ? Self.multicolorNibble : 0))
-        return written
+        try LightingChange(self).applied(to: block)
     }
 
     /// `p` with `rgb` in slot 0 of `mode`'s group, `p[21·mode …21·mode+2]`, only while
@@ -139,5 +127,53 @@ public struct LightingSettings: Equatable, Sendable {
         let offset = 21 * mode + 3 * slot
         guard offset + 2 < min(palette.count, CableRequest.paletteLength) else { return nil }
         return KeyColor(r: palette[offset], g: palette[offset + 1], b: palette[offset + 2])
+    }
+}
+
+/// What a lighting save asks for: the mode, multicolour, and the levels the user set. A level
+/// left `nil` keeps the byte the keyboard stores for the mode as it is, even outside 0…9 or
+/// 0…4 (`LightingDraft` leaves a level `nil` while its slider shows the stored value).
+public struct LightingChange: Equatable, Sendable {
+    public var mode: Int
+    public var brightness: Int?
+    public var speed: Int?
+    public var multicolor: Bool
+
+    public init(mode: Int, brightness: Int?, speed: Int?, multicolor: Bool) {
+        self.mode = mode
+        self.brightness = brightness
+        self.speed = speed
+        self.multicolor = multicolor
+    }
+
+    /// Every level given.
+    public init(_ settings: LightingSettings) {
+        self.init(mode: settings.mode, brightness: settings.brightness, speed: settings.speed,
+                  multicolor: settings.multicolor)
+    }
+
+    /// The levels given are in 0…9 and 0…4.
+    public var levelsInRange: Bool {
+        brightness.map { (0...LightingSettings.maxBrightness).contains($0) } ?? true
+            && speed.map { (0...LightingSettings.maxSpeed).contains($0) } ?? true
+    }
+
+    /// `block` with this change, every other byte as it was (PCH §6.2–6.3): bytes 9–10 = mode
+    /// (big-endian) and, except for `modesWithoutLevels`, `[c+2m−2]` = brightness and `[c+2m−1]` =
+    /// speed << 4 | (7 if multicolour, else 0), a `nil` level keeping its stored value. A level
+    /// given above 9 or 4 is refused.
+    public func applied(to block: [UInt8]) throws(LightingSettingsError) -> [UInt8] {
+        guard block.count == LightingSettings.blockLength else { throw .wrongBlockLength(block.count) }
+        guard LightingSettings.marker(in: block) != nil else { throw .noMarker }
+        guard (0...0xFFFF).contains(mode), levelsInRange else { throw .outOfRange }
+        var written = block
+        written[9] = UInt8(mode >> 8)
+        written[10] = UInt8(mode & 0xFF)
+        guard !LightingSettings.modesWithoutLevels.contains(mode) else { return written }
+        guard let entry = LightingSettings.entry(of: mode, in: block) else { throw .entryOutsideBlock(mode: mode) }
+        if let brightness { written[entry.brightness] = UInt8(brightness) }
+        let speedNibble = speed.map(UInt8.init) ?? block[entry.speed] >> 4
+        written[entry.speed] = speedNibble << 4 | UInt8(multicolor ? LightingSettings.multicolorNibble : 0)
+        return written
     }
 }

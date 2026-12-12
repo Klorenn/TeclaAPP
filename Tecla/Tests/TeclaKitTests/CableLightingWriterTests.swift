@@ -179,8 +179,9 @@ private func identifiedWriter(_ transport: FakeCableTransport, _ clock: VirtualC
     let identifyCalls = transport.entries.count
     let start = clock.now()
 
-    let folder = try await writer.apply(LightingSettings(mode: 1, brightness: 5, speed: 0, multicolor: false),
-                                        color: (0x10, 0x20, 0x30))
+    let receipt = try await writer.apply(LightingSettings(mode: 1, brightness: 5, speed: 0, multicolor: false),
+                                         color: (0x10, 0x20, 0x30))
+    let folder = try #require(receipt.backup)
 
     let entries = Array(transport.entries.dropFirst(identifyCalls))
     #expect(entries.map(\.call) == [.set(0x84), .get, .set(0x8A), .get, .set(0x04), .set(0x0A),
@@ -216,8 +217,8 @@ private func identifiedWriter(_ transport: FakeCableTransport, _ clock: VirtualC
     #expect(try Data(contentsOf: folder.appendingPathComponent("palette.bin")) == Data(originalPalette))
     let manifest = try #require(BackupStore(root: root).list().first)
     #expect(manifest.channel == "cable" && manifest.blocks == ["lighting", "palette"] && manifest.model == "AULA F99 Pro")
-    #expect(await writer.lastConfirmed?.block == block)
-    #expect(await writer.lastConfirmed?.palette == palette)
+    #expect(receipt.lighting == CableLighting(block: block, palette: palette))
+    #expect(receipt.perKey == nil)
 }
 
 /// Multicolour, or no colour given: no 0x0A, and the palette is not compared.
@@ -273,7 +274,6 @@ private func identifiedWriter(_ transport: FakeCableTransport, _ clock: VirtualC
             #expect(FileManager.default.fileExists(atPath: backup.appendingPathComponent("lighting.bin").path))
         }
         #expect(transport.setCommands == sends, "corrupto \(corrupt)")
-        #expect(await writer.lastConfirmed == nil)
     }
     // A keyboard that ignores the writes.
     let clock = VirtualClock()
@@ -476,18 +476,54 @@ private func staticRed() throws -> (block: [UInt8], palette: [UInt8]) {
     #expect(transport.palette == keyboard.palette)
 }
 
-/// Nothing to change: the backup is made and nothing is written; the save counts as done.
+/// Nothing to change: no backup and nothing written; the receipt says so and holds what was read.
 @Test func cableNothingChangedWritesNothing() async throws {
     let clock = VirtualClock()
     let root = temporaryBackupRoot()
     defer { try? FileManager.default.removeItem(at: root) }
     let transport = FakeCableTransport(clock: clock, backupRoot: root)
     let writer = try await identifiedWriter(transport, clock, root: root)
-    let folder = try await writer.apply(LightingSettings(mode: 13, brightness: 9, speed: 3, multicolor: true),
-                                        color: (1, 2, 3))
+    let receipt = try await writer.apply(LightingSettings(mode: 13, brightness: 9, speed: 3, multicolor: true),
+                                         color: (1, 2, 3))
     #expect(transport.setCommands == [0x82, 0x84, 0x8A])
-    #expect(try Data(contentsOf: folder.appendingPathComponent("lighting.bin")) == Data(original))
-    #expect(await writer.lastConfirmed == CableLighting(block: original, palette: originalPalette))
+    #expect(receipt == CableSaveReceipt(backup: nil, lighting: CableLighting(block: original, palette: originalPalette),
+                                        perKey: nil))
+    #expect(!receipt.wroteAnything)
+    #expect(!FileManager.default.fileExists(atPath: root.path))
+}
+
+/// The keyboard stores levels out of range (brightness 12, speed 6): a save that leaves them
+/// `nil` writes them back unchanged, here a colour-only save sends only the 0x0A. A level given
+/// out of range is still refused before anything is sent.
+@Test func cableUntouchedLevelsKeepTheStoredBytes() async throws {
+    let clock = VirtualClock()
+    let root = temporaryBackupRoot()
+    defer { try? FileManager.default.removeItem(at: root) }
+    var keyboard = try staticRed()
+    keyboard.block[58] = 12
+    keyboard.block[59] = 0x60
+    let transport = FakeCableTransport(clock: clock, backupRoot: root, block: keyboard.block, palette: keyboard.palette)
+    let writer = try await identifiedWriter(transport, clock, root: root)
+    let receipt = try await writer.apply(LightingChange(mode: 1, brightness: nil, speed: nil, multicolor: false),
+                                         color: (0, 0, 0xFF))
+    #expect(receipt.wroteAnything)
+    #expect(transport.setCommands == [0x82, 0x84, 0x8A, 0x0A, 0x84, 0x8A])
+    #expect(transport.block == keyboard.block && transport.block[58] == 12 && transport.block[59] == 0x60)
+    #expect(transport.palette[21...23] == [0, 0, 0xFF])
+
+    // Multicolour on, levels untouched: only the colour nibble changes.
+    _ = try await writer.apply(LightingChange(mode: 1, brightness: nil, speed: nil, multicolor: true), color: nil)
+    #expect(transport.block[58] == 12 && transport.block[59] == 0x67)
+
+    // The user moved the slider: the new value, in range only.
+    _ = try await writer.apply(LightingChange(mode: 1, brightness: 4, speed: nil, multicolor: true), color: nil)
+    #expect(transport.block[58] == 4 && transport.block[59] == 0x67)
+    let sent = transport.setCommands.count
+    for change in [LightingChange(mode: 1, brightness: 12, speed: nil, multicolor: true),
+                   LightingChange(mode: 1, brightness: nil, speed: 6, multicolor: true)] {
+        await #expect(throws: CableError.settingsOutOfRange) { try await writer.apply(change, color: nil) }
+    }
+    #expect(transport.setCommands.count == sent)
 }
 
 // MARK: - Saving the per-key colours
@@ -523,7 +559,8 @@ private func escRed() throws -> PerKeyColors {
     let start = clock.now()
     let colors = try escRed()
 
-    let folder = try await writer.applyPerKey(colors, ensureCustomMode: true)
+    let receipt = try await writer.applyPerKey(colors, ensureCustomMode: true)
+    let folder = try #require(receipt.backup)
 
     let entries = Array(transport.entries.dropFirst(identifyCalls))
     #expect(entries.map(\.call) == [.set(0x86), .get, .set(0x84), .get, .set(0x8A), .get, .set(0x06),
@@ -553,8 +590,8 @@ private func escRed() throws -> PerKeyColors {
     let manifests = try BackupStore(root: root).list()
     #expect(manifests.count == 1)
     #expect(manifests.first?.blocks == ["lighting", "palette", "perKey"] && manifests.first?.channel == "cable")
-    #expect(await writer.lastConfirmedPerKey == colors)
-    #expect(await writer.lastConfirmed == CableLighting(block: custom, palette: originalPalette))
+    #expect(receipt == CableSaveReceipt(backup: folder, lighting: CableLighting(block: custom, palette: originalPalette),
+                                        perKey: colors))
 }
 
 /// From another effect (the real block is on 13): the existing lighting save to 277 first
@@ -569,7 +606,7 @@ private func escRed() throws -> PerKeyColors {
     let start = clock.now()
     let colors = try escRed()
 
-    _ = try await writer.applyPerKey(colors, ensureCustomMode: true)
+    let receipt = try await writer.applyPerKey(colors, ensureCustomMode: true)
 
     let entries = Array(transport.entries.dropFirst(identifyCalls))
     #expect(entries.map(\.call) == [.set(0x86), .get, .set(0x84), .get, .set(0x8A), .get,
@@ -588,11 +625,11 @@ private func escRed() throws -> PerKeyColors {
     #expect(transport.palette == originalPalette)
     #expect(transport.perKey == colors.bytes)
     #expect(try BackupStore(root: root).list().count == 1)
-    #expect(await writer.lastConfirmed == CableLighting(block: custom, palette: originalPalette))
-    #expect(await writer.lastConfirmedPerKey == colors)
+    #expect(receipt.lighting == CableLighting(block: custom, palette: originalPalette))
+    #expect(receipt.perKey == colors && receipt.wroteAnything)
 }
 
-/// Same colours on «Personalizado»: only the reads and the backup, nothing written.
+/// Same colours on «Personalizado»: only the reads; no backup and nothing written.
 @Test func cablePerKeyNothingChangedWritesNothing() async throws {
     let clock = VirtualClock()
     let root = temporaryBackupRoot()
@@ -600,10 +637,11 @@ private func escRed() throws -> PerKeyColors {
     let transport = FakeCableTransport(clock: clock, backupRoot: root, block: try customBlock())
     let writer = try await identifiedWriter(transport, clock, root: root)
     let same = try #require(PerKeyColors.parse(originalPerKey))
-    let folder = try await writer.applyPerKey(same, ensureCustomMode: true)
+    let receipt = try await writer.applyPerKey(same, ensureCustomMode: true)
     #expect(transport.setCommands == [0x82, 0x86, 0x84, 0x8A])
-    #expect(try Data(contentsOf: folder.appendingPathComponent("perKey.bin")) == Data(originalPerKey))
-    #expect(await writer.lastConfirmedPerKey == same)
+    #expect(receipt == CableSaveReceipt(backup: nil, lighting: CableLighting(block: try customBlock(), palette: originalPalette),
+                                        perKey: same))
+    #expect(!FileManager.default.fileExists(atPath: root.path))
 }
 
 /// Same colours on another effect: only the change to 277, no 0x06 and no 0x86 reread.
@@ -648,7 +686,6 @@ private func escRed() throws -> PerKeyColors {
             #expect(try Data(contentsOf: backup.appendingPathComponent("perKey.bin")) == Data(originalPerKey))
         }
         #expect(transport.setCommands == [0x82, 0x86, 0x84, 0x8A, 0x06, 0x86], "corrupto \(corrupt)")
-        #expect(await writer.lastConfirmedPerKey == nil)
     }
 }
 
@@ -749,9 +786,9 @@ private func escRed() throws -> PerKeyColors {
         let writer = makeWriter(transport, clock, root: root, idle: idle)
         _ = try await writer.identify()
         let start = clock.now()
-        _ = try await writer.applyPerKey(try escRed(), ensureCustomMode: true)
+        let receipt = try await writer.applyPerKey(try escRed(), ensureCustomMode: true)
         let painted = try escRed()
-        #expect(await writer.lastConfirmedPerKey == painted)
+        #expect(receipt.perKey == painted)
         return (transport, transport.entries.dropFirst(2).map { $0.at - start })
     }
     let (typing, typingTimes) = try await run(typingAfterFirstWrite: true)
@@ -776,8 +813,8 @@ private func escRed() throws -> PerKeyColors {
     _ = try await writer.identify()
     clock.advance(by: .seconds(1))
     let start = clock.now()
-    _ = try await writer.apply(LightingSettings(mode: 1, brightness: 5, speed: 0, multicolor: false),
-                               color: (0x10, 0x20, 0x30))
+    let receipt = try await writer.apply(LightingSettings(mode: 1, brightness: 5, speed: 0, multicolor: false),
+                                         color: (0x10, 0x20, 0x30))
     let entries = Array(transport.entries.dropFirst(2))
     #expect(entries.map(\.call) == [.set(0x84), .get, .set(0x8A), .get, .set(0x04), .set(0x0A),
                                     .set(0x84), .get, .set(0x8A), .get])
@@ -786,7 +823,7 @@ private func escRed() throws -> PerKeyColors {
                                               .milliseconds(230), .milliseconds(330), .milliseconds(330),
                                               .milliseconds(360), .milliseconds(360)])
     #expect(transport.palette[21...23] == [0x10, 0x20, 0x30])
-    #expect(await writer.lastConfirmed?.block == transport.block)
+    #expect(receipt.lighting.block == transport.block)
 
     // Outside a save, every SET still waits for the typing to stop.
     await #expect(throws: CableError.userTyping) { try await writer.readBattery() }

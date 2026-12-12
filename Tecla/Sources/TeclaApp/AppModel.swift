@@ -150,17 +150,15 @@ final class AppModel {
         await beforeSending()
         let outcome: String
         do {
-            let folder = try await writer.applyPerKey(colors, ensureCustomMode: true)
-            let confirmed = await writer.lastConfirmed
-            let confirmedColors = await writer.lastConfirmedPerKey
-            if current == cableGeneration, let confirmed, let confirmedColors {
-                cableLighting = LightingSummary.parse(confirmed.block, palette: confirmed.palette)
-                cablePerKey = confirmedColors
+            let receipt = try await writer.applyPerKey(colors, ensureCustomMode: true)
+            if current == cableGeneration {
+                cableLighting = LightingSummary.parse(receipt.lighting.block, palette: receipt.lighting.palette)
+                cablePerKey = receipt.perKey
                 cableSaves += 1
             }
-            outcome = "Guardado y comprobado"
+            outcome = Self.savedText(receipt)
             cableResultIsError = false
-            lastCableSave = "\(Self.timestamp()) · Colores por tecla · \(outcome) · copia previa \(folder.lastPathComponent)"
+            lastCableSave = "\(Self.timestamp()) · Colores por tecla · \(outcome)" + Self.backupNote(receipt)
         } catch {
             // The keyboard may hold part of the change: read both again on the next 30 s round.
             if case CableError.writeNotConfirmed = error, current == cableGeneration {
@@ -177,7 +175,7 @@ final class AppModel {
     /// Saves the lighting by cable: backup, write, reread and compare (`CableLightingWriter`).
     /// `beforeSending` runs once the save is marked busy and before the first cable send (it
     /// stops the receiver preview). The result goes to `cableResult` and `lastCableSave`.
-    func applyLighting(_ settings: LightingSettings, color: KeyColor?,
+    func applyLighting(_ change: LightingChange, color: KeyColor?,
                        beforeSending: @MainActor () async -> Void) async {
         guard cableSaveAvailability == .ready, let writer = cableWriter else { return }
         let current = cableGeneration
@@ -187,15 +185,14 @@ final class AppModel {
         await beforeSending()
         let outcome: String
         do {
-            let folder = try await writer.apply(settings, color: color.map { ($0.r, $0.g, $0.b) })
-            let confirmed = await writer.lastConfirmed
-            if current == cableGeneration, let confirmed {
-                cableLighting = LightingSummary.parse(confirmed.block, palette: confirmed.palette)
+            let receipt = try await writer.apply(change, color: color.map { ($0.r, $0.g, $0.b) })
+            if current == cableGeneration {
+                cableLighting = LightingSummary.parse(receipt.lighting.block, palette: receipt.lighting.palette)
                 cableSaves += 1
             }
-            outcome = "Guardado y comprobado"
+            outcome = Self.savedText(receipt)
             cableResultIsError = false
-            lastCableSave = "\(Self.timestamp()) · \(outcome) · copia previa \(folder.lastPathComponent)"
+            lastCableSave = "\(Self.timestamp()) · \(outcome)" + Self.backupNote(receipt)
         } catch {
             // The keyboard may hold part of the change: read it again on the next 30 s round.
             if case CableError.writeNotConfirmed = error, current == cableGeneration { cableLighting = nil }
@@ -205,6 +202,16 @@ final class AppModel {
             lastCableSave = "\(Self.timestamp()) · \(outcome)"
         }
         cableResult = outcome
+    }
+
+    /// «Guardado y comprobado», or «Ya estaba así; no se envió nada» when the keyboard already
+    /// held it all (no backup was made).
+    private static func savedText(_ receipt: CableSaveReceipt) -> String {
+        receipt.wroteAnything ? "Guardado y comprobado" : "Ya estaba así; no se envió nada"
+    }
+
+    private static func backupNote(_ receipt: CableSaveReceipt) -> String {
+        receipt.backup.map { " · copia previa \($0.lastPathComponent)" } ?? ""
     }
 
     private static func timestamp() -> String {

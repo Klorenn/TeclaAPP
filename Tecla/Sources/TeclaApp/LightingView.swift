@@ -2,70 +2,6 @@ import AppKit
 import SwiftUI
 import TeclaKit
 
-/// What the «Iluminación» controls hold. The drawing and the preview use it; only «Aplicar»
-/// saves it on the keyboard, by cable.
-struct LightingDraft: Equatable {
-    var effect: Int
-    var brightness: Int
-    var speed: Int
-    var color: KeyColor
-    var multicolor: Bool
-
-    static let defaultColor = KeyColor(r: 255, g: 0, b: 0)
-
-    /// The saved values; red when the colour is not known (multicolour, or no palette read).
-    /// With no summary yet, an example (a still rainbow).
-    init(saved: LightingSummary?) {
-        effect = saved?.effect ?? 1
-        brightness = Self.clampBrightness(saved?.brightness ?? EffectSimulator.maxBrightness)
-        speed = Self.clampSpeed(saved?.speed ?? 2)
-        color = saved?.color ?? Self.defaultColor
-        multicolor = saved?.multicolor ?? true
-    }
-
-    /// Picks `effect` with the brightness, speed and colour the keyboard keeps for it, so that
-    /// choosing an effect alone changes nothing else; values carry over when they are not known.
-    mutating func select(_ effect: Int, saved: LightingSummary?) {
-        self.effect = effect
-        guard let levels = saved?.levels[effect] else { return }
-        brightness = Self.clampBrightness(levels.brightness)
-        speed = Self.clampSpeed(levels.speed)
-        multicolor = levels.multicolor
-        if let stored = levels.color { color = stored }
-    }
-
-    /// Brightness and speed mean nothing for «Apagado» and «Personalizado»; speed neither for «Estático».
-    var usesBrightness: Bool { !LightingSettings.modesWithoutLevels.contains(effect) }
-    var usesSpeed: Bool { usesBrightness && effect != 1 }
-    /// The HUB hides the colour of these effects (PCH §7.4c).
-    var showsColor: Bool { !LightingSummary.colorHiddenEffects.contains(effect) }
-    /// «Apagado» and «Personalizado» keep no colour of their own: only bytes 9–10 are written.
-    var savesColor: Bool { showsColor && usesBrightness }
-
-    /// What «Aplicar» writes to the lighting block.
-    var settings: LightingSettings {
-        LightingSettings(mode: effect, brightness: brightness, speed: speed, multicolor: multicolor)
-    }
-
-    /// The colour «Aplicar» writes to the palette: only a single colour the effect keeps.
-    var colorToSave: KeyColor? { savesColor && !multicolor ? color : nil }
-
-    /// «Personalizado»: each key keeps its own colour, painted on the drawing.
-    var isCustom: Bool { effect == LightingSettings.customMode }
-
-    /// Whether «Aplicar» has something to save. On «Personalizado» only the effect and the key
-    /// colours count (the firmware ignores brightness and speed there, and the colour chosen is
-    /// only for painting); on any other effect every control counts and the key colours do not.
-    static func hasChanges(_ draft: LightingDraft, saved: LightingSummary?, perKey: PerKeyColors,
-                           savedPerKey: PerKeyColors?) -> Bool {
-        guard draft.isCustom else { return draft != LightingDraft(saved: saved) }
-        return draft.effect != saved?.effect || perKey != (savedPerKey ?? .black)
-    }
-
-    private static func clampBrightness(_ value: Int) -> Int { min(max(value, 0), EffectSimulator.maxBrightness) }
-    private static func clampSpeed(_ value: Int) -> Int { min(max(value, 0), EffectSimulator.maxSpeed) }
-}
-
 /// «Personalizado»: the per-key colours being painted, by the keyboard's own indices (0…125).
 /// A drawn key finds its index through its key code and the keyboard's keymap (`KeyIndexMap`);
 /// a key the keymap lacks cannot be painted.
@@ -136,7 +72,7 @@ struct CableSave {
     /// The first save of the run asks first.
     var needsConfirmation = true
     var confirm: @MainActor () -> Void = {}
-    var apply: @MainActor (LightingSettings, KeyColor?) async -> Void = { _, _ in }
+    var apply: @MainActor (LightingChange, KeyColor?) async -> Void = { _, _ in }
     /// «Personalizado»: also needs the keymap and the per-key colours read by cable.
     var perKeyAvailability: CableSaveAvailability = .needsCable
     /// Saves the per-key colours, switching the keyboard to «Personalizado» if needed.
@@ -543,9 +479,9 @@ struct LightingView: View {
             Task { await save.applyPerKey(colors) }
             return
         }
-        let settings = draft.settings
+        let change = draft.change(saved: saved)
         let color = draft.colorToSave
-        Task { await save.apply(settings, color) }
+        Task { await save.apply(change, color) }
     }
 }
 

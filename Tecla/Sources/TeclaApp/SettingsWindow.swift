@@ -88,8 +88,8 @@ struct SettingsWindow: View {
             resultIsError: model.cableResultIsError, confirmedSaves: model.cableSaves,
             needsConfirmation: !model.cableSaveConfirmed,
             confirm: { [model] in model.cableSaveConfirmed = true },
-            apply: { [model, preview] settings, color in
-                await model.applyLighting(settings, color: color) { await preview.stopAndWait() }
+            apply: { [model, preview] change, color in
+                await model.applyLighting(change, color: color) { await preview.stopAndWait() }
             },
             perKeyAvailability: model.perKeySaveAvailability,
             applyPerKey: { [model, preview] colors in

@@ -307,3 +307,30 @@ private func realBlockFile() -> URL {
     }
     #expect(LightingSettings.palette(palette, settingColor: (1, 2, 3), mode: 1)[21...23] == [1, 2, 3])
 }
+
+/// `LightingChange`: a level left `nil` keeps the byte stored for the mode, even out of range; the
+/// colour nibble follows `multicolor`; modes without levels write only bytes 9–10.
+@Test func lightingChangeKeepsUntouchedBytes() throws {
+    var block = realF99ProBlock
+    block[58] = 12    // effect 1: brightness 12
+    block[59] = 0x63  // speed 6, colour slot 3
+    let keep = try LightingChange(mode: 1, brightness: nil, speed: nil, multicolor: false).applied(to: block)
+    #expect(keep[9] == 0x00 && keep[10] == 0x01 && keep[58] == 12 && keep[59] == 0x60)
+    for index in 0..<128 where ![9, 10, 59].contains(index) { #expect(keep[index] == block[index]) }
+    let multi = try LightingChange(mode: 1, brightness: nil, speed: nil, multicolor: true).applied(to: block)
+    #expect(multi[58] == 12 && multi[59] == 0x67)
+    let given = try LightingChange(mode: 1, brightness: 3, speed: 2, multicolor: false).applied(to: block)
+    #expect(given[58] == 3 && given[59] == 0x20)
+    #expect(throws: LightingSettingsError.outOfRange) {
+        try LightingChange(mode: 1, brightness: 10, speed: nil, multicolor: false).applied(to: block)
+    }
+    #expect(throws: LightingSettingsError.outOfRange) {
+        try LightingChange(mode: 1, brightness: nil, speed: 5, multicolor: false).applied(to: block)
+    }
+    let off = try LightingChange(mode: 0, brightness: nil, speed: nil, multicolor: false).applied(to: block)
+    #expect(off == { var b = block; b[10] = 0x00; return b }())
+    // `LightingSettings` gives every level.
+    let settings = LightingSettings(mode: 2, brightness: 4, speed: 1, multicolor: true)
+    #expect(LightingChange(settings) == LightingChange(mode: 2, brightness: 4, speed: 1, multicolor: true))
+    #expect(try settings.applied(to: block) == LightingChange(settings).applied(to: block))
+}
