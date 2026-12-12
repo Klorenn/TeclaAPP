@@ -166,8 +166,11 @@ final class AppModel {
         guard !started else { return }
         started = true
         Notifier.requestAuthorization()
-        if !InputMonitoringAccess.request() { receiverState = .noPermission }
+        let granted = InputMonitoringAccess.request()
         watchDevices()
+        // After the watch starts (it begins from «no receiver»): with no device at all, nothing
+        // else would say that the permission is missing.
+        if !granted { receiverState = .noPermission }
         activeObserver = NotificationCenter.default.addObserver(
             forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.recheckPermission() }

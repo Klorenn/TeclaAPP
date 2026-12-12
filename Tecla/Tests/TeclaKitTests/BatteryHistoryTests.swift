@@ -174,6 +174,19 @@ private func sample(_ offset: TimeInterval, _ percent: Int, charging: Bool = fal
     #expect(history.learnedRates.isEmpty)
 }
 
+/// `status` recorded every 10 min for `minutes` from `from` (as the cable read while charging
+/// stores it), the first as a re-measure (the plug-in). Returns the time of the last one.
+@discardableResult
+private func charge(_ history: inout BatteryHistory, _ status: BatteryStatus, keyboard: String,
+                    model: KeyboardModel, from: Date, minutes: Int) -> Date {
+    var last = from
+    for offset in stride(from: 0, through: minutes, by: 10) {
+        last = from.addingTimeInterval(Double(offset) * 60)
+        history.record(status, keyboard: keyboard, model: model, at: last, remeasured: offset == 0)
+    }
+    return last
+}
+
 /// A re-measure after a cable reconnect that rose from a charge in progress teaches the model's
 /// rate: exact when it is not full yet, only an upper bound (kept with `min`) when it is.
 @Test func learnedRateFromARemeasure() {
@@ -182,8 +195,7 @@ private func sample(_ offset: TimeInterval, _ percent: Int, charging: Bool = fal
     var history = BatteryHistory(url: url)
     let charging80 = BatteryStatus(percent: 80, isCharging: true)
     // Exact: F75 from 80 % to 95 % in 90 min → 6.0 min per %, over the nominal 4.0.
-    history.record(charging80, keyboard: f75, model: .f75, at: start, remeasured: true)
-    history.record(charging80, keyboard: f75, model: .f75, at: start.addingTimeInterval(85 * 60), remeasured: false)
+    charge(&history, charging80, keyboard: f75, model: .f75, from: start, minutes: 85)
     history.record(BatteryStatus(percent: 95, isCharging: true), keyboard: f75, model: .f75,
                    at: start.addingTimeInterval(90 * 60), remeasured: true)
     #expect(history.learnedRates == ["f75": 6.0])
@@ -193,16 +205,15 @@ private func sample(_ offset: TimeInterval, _ percent: Int, charging: Bool = fal
     let day = start.addingTimeInterval(86_400)
     let charging88 = BatteryStatus(percent: 88, isCharging: true)
     let full = BatteryStatus(percent: 100, isCharging: false, isFull: true)
-    history.record(charging88, keyboard: f99Pro, model: .f99Pro, at: day, remeasured: true)
-    history.record(charging88, keyboard: f99Pro, model: .f99Pro, at: day.addingTimeInterval(55 * 60), remeasured: false)
+    charge(&history, charging88, keyboard: f99Pro, model: .f99Pro, from: day, minutes: 55)
     history.record(full, keyboard: f99Pro, model: .f99Pro, at: day.addingTimeInterval(60 * 60), remeasured: true)
     #expect(history.learnedRates["f99Pro"] == 5.0)
     // A later bound that is larger (10.0) does not raise it.
     let next = day.addingTimeInterval(86_400)
     history.record(BatteryStatus(percent: 88, isCharging: false), keyboard: f99Pro, model: .f99Pro, at: next, remeasured: false)
-    history.record(charging88, keyboard: f99Pro, model: .f99Pro, at: next.addingTimeInterval(60), remeasured: true)
-    history.record(charging88, keyboard: f99Pro, model: .f99Pro, at: next.addingTimeInterval(115 * 60), remeasured: false)
-    history.record(full, keyboard: f99Pro, model: .f99Pro, at: next.addingTimeInterval(120 * 60 + 60), remeasured: true)
+    let plugged = next.addingTimeInterval(60)
+    charge(&history, charging88, keyboard: f99Pro, model: .f99Pro, from: plugged, minutes: 115)
+    history.record(full, keyboard: f99Pro, model: .f99Pro, at: plugged.addingTimeInterval(120 * 60), remeasured: true)
     #expect(history.learnedRates["f99Pro"] == 5.0)
     // Kept with the history.
     #expect(BatteryHistory(url: url).learnedRates == ["f75": 6.0, "f99Pro": 5.0])
@@ -221,24 +232,82 @@ private func sample(_ offset: TimeInterval, _ percent: Int, charging: Bool = fal
     #expect(other.learnedRates.isEmpty)
     // The bound with no rate learned yet starts from the nominal one: 10.0 is no better than 6.0.
     var bound = BatteryHistory(url: temporaryHistoryURL())
-    bound.record(charging88, keyboard: f99Pro, model: .f99Pro, at: start, remeasured: true)
-    bound.record(charging88, keyboard: f99Pro, model: .f99Pro, at: start.addingTimeInterval(115 * 60), remeasured: false)
+    charge(&bound, charging88, keyboard: f99Pro, model: .f99Pro, from: start, minutes: 115)
     bound.record(full, keyboard: f99Pro, model: .f99Pro, at: start.addingTimeInterval(120 * 60), remeasured: true)
-    #expect(bound.rate(for: .f99Pro) == 6.0)
+    #expect(bound.learnedRates["f99Pro"] == 6.0)
 }
 
 /// The rate used: the learned one first, then the nominal one.
 @Test func learnedRateWinsOverTheNominalOne() {
     var history = BatteryHistory(url: temporaryHistoryURL())
     #expect(history.rate(for: .f75) == 4.0 && history.rate(for: .h108) == nil)
-    history.record(BatteryStatus(percent: 50, isCharging: true), keyboard: f75, model: .f75, at: start, remeasured: true)
-    history.record(BatteryStatus(percent: 50, isCharging: true), keyboard: f75, model: .f75,
-                   at: start.addingTimeInterval(25 * 60), remeasured: false)
+    charge(&history, BatteryStatus(percent: 50, isCharging: true), keyboard: f75, model: .f75, from: start, minutes: 25)
     history.record(BatteryStatus(percent: 60, isCharging: true), keyboard: f75, model: .f75,
                    at: start.addingTimeInterval(30 * 60), remeasured: true)
     #expect(history.rate(for: .f75) == 3.0)
-    // Not full yet, the percent moved: the measured slope decides now; a frozen percent counts down.
+    // A frozen percent counts down from the plug-in.
     var frozen = BatteryHistory(url: temporaryHistoryURL())
     frozen.record(BatteryStatus(percent: 50, isCharging: true), keyboard: f75, model: .f75, at: start, remeasured: true)
     #expect(frozen.estimate(for: f75, model: .f75, now: start) == .chargingUntil(start.addingTimeInterval(200 * 60)))
+}
+
+/// Round 2, IMPORTANT 1: an F75 charged at 70 % for 2 h, then plugged in again at 67 % 30 h
+/// later. The countdown starts from the new plug-in (not «ya debería estar lleno»), and a
+/// replug 20 min later at 74 % learns a sensible rate, not 485 min per %.
+@Test func anOldChargeDoesNotCarryIntoANewPlugIn() throws {
+    var history = BatteryHistory(url: temporaryHistoryURL())
+    charge(&history, BatteryStatus(percent: 70, isCharging: true), keyboard: f75, model: .f75, from: start, minutes: 120)
+    let plug = start.addingTimeInterval(2 * 3600 + 30 * 3600)
+    let charging67 = BatteryStatus(percent: 67, isCharging: true)
+    history.record(charging67, keyboard: f75, model: .f75, at: plug, remeasured: true)
+    let estimate = history.estimate(for: f75, model: .f75, now: plug)
+    #expect(estimate == .chargingUntil(plug.addingTimeInterval(4 * 33 * 60)))
+    #expect(StatusFormatter.batteryLine(charging67, estimate: estimate, now: plug)
+            == "Cargando · lleno en unos 2 h 12 min (aprox.)")
+    history.record(charging67, keyboard: f75, model: .f75, at: plug.addingTimeInterval(10 * 60), remeasured: false)
+    history.record(BatteryStatus(percent: 74, isCharging: true), keyboard: f75, model: .f75,
+                   at: plug.addingTimeInterval(20 * 60), remeasured: true)
+    let learned = try #require(history.learnedRates["f75"])
+    #expect(abs(learned - 20.0 / 7) < 0.0001)
+}
+
+/// Round 2, MINOR 4: a rate is learned only from at least 15 min and a rise of at least 3 %, and
+/// it stays within 0.5× and 3× of the model's nominal rate (1 to 30 min per % without one).
+@Test func learnedRateNeedsTimeAndARiseAndStaysPlausible() {
+    // 2 min after the plug-in, +3 %: ignored.
+    var short = BatteryHistory(url: temporaryHistoryURL())
+    short.record(BatteryStatus(percent: 80, isCharging: true), keyboard: f75, model: .f75, at: start, remeasured: true)
+    short.record(BatteryStatus(percent: 83, isCharging: true), keyboard: f75, model: .f75,
+                 at: start.addingTimeInterval(2 * 60), remeasured: true)
+    #expect(short.learnedRates.isEmpty)
+    // 30 min, +2 %: too small a rise to tell.
+    var small = BatteryHistory(url: temporaryHistoryURL())
+    charge(&small, BatteryStatus(percent: 80, isCharging: true), keyboard: f75, model: .f75, from: start, minutes: 20)
+    small.record(BatteryStatus(percent: 82, isCharging: true), keyboard: f75, model: .f75,
+                 at: start.addingTimeInterval(30 * 60), remeasured: true)
+    #expect(small.learnedRates.isEmpty)
+    // Slow outlier: F75 +3 % in 60 min would be 20 min per %; kept at 12 (3 × 4.0).
+    var slow = BatteryHistory(url: temporaryHistoryURL())
+    charge(&slow, BatteryStatus(percent: 80, isCharging: true), keyboard: f75, model: .f75, from: start, minutes: 50)
+    slow.record(BatteryStatus(percent: 83, isCharging: true), keyboard: f75, model: .f75,
+                at: start.addingTimeInterval(60 * 60), remeasured: true)
+    #expect(slow.learnedRates["f75"] == 12.0)
+    // Fast outlier: F99 Pro +30 % in 15 min would be 0.5; kept at 3.0 (0.5 × 6.0).
+    var fast = BatteryHistory(url: temporaryHistoryURL())
+    charge(&fast, BatteryStatus(percent: 50, isCharging: true), keyboard: f99Pro, model: .f99Pro, from: start, minutes: 10)
+    fast.record(BatteryStatus(percent: 80, isCharging: true), keyboard: f99Pro, model: .f99Pro,
+                at: start.addingTimeInterval(15 * 60), remeasured: true)
+    #expect(fast.learnedRates["f99Pro"] == 3.0)
+    // No nominal rate (AULA H108): within 1 and 30 min per %.
+    let h108 = "03 00 00 00 03 7C"
+    var unlisted = BatteryHistory(url: temporaryHistoryURL())
+    charge(&unlisted, BatteryStatus(percent: 50, isCharging: true), keyboard: h108, model: .h108, from: start, minutes: 110)
+    unlisted.record(BatteryStatus(percent: 53, isCharging: true), keyboard: h108, model: .h108,
+                    at: start.addingTimeInterval(120 * 60), remeasured: true)
+    #expect(unlisted.learnedRates["h108"] == 30.0)
+    var quick = BatteryHistory(url: temporaryHistoryURL())
+    charge(&quick, BatteryStatus(percent: 20, isCharging: true), keyboard: h108, model: .h108, from: start, minutes: 10)
+    quick.record(BatteryStatus(percent: 60, isCharging: true), keyboard: h108, model: .h108,
+                 at: start.addingTimeInterval(15 * 60), remeasured: true)
+    #expect(quick.learnedRates["h108"] == 1.0)
 }

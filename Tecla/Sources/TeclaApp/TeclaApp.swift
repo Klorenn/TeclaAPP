@@ -53,13 +53,16 @@ struct TeclaApp: App {
         model.start()
     }
 
-    /// Only one Tecla at a time (`SingleInstance`): another copy already running is brought
-    /// forward and this one quits before opening anything.
+    /// Only one Tecla at a time (`SingleInstance`): a copy launched earlier and still running
+    /// is brought forward and this one quits before opening anything.
     private static func leaveIfAlreadyRunning() {
         let bundleID = Bundle.main.bundleIdentifier
-        let running = bundleID.map { NSRunningApplication.runningApplications(withBundleIdentifier: $0) } ?? []
-        guard let pid = SingleInstance.other(bundleID: bundleID, ownPID: ProcessInfo.processInfo.processIdentifier,
-                                             running: running.map(\.processIdentifier))
+        let running = (bundleID.map { NSRunningApplication.runningApplications(withBundleIdentifier: $0) } ?? [])
+            .filter { !$0.isTerminated }
+        let own = NSRunningApplication.current
+        guard let pid = SingleInstance.copyToDeferTo(
+            bundleID: bundleID, own: SingleInstance.Copy(pid: own.processIdentifier, launched: own.launchDate),
+            running: running.map { SingleInstance.Copy(pid: $0.processIdentifier, launched: $0.launchDate) })
         else { return }
         running.first { $0.processIdentifier == pid }?.activate()
         exit(0)

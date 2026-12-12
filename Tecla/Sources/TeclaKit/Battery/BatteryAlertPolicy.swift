@@ -28,7 +28,8 @@ public struct BatteryAlertPolicy: Sendable {
 
 /// «Teclado cargado»: once per charge and keyboard, when a full reading (the full flag, or 100 %
 /// while charging) follows a charging one that was not full, the first reading after a cable
-/// reconnect included; armed again only by a new charge after charging stops.
+/// reconnect included. A dip below 100 % while still charging does not notify again: only a
+/// reading that is neither charging nor full ends the charge.
 public struct ChargeCompletePolicy: Sendable {
     public static let title = "Teclado cargado"
 
@@ -37,15 +38,24 @@ public struct ChargeCompletePolicy: Sendable {
         "El \(model?.displayName ?? "teclado") ya tiene la batería llena"
     }
 
-    /// Keyboards (`BatteryHistory.keyboardKey`) last seen charging and not full.
+    /// Keyboards (`BatteryHistory.keyboardKey`) seen charging and not full in this charge.
     private var charging: Set<String> = []
+    /// Keyboards already notified in this charge.
+    private var notified: Set<String> = []
 
     public init() {}
 
     /// Whether to notify now.
     public mutating func evaluate(_ s: BatteryStatus, keyboard: String) -> Bool {
-        if s.isFull || (s.isCharging && s.percent >= 100) { return charging.remove(keyboard) != nil }
-        if s.isCharging { charging.insert(keyboard) } else { charging.remove(keyboard) }
+        if s.isFull || (s.isCharging && s.percent >= 100) {
+            return charging.contains(keyboard) && notified.insert(keyboard).inserted
+        }
+        if s.isCharging {
+            charging.insert(keyboard)
+        } else {
+            charging.remove(keyboard)
+            notified.remove(keyboard)
+        }
         return false
     }
 }

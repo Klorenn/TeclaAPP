@@ -158,11 +158,41 @@ import Testing
     #expect(!PermissionRecheck.shouldWatchAgain(granted: true, failedForPermission: true, anyOpen: true))
 }
 
-/// M7: another running copy of the app with the same bundle id, if any; none outside a bundle.
-@Test func singleInstanceFindsTheOtherCopy() {
-    #expect(SingleInstance.other(bundleID: "local.tecla.Tecla", ownPID: 10, running: [10]) == nil)
-    #expect(SingleInstance.other(bundleID: "local.tecla.Tecla", ownPID: 10, running: [10, 7]) == 7)
-    #expect(SingleInstance.other(bundleID: "local.tecla.Tecla", ownPID: 10, running: [3, 10, 7]) == 3)
-    #expect(SingleInstance.other(bundleID: nil, ownPID: 10, running: [7]) == nil)
-    #expect(SingleInstance.other(bundleID: "local.tecla.Tecla", ownPID: 10, running: []) == nil)
+/// M7, round 2: a copy defers only to one launched before it (the lower process id when the
+/// times tie or are unknown), so of two launched together exactly one quits; none outside a
+/// bundle.
+@Test func singleInstanceDefersOnlyToAnEarlierCopy() {
+    typealias Copy = SingleInstance.Copy
+    let id = "local.tecla.Tecla"
+    let t = Date(timeIntervalSince1970: 1_800_000_000)
+    let me = Copy(pid: 10, launched: t)
+    let earlier = Copy(pid: 20, launched: t.addingTimeInterval(-5))
+    let later = Copy(pid: 5, launched: t.addingTimeInterval(1))
+    #expect(SingleInstance.copyToDeferTo(bundleID: id, own: me, running: [me]) == nil)
+    #expect(SingleInstance.copyToDeferTo(bundleID: id, own: me, running: [me, earlier]) == 20)
+    #expect(SingleInstance.copyToDeferTo(bundleID: id, own: me, running: [me, later]) == nil)
+    #expect(SingleInstance.copyToDeferTo(bundleID: id, own: later, running: [me, later]) == 10)
+    // The earliest of several.
+    let first = Copy(pid: 30, launched: t.addingTimeInterval(-60))
+    #expect(SingleInstance.copyToDeferTo(bundleID: id, own: me, running: [later, earlier, first, me]) == 30)
+    // Launched at the same moment: the lower process id stays, the other quits.
+    let twin = Copy(pid: 7, launched: t)
+    #expect(SingleInstance.copyToDeferTo(bundleID: id, own: me, running: [me, twin]) == 7)
+    #expect(SingleInstance.copyToDeferTo(bundleID: id, own: twin, running: [me, twin]) == nil)
+    // Times unknown: by process id too.
+    let unknownA = Copy(pid: 4, launched: nil), unknownB = Copy(pid: 9, launched: nil)
+    #expect(SingleInstance.copyToDeferTo(bundleID: id, own: unknownB, running: [unknownA, unknownB]) == 4)
+    #expect(SingleInstance.copyToDeferTo(bundleID: id, own: unknownA, running: [unknownA, unknownB]) == nil)
+    #expect(SingleInstance.copyToDeferTo(bundleID: nil, own: me, running: [earlier, me]) == nil)
+}
+
+/// Round 2, MINOR 2: a dip below 100 % while still charging does not notify again; only a
+/// reading that is not charging (and not full) re-arms it.
+@Test func chargeCompleteIgnoresADipWhileCharging() {
+    var policy = ChargeCompletePolicy()
+    let fired = [98, 100, 99, 100].map { policy.evaluate(BatteryStatus(percent: $0, isCharging: true), keyboard: "a") }
+    #expect(fired == [false, true, false, false])
+    let again = [BatteryStatus(percent: 99, isCharging: false), BatteryStatus(percent: 99, isCharging: true),
+                 BatteryStatus(percent: 100, isCharging: true)].map { policy.evaluate($0, keyboard: "a") }
+    #expect(again == [false, false, true])
 }

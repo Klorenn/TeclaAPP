@@ -80,13 +80,18 @@ public enum ChargeEstimator {
         }
     }
 
-    /// The trailing samples with the last one's charging state, cut after a missed jump.
+    /// The trailing samples with the last one's charging state, cut after a missed jump. A
+    /// charging stretch is also cut at a gap of more than `BatteryHistory.maxRemeasureGap`
+    /// (20 min) between two readings: while charging they are stored at least every 10 min, so
+    /// a longer gap means another plug-in, and the time since the plug-in and the countdown
+    /// start from the later one. Discharging stretches are not cut by time.
     static func latestStretch(_ samples: [BatterySample]) -> [BatterySample] {
         guard let last = samples.last else { return [] }
         var start = samples.count - 1
         while start > 0 {
             let previous = samples[start - 1], current = samples[start]
             guard previous.charging == last.charging else { break }
+            if last.charging, current.date.timeIntervalSince(previous.date) > BatteryHistory.maxRemeasureGap { break }
             let rise = current.percent - previous.percent
             if last.charging ? rise <= -missedJump : rise >= missedJump { break }
             start -= 1

@@ -219,3 +219,30 @@ private func minutes(_ estimate: BatteryEstimate?) -> Double? {
     #expect(ChargeRate.nominal(.f99Pro) == 6.0)
     for model: KeyboardModel in [.f87, .f87Pro, .h108] { #expect(ChargeRate.nominal(model) == nil) }
 }
+
+/// Round 2, IMPORTANT 1: charging readings more than 20 min apart belong to different plug-ins,
+/// so the countdown and «cargando desde hace» start from the later one. Discharging stretches
+/// are not cut: they are read every 300 s at most and span days.
+@Test func chargeStretchEndsAtAGapOfMoreThanTwentyMinutes() {
+    let nineteen = [sample(0, 80, charging: true), sample(19 * minute, 80, charging: true)]
+    #expect(ChargeEstimator.estimate(nineteen, now: start.addingTimeInterval(19 * minute), minutesPerPercent: 6.0)
+            == .chargingUntil(start.addingTimeInterval(120 * minute)))
+    let twenty = [sample(0, 80, charging: true), sample(20 * minute, 80, charging: true)]
+    #expect(ChargeEstimator.estimate(twenty, now: start.addingTimeInterval(20 * minute), minutesPerPercent: 6.0)
+            == .chargingUntil(start.addingTimeInterval(120 * minute)))
+    let twentyOne = [sample(0, 80, charging: true), sample(21 * minute, 80, charging: true)]
+    #expect(ChargeEstimator.estimate(twentyOne, now: start.addingTimeInterval(21 * minute), minutesPerPercent: 6.0)
+            == .chargingUntil(start.addingTimeInterval(21 * minute + 120 * minute)))
+    // Without a rate, the time since the plug-in counts from the later one too.
+    let earlier = [sample(0, 88, charging: true), sample(10 * minute, 88, charging: true)]
+    let later = [sample(40 * minute, 88, charging: true), sample(50 * minute, 88, charging: true),
+                 sample(60 * minute, 88, charging: true)]
+    #expect(ChargeEstimator.estimate(earlier + later, now: start.addingTimeInterval(65 * minute))
+            == .chargingNoProgress(since: start.addingTimeInterval(40 * minute)))
+    // Discharging, a reading every 4 h for a day: one stretch.
+    let drain = (0...6).map { i in sample(Double(i) * 4 * hour, 90 - i, charging: false) }
+    #expect(ChargeEstimator.latestStretch(drain).count == 7)
+    guard case .timeLeft? = ChargeEstimator.estimate(drain, now: drain.last!.date) else {
+        Issue.record("expected a time left"); return
+    }
+}

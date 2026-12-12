@@ -35,6 +35,10 @@ public struct BatteryHistory: Sendable {
     /// (stored at least every 10 min while it is read): after a longer gap the keyboard may have
     /// been unplugged, and not charging, meanwhile.
     public static let maxRemeasureGap: TimeInterval = 20 * 60
+    /// A re-measure teaches a rate only from this long since the plug-in…
+    public static let minLearnSpan: TimeInterval = 15 * 60
+    /// …and a rise of at least this many percent.
+    public static let minLearnRise = 3
 
     /// `~/Library/Application Support/Tecla/bateria.json`.
     public static var defaultURL: URL {
@@ -118,21 +122,31 @@ public struct BatteryHistory: Sendable {
     }
 
     /// A re-measure that rose above the keyboard's previous reading, taken while it charged and
-    /// was not full, at most 20 min before: the charge took `elapsed since the charging stretch
-    /// started / rise` minutes per percent. Exact when the new reading is not full; when it is
+    /// was not full, at most 20 min before, at least 15 min after the plug-in (the start of the
+    /// charging stretch) and at least 3 % above it: the charge took `elapsed / rise` minutes per
+    /// percent, kept within `plausibleRates`. Exact when the new reading is not full; when it is
     /// full the keyboard may have got there earlier, so it only bounds the rate:
     /// `min(learned or nominal, value)`.
     private mutating func learn(from sample: BatterySample, model: KeyboardModel) {
         let own = samples(for: sample.keyboard)
         guard let previous = own.last, previous.charging, !previous.full, sample.percent > previous.percent,
               sample.date.timeIntervalSince(previous.date) <= Self.maxRemeasureGap,
-              let start = ChargeEstimator.latestStretch(own).first, sample.percent > start.percent
+              let start = ChargeEstimator.latestStretch(own).first
         else { return }
-        let minutes = sample.date.timeIntervalSince(start.date) / 60
-        guard minutes > 0 else { return }
-        let value = minutes / Double(sample.percent - start.percent)
+        let elapsed = sample.date.timeIntervalSince(start.date)
+        let rise = sample.percent - start.percent
+        guard elapsed >= Self.minLearnSpan, rise >= Self.minLearnRise else { return }
+        let bounds = Self.plausibleRates(model)
+        let value = min(max(elapsed / 60 / Double(rise), bounds.lowerBound), bounds.upperBound)
         let full = sample.full || sample.percent >= 100
         learnedRates[model.rawValue] = full ? min(rate(for: model) ?? value, value) : value
+    }
+
+    /// The rates a model may learn: from half to three times its nominal rate, or 1 to 30
+    /// minutes per percent without one.
+    static func plausibleRates(_ model: KeyboardModel) -> ClosedRange<Double> {
+        guard let nominal = ChargeRate.nominal(model) else { return 1...30 }
+        return (nominal * 0.5)...(nominal * 3)
     }
 
     /// Best effort: a history that cannot be written still works in memory.
