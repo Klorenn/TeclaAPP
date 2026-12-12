@@ -13,8 +13,21 @@ public struct DiagnosticsLog: Sendable, Equatable {
         }
     }
 
+    /// The two data bytes of a cable battery reply (0x87), `[level, flags]`, as «← 87 58 10».
+    public static func cableBatteryLine(_ data: [UInt8]) -> String {
+        "← " + hex([0x87] + data.prefix(2))
+    }
+
     public mutating func append(_ event: SessionEvent) {
-        guard let line = Self.line(for: event) else { return }
+        append(line: Self.line(for: event))
+    }
+
+    public mutating func appendCableBattery(_ data: [UInt8]) {
+        append(line: Self.cableBatteryLine(data))
+    }
+
+    private mutating func append(line: String?) {
+        guard let line else { return }
         lines.append(line)
         if lines.count > Self.capacity { lines.removeFirst(lines.count - Self.capacity) }
     }

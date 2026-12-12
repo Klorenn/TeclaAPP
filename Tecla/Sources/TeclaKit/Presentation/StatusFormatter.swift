@@ -81,6 +81,7 @@ public enum StatusFormatter {
         if isFull(b, estimate: estimate) { return head + ", cargada" }
         switch (b.isCharging, estimate) {
         case (true, .timeToFull(let t)?): return head + ", cargando, lleno en \(duration(t, spoken: true))"
+        case (true, .chargingNoProgress?): return head + ", cargando; el teclado no informa del avance"
         case (true, _): return head + ", cargando"
         case (false, .timeLeft(let t)?): return head + ", quedan \(duration(t, spoken: true))"
         case (false, _): return head
@@ -91,6 +92,7 @@ public enum StatusFormatter {
         if isFull(b, estimate: estimate) { return "Cargado" }
         switch (b.isCharging, estimate) {
         case (true, .timeToFull(let t)?): return "Cargando · lleno en \(duration(t))"
+        case (true, .chargingNoProgress?): return "Cargando · el teclado no informa del avance"
         case (true, _): return "Cargando · calculando cuánto falta…"
         case (false, .timeLeft(let t)?): return "Quedan \(duration(t))"
         case (false, _): return "Calculando cuánto queda…"

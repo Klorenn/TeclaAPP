@@ -44,6 +44,8 @@ private let full100 = BatteryStatus(percent: 100, isCharging: true, isFull: true
     #expect(StatusFormatter.batteryText(discharging88, estimate: .timeLeft(3 * day)) == "88 % · quedan unos 3 días")
     #expect(StatusFormatter.batteryText(discharging88, estimate: nil) == "88 % · calculando cuánto queda…")
     #expect(StatusFormatter.batteryText(charging88, estimate: nil) == "88 % · cargando · calculando cuánto falta…")
+    #expect(StatusFormatter.batteryText(charging88, estimate: .chargingNoProgress)
+            == "88 % · cargando · el teclado no informa del avance")
     // «Calculando» only once there is a reading.
     #expect(StatusFormatter.batteryText(nil, estimate: nil) == "—")
     #expect(StatusFormatter.batteryText(nil, estimate: .timeLeft(3 * day)) == "—")
@@ -59,6 +61,7 @@ private let full100 = BatteryStatus(percent: 100, isCharging: true, isFull: true
 @Test func batteryLines() {
     #expect(StatusFormatter.batteryLine(charging88, estimate: .timeToFull(40 * minute)) == "Cargando · lleno en unos 40 min")
     #expect(StatusFormatter.batteryLine(charging88, estimate: nil) == "Cargando · calculando cuánto falta…")
+    #expect(StatusFormatter.batteryLine(charging88, estimate: .chargingNoProgress) == "Cargando · el teclado no informa del avance")
     #expect(StatusFormatter.batteryLine(full100, estimate: .full) == "Cargado")
     #expect(StatusFormatter.batteryLine(discharging88, estimate: .timeLeft(3 * day)) == "Quedan unos 3 días")
     #expect(StatusFormatter.batteryLine(discharging88, estimate: nil) == "Calculando cuánto queda…")
@@ -68,6 +71,8 @@ private let full100 = BatteryStatus(percent: 100, isCharging: true, isFull: true
 @Test func batteryAccessibilityLabels() {
     #expect(StatusFormatter.batteryAccessibilityLabel(charging88, estimate: .timeToFull(40 * minute))
             == "Batería 88 %, cargando, lleno en unos 40 minutos")
+    #expect(StatusFormatter.batteryAccessibilityLabel(charging88, estimate: .chargingNoProgress)
+            == "Batería 88 %, cargando; el teclado no informa del avance")
     #expect(StatusFormatter.batteryAccessibilityLabel(charging88, estimate: nil) == "Batería 88 %, cargando")
     #expect(StatusFormatter.batteryAccessibilityLabel(full100, estimate: .full) == "Batería 100 %, cargada")
     #expect(StatusFormatter.batteryAccessibilityLabel(discharging88, estimate: .timeLeft(3 * day))

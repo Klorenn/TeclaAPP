@@ -141,3 +141,32 @@ private func minutes(_ estimate: BatteryEstimate?) -> Double? {
     #expect(BatteryPolling.cableInterval(BatteryStatus(percent: 100, isCharging: true)) == .seconds(300))
     #expect(BatteryPolling.cableInterval(nil) == .seconds(300))
 }
+
+@Test func flatChargeForTwentyMinutesSaysNoProgress() {
+    let flat = [sample(0, 88, charging: true), sample(10 * minute, 88, charging: true), sample(20 * minute, 88, charging: true)]
+    #expect(ChargeEstimator.estimate(flat, now: start.addingTimeInterval(25 * minute)) == .chargingNoProgress)
+    // Not yet 20 min.
+    #expect(ChargeEstimator.estimate(flat, now: start.addingTimeInterval(15 * minute)) == nil)
+    let short = [sample(0, 88, charging: true), sample(10 * minute, 88, charging: true)]
+    #expect(ChargeEstimator.estimate(short, now: start.addingTimeInterval(15 * minute)) == nil)
+}
+
+@Test func chargeThatRisesStillGivesTheTimeToFull() {
+    let rising = [sample(0, 88, charging: true), sample(10 * minute, 90, charging: true)]
+    guard case .timeToFull? = ChargeEstimator.estimate(rising, now: start.addingTimeInterval(10 * minute)) else {
+        Issue.record("expected a time to full"); return
+    }
+    // Flat for 30 min, then a rise of 2 %: the normal estimate applies.
+    let later = [sample(0, 88, charging: true), sample(30 * minute, 88, charging: true), sample(40 * minute, 90, charging: true)]
+    guard case .timeToFull? = ChargeEstimator.estimate(later, now: start.addingTimeInterval(40 * minute)) else {
+        Issue.record("expected a time to full"); return
+    }
+    // Flat for 30 min, then 1 %: not every sample is equal, so nothing is claimed.
+    let one = [sample(0, 88, charging: true), sample(30 * minute, 88, charging: true), sample(40 * minute, 89, charging: true)]
+    #expect(ChargeEstimator.estimate(one, now: start.addingTimeInterval(40 * minute)) == nil)
+}
+
+@Test func flatDischargeGivesNothing() {
+    let flat = [sample(0, 88, charging: false), sample(hour, 88, charging: false), sample(2 * hour, 88, charging: false)]
+    #expect(ChargeEstimator.estimate(flat, now: start.addingTimeInterval(2 * hour)) == nil)
+}

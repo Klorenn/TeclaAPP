@@ -25,6 +25,7 @@ import Testing
     #expect(DiagnosticsLog.line(for: .sent(frame)) == "→ 13 05 0A 00")
     #expect(DiagnosticsLog.line(for: .frame(frame)) == "← 13 05 0A 00")
     #expect(DiagnosticsLog.line(for: .battery(.init(percent: 5, isCharging: false))) == nil)
+    #expect(DiagnosticsLog.cableBatteryLine([0x58, 0x10]) == "← 87 58 10")
 }
 
 @Test func diagnosticsKeepsLast50() {

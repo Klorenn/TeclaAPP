@@ -104,11 +104,16 @@ public actor CableLightingWriter {
 
     /// Battery level and charging (`0x87`), with or without an identity.
     public func readBattery() async throws -> BatteryStatus {
+        try await readBatteryReply().status
+    }
+
+    /// The same read, with the two raw data bytes `[level, flags]` for the diagnostics.
+    public func readBatteryReply() async throws -> (status: BatteryStatus, raw: [UInt8]) {
         try await acquire()
         defer { release() }
         let data = try await exchange(.battery, length: 2)
         guard let status = BatteryStatus.fromCable(data) else { throw CableError.unexpectedReply(command: 0x87) }
-        return status
+        return (status, Array(data.prefix(2)))
     }
 
     /// The lighting block (0x84) and the palette (0x8A), for a listed model only.

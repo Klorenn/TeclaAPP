@@ -6,6 +6,8 @@ public enum BatteryEstimate: Equatable, Sendable {
     case timeToFull(TimeInterval)
     /// Seconds until 0 %, while discharging.
     case timeLeft(TimeInterval)
+    /// Charging for a long while and the keyboard never changed the percent it reports.
+    case chargingNoProgress
 }
 
 /// The firmware reports only the percent and the charging and full flags, so the times are
@@ -15,6 +17,8 @@ public enum ChargeEstimator {
     static let minChargeRise = 2
     static let minChargeSpan: TimeInterval = 3 * 60
     static let chargeWindow: TimeInterval = 30 * 60
+    /// Charging with the same percent in every sample for this long: no progress is reported.
+    static let noProgressSpan: TimeInterval = 20 * 60
     /// Discharging needs this drop over at least `minDischargeSpan`; the slope uses the last 7 days.
     static let minDischargeDrop = 3
     static let minDischargeSpan: TimeInterval = 3600
@@ -36,7 +40,10 @@ public enum ChargeEstimator {
         if last.charging {
             guard last.percent - first.percent >= minChargeRise, span >= minChargeSpan,
                   let slope = slope(stretch.filter { $0.date >= now.addingTimeInterval(-chargeWindow) }), slope > 0
-            else { return nil }
+            else {
+                let flat = stretch.allSatisfy { $0.percent == first.percent }
+                return flat && now.timeIntervalSince(first.date) >= noProgressSpan ? .chargingNoProgress : nil
+            }
             return .timeToFull(Double(100 - last.percent) / slope)
         } else {
             guard first.percent - last.percent >= minDischargeDrop, span >= minDischargeSpan,

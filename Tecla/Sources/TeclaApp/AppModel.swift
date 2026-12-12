@@ -570,8 +570,10 @@ final class AppModel {
     private func pollCableBattery(_ writer: CableLightingWriter, _ current: Int) async -> Bool {
         guard !cableBusy else { return false }
         do {
-            let status = try await writer.readBattery()
+            let (status, raw) = try await writer.readBatteryReply()
             guard current == cableGeneration else { return false }
+            diagnosticsLog.appendCableBattery(raw)
+            diagnostics = diagnosticsLog.lines
             cableBattery = status
             recordBattery(status)
             if cableModel != nil { cableMessage = nil }

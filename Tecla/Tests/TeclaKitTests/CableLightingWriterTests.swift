@@ -24,6 +24,15 @@ private func makeWriter(_ transport: FakeCableTransport, _ clock: VirtualClock, 
     #expect(transport.entries.map(\.at) == [.zero, .zero, .milliseconds(30), .milliseconds(30)])
 }
 
+@Test func cableBatteryReplyKeepsTheRawBytes() async throws {
+    let clock = VirtualClock()
+    let transport = FakeCableTransport(clock: clock)
+    let writer = makeWriter(transport, clock)
+    let reply = try await writer.readBatteryReply()
+    #expect(reply.status == BatteryStatus(percent: 88, isCharging: true))
+    #expect(reply.raw == [0x58, 0x10])
+}
+
 @Test func cableBatteryNeedsNoIdentity() async throws {
     let clock = VirtualClock()
     let transport = FakeCableTransport(clock: clock)
