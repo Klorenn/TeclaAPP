@@ -44,23 +44,6 @@ struct PerKeyDraft: Equatable {
     }
 }
 
-/// Whether «Aplicar» can save by cable now.
-enum CableSaveAvailability: Equatable {
-    case ready, saving, needsCable, identifying, reading, unsupported
-
-    /// Shown beside «Aplicar» when it cannot be used.
-    var note: String? {
-        switch self {
-        case .ready: nil
-        case .saving: "Guardando en el teclado…"
-        case .needsCable: "Conecta el cable para guardar en el teclado"
-        case .identifying: "Identificando el teclado por el cable…"
-        case .reading: "Leyendo la iluminación del teclado por el cable…"
-        case .unsupported: "Este modelo no admite guardar la iluminación por cable"
-        }
-    }
-}
-
 /// «Aplicar» as the window wires it to the model.
 struct CableSave {
     var availability: CableSaveAvailability
@@ -75,6 +58,10 @@ struct CableSave {
     var apply: @MainActor (LightingChange, KeyColor?) async -> Void = { _, _ in }
     /// «Personalizado»: also needs the keymap and the per-key colours read by cable.
     var perKeyAvailability: CableSaveAvailability = .needsCable
+    /// Why the keymap or the per-key colours could not be read yet (tried again every 30 s).
+    var perKeyReadError: String?
+    /// Changes with each cable connection and identity: another keyboard, or the same one again.
+    var connection = ""
     /// Saves the per-key colours, switching the keyboard to «Personalizado» if needed.
     var applyPerKey: @MainActor (PerKeyColors) async -> Void = { _ in }
 
@@ -157,6 +144,10 @@ struct LightingView: View {
         .onChange(of: savedPerKey) { old, new in
             if perKey.colors == (old ?? .black) { perKey = PerKeyDraft(colors: new ?? .black) }
         }
+        .onChange(of: save.connection) {
+            // Painted for another connection: start again from what this keyboard holds.
+            perKey = savedPerKeyDraft
+        }
         .onChange(of: save.confirmedSaves) {
             // Saved and read back: the controls start again from the keyboard.
             draft = savedDraft
@@ -194,7 +185,10 @@ struct LightingView: View {
             return switch save.perKeyAvailability {
             case .needsCable: [StageNote(text: "Conecta el cable para ver y pintar las teclas", symbol: "cable.connector")]
             case .unsupported: [StageNote(text: "Este modelo no admite colores por tecla", symbol: "exclamationmark.triangle")]
-            default: [StageNote(text: "Leyendo los colores de las teclas por el cable…", symbol: "hourglass")]
+            default: save.perKeyReadError.map {
+                [StageNote(text: "No se pudieron leer los colores de las teclas: \($0) Se vuelve a intentar cada 30 s.",
+                           symbol: "exclamationmark.triangle")]
+            } ?? [StageNote(text: "Leyendo los colores de las teclas por el cable…", symbol: "hourglass")]
             }
         }
         var notes = [StageNote(text: "Haz clic en una tecla para pintarla; arrastra para pintar varias",

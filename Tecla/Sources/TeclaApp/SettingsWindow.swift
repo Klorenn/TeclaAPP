@@ -92,6 +92,8 @@ struct SettingsWindow: View {
                 await model.applyLighting(change, color: color) { await preview.stopAndWait() }
             },
             perKeyAvailability: model.perKeySaveAvailability,
+            perKeyReadError: model.cablePerKeyReadError,
+            connection: "\(model.cableConnections) \(model.cableIdentity?.code.hex ?? "")",
             applyPerKey: { [model, preview] colors in
                 await model.applyPerKey(colors) { await preview.stopAndWait() }
             })

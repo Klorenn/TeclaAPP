@@ -1,0 +1,264 @@
+import Foundation
+import Observation
+
+/// What a cable connection asks of the keyboard: `CableLightingWriter`, or a fake in tests.
+public protocol CableLink: Sendable {
+    func identify() async throws -> Identity
+    func readBatteryReply() async throws -> (status: BatteryStatus, raw: [UInt8])
+    func read() async throws -> (block: [UInt8], palette: [UInt8])
+    func readKeymap() async throws -> [UInt8]
+    func readPerKey() async throws -> PerKeyColors
+    func apply(_ change: LightingChange, color: (UInt8, UInt8, UInt8)?) async throws -> CableSaveReceipt
+    func applyPerKey(_ colors: PerKeyColors, ensureCustomMode: Bool) async throws -> CableSaveReceipt
+}
+
+extension CableLightingWriter: CableLink {}
+
+/// Whether «Aplicar» can save by cable now.
+public enum CableSaveAvailability: Equatable, Sendable {
+    case ready, saving, needsCable, identifying, reading, unsupported
+
+    /// Shown beside «Aplicar» when it cannot be used.
+    public var note: String? {
+        switch self {
+        case .ready: nil
+        case .saving: "Guardando en el teclado…"
+        case .needsCable: "Conecta el cable para guardar en el teclado"
+        case .identifying: "Identificando el teclado por el cable…"
+        case .reading: "Leyendo la iluminación del teclado por el cable…"
+        case .unsupported: "Este modelo no admite guardar la iluminación por cable"
+        }
+    }
+}
+
+/// How a save by cable ended.
+public struct CableSaveOutcome: Equatable, Sendable {
+    /// «Guardado y comprobado», «Ya estaba así; no se envió nada», or the error (`ErrorText`).
+    public let text: String
+    public let isError: Bool
+    /// For «Último guardado por cable»: what was saved, `text` and the backup made, if any.
+    public let summary: String
+
+    public init(text: String, isError: Bool, summary: String) {
+        self.text = text
+        self.isError = isError
+        self.summary = summary
+    }
+}
+
+/// One cable connection: what has been read through it, and when to read what. Rounds every
+/// 30 s: the identity until it is read (typing only waits for the next round); for a model in
+/// the catalog the battery every 300 s, 60 s while charging (`BatteryPolling`), and on the next
+/// round after a failure; for a writable model the lighting and palette, the keymap (once) and
+/// the per-key colours until they are read, and again after a save the reread could not
+/// confirm. Saves go through `applyLighting` and `applyPerKey`.
+@MainActor @Observable
+public final class CableConnection {
+    public static let roundInterval: Duration = .seconds(30)
+
+    public private(set) var identity: Identity?
+    /// Read by cable (0x87).
+    public private(set) var battery: BatteryStatus?
+    /// Lighting block and palette read by cable (0x84, 0x8A), or confirmed by the last save.
+    public private(set) var lighting: LightingSummary?
+    /// Per-key colours read by cable (0x86), or confirmed by the last per-key save.
+    public private(set) var perKey: PerKeyColors?
+    /// Layer 0 of the keymap (0x83, 504 bytes), read once: which key each colour index lights.
+    public private(set) var keymap: [UInt8]?
+    /// `keymap` parsed once for each physical layout of the drawing.
+    public private(set) var keyMaps: [PhysicalLayout: KeyIndexMap] = [:]
+    /// What the keymap says about itself for `estado.txt` (`KeyIndexMap.note`).
+    public private(set) var keymapNote: String?
+    /// The last problem as `ErrorText`, or a note about the model.
+    public private(set) var message: String?
+    /// Why the keymap or the per-key colours could not be read yet; tried again every round.
+    public private(set) var perKeyReadError: String?
+    /// A save is running.
+    public private(set) var busy = false
+
+    /// Every battery reading: the status, the raw reply, and whether it is the first of this
+    /// connection (the firmware measures the battery again at plug-in).
+    @ObservationIgnored public var onBattery: @MainActor (BatteryStatus, [UInt8], Bool) -> Void = { _, _, _ in }
+
+    @ObservationIgnored private let link: any CableLink
+    @ObservationIgnored private let clock: any CableClock
+    @ObservationIgnored private var lastBattery: Duration?
+    @ObservationIgnored private var closed = false
+
+    public init(link: any CableLink, clock: any CableClock = ContinuousCableClock()) {
+        self.link = link
+        self.clock = clock
+    }
+
+    /// The model identified, if it is in the catalog.
+    public var model: KeyboardModel? { identity.flatMap { ModelCatalog.model(for: $0.code) } }
+
+    /// Identified as a model that shares the F99 Pro's effect list.
+    public var writable: Bool { model.map(CableSafetyGate.writableModels.contains) == true }
+
+    /// Whether «Aplicar» can save the lighting now: only once it has been read by cable, so the
+    /// controls start from what the keyboard holds.
+    public var saveAvailability: CableSaveAvailability {
+        if busy { return .saving }
+        guard identity != nil else { return .identifying }
+        guard writable else { return .unsupported }
+        return lighting == nil ? .reading : .ready
+    }
+
+    /// As `saveAvailability`, and only once the keymap and the per-key colours have been read.
+    public var perKeySaveAvailability: CableSaveAvailability {
+        let lighting = saveAvailability
+        guard lighting == .ready else { return lighting }
+        return keymap == nil || perKey == nil ? .reading : .ready
+    }
+
+    /// Rounds every 30 s until cancelled or closed.
+    public func run() async {
+        while !closed, !Task.isCancelled {
+            await round()
+            do { try await clock.sleep(for: Self.roundInterval) } catch { return }
+        }
+    }
+
+    /// Whatever is due now, in order: identity, battery, lighting, keymap and per-key colours.
+    public func round() async {
+        guard !closed else { return }
+        if identity == nil { await identify() }
+        if batteryDue { await readBattery() }
+        if writable, lighting == nil, !closed { await readLighting() }
+        if writable, keymap == nil || perKey == nil, !closed { await readPerKey() }
+    }
+
+    /// The cable went away: rounds stop and whatever is still in flight is dropped.
+    public func close() { closed = true }
+
+    /// Saves the lighting (`CableLightingWriter.apply`); `nil`, sending nothing, unless
+    /// `saveAvailability` is `.ready`. `beforeSending` runs once the save is marked busy.
+    public func applyLighting(_ change: LightingChange, color: KeyColor?,
+                              beforeSending: @MainActor () async -> Void) async -> CableSaveOutcome? {
+        guard saveAvailability == .ready else { return nil }
+        let link = link
+        return await save(nil, forgetsPerKey: false, beforeSending) {
+            try await link.apply(change, color: color.map { ($0.r, $0.g, $0.b) })
+        }
+    }
+
+    /// Saves the per-key colours, switching to «Personalizado» first if needed
+    /// (`CableLightingWriter.applyPerKey`); `nil` unless `perKeySaveAvailability` is `.ready`.
+    public func applyPerKey(_ colors: PerKeyColors,
+                            beforeSending: @MainActor () async -> Void) async -> CableSaveOutcome? {
+        guard perKeySaveAvailability == .ready else { return nil }
+        let link = link
+        return await save("Colores por tecla", forgetsPerKey: true, beforeSending) {
+            try await link.applyPerKey(colors, ensureCustomMode: true)
+        }
+    }
+
+    // MARK: - Rounds
+
+    private var batteryDue: Bool {
+        guard !busy, !closed, model != nil else { return false }
+        guard let lastBattery else { return true }
+        return clock.now() - lastBattery >= BatteryPolling.cableInterval(battery)
+    }
+
+    private func identify() async {
+        do {
+            let identity = try await link.identify()
+            guard !closed else { return }
+            self.identity = identity
+            message = ModelCatalog.model(for: identity.code) == nil
+                ? "Modelo desconocido por cable · código \(identity.code.hex)" : nil
+        } catch CableError.userTyping {
+            // Tried again on the next round, without a message.
+        } catch {
+            fail(error)
+        }
+    }
+
+    private func readBattery() async {
+        do {
+            let (status, raw) = try await link.readBatteryReply()
+            guard !closed else { return }
+            let first = battery == nil
+            battery = status
+            lastBattery = clock.now()
+            message = nil
+            onBattery(status, raw, first)
+        } catch CableError.userTyping {
+            // Tried again on the next round.
+        } catch {
+            fail(error)
+        }
+    }
+
+    private func readLighting() async {
+        do {
+            let read = try await link.read()
+            guard !closed, !busy else { return }
+            lighting = LightingSummary.parse(read.block, palette: read.palette)
+        } catch CableError.userTyping {
+            // Tried again on the next round.
+        } catch {
+            fail(error)
+        }
+    }
+
+    private func readPerKey() async {
+        do {
+            if keymap == nil {
+                let keymap = try await link.readKeymap()
+                guard !closed else { return }
+                self.keymap = keymap
+                keyMaps = Dictionary(uniqueKeysWithValues: PhysicalLayout.allCases.compactMap { physical in
+                    KeyIndexMap.parse(keymap, physical: physical).map { (physical, $0) }
+                })
+                keymapNote = KeyIndexMap.note(for: keymap)
+            }
+            let colors = try await link.readPerKey()
+            guard !closed, !busy else { return }
+            perKey = colors
+            perKeyReadError = nil
+        } catch CableError.userTyping {
+            // Tried again on the next round.
+        } catch {
+            fail(error)
+            if !closed, !(error is CancellationError) { perKeyReadError = ErrorText.message(for: error) }
+        }
+    }
+
+    private func fail(_ error: any Error) {
+        guard !closed, !(error is CancellationError) else { return }
+        message = ErrorText.message(for: error)
+    }
+
+    // MARK: - Saves
+
+    /// Busy, `beforeSending`, the write; then what the reread confirms. A save the reread could
+    /// not confirm forgets the lighting (and the per-key colours for a per-key save): the
+    /// keyboard may hold part of it, so the next round reads it again.
+    private func save(_ what: String?, forgetsPerKey: Bool, _ beforeSending: @MainActor () async -> Void,
+                      _ write: () async throws -> CableSaveReceipt) async -> CableSaveOutcome {
+        busy = true
+        defer { busy = false }
+        await beforeSending()
+        let prefix = what.map { "\($0) · " } ?? ""
+        do {
+            let receipt = try await write()
+            if !closed {
+                lighting = LightingSummary.parse(receipt.lighting.block, palette: receipt.lighting.palette)
+                if forgetsPerKey, let colors = receipt.perKey { perKey = colors }
+            }
+            let text = receipt.wroteAnything ? "Guardado y comprobado" : "Ya estaba así; no se envió nada"
+            let backup = receipt.backup.map { " · copia previa \($0.lastPathComponent)" } ?? ""
+            return CableSaveOutcome(text: text, isError: false, summary: prefix + text + backup)
+        } catch {
+            if case CableError.writeNotConfirmed = error, !closed {
+                lighting = nil
+                if forgetsPerKey { perKey = nil }
+            }
+            let text = ErrorText.message(for: error)
+            return CableSaveOutcome(text: text, isError: true, summary: prefix + text)
+        }
+    }
+}

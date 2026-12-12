@@ -3,8 +3,9 @@ import Observation
 import TeclaKit
 
 /// Thin glue between the IOKit monitor, one `KeyboardSession` per receiver connection, one
-/// `CableLightingWriter` per cable connection and the menu. Decisions live in TeclaKit
-/// (`BackupSchedule`, `AsleepRetry`, `DiagnosticsLog`, `BatteryAlertPolicy`, `StatusFormatter`).
+/// `CableConnection` per cable connection and the menu. Decisions live in TeclaKit
+/// (`CableConnection`, `KeyboardState.combined`, `BackupSchedule`, `AsleepRetry`,
+/// `DiagnosticsLog`, `BatteryAlertPolicy`, `BatteryHistory`, `StatusFormatter`).
 @MainActor @Observable
 final class AppModel {
     /// What the receiver path knows. `state` combines it with the cable.
@@ -15,33 +16,22 @@ final class AppModel {
     private(set) var identity: Identity?
     private(set) var diagnostics: [String] = []
     private(set) var session: KeyboardSession?
-    /// Extra line under the status: connection in progress, or the last error as `ErrorText`.
-    private(set) var message: String?
+    /// Extra line under the status: the last error as `ErrorText`; one a battery read left
+    /// goes with the next battery reading.
+    private var receiverMessage = LinkMessage()
 
     /// Matched cable interfaces (registry IDs), opened or not.
     private(set) var cableInterfaces: Set<UInt64> = []
-    /// Identity read by cable on the current cable connection.
-    private(set) var cableIdentity: Identity?
-    /// Battery read by cable (0x87).
-    private(set) var cableBattery: BatteryStatus?
-    /// Last cable problem as `ErrorText`, or a note about the model.
-    private(set) var cableMessage: String?
+    /// The opened cable interface: what has been read through it, and its 30 s rounds.
+    private(set) var cable: CableConnection?
+    /// Counts cable connections, so the window can tell one connection from the next.
+    private(set) var cableConnections = 0
+    /// Why a cable interface could not be opened (`ErrorText`).
+    private(set) var cableOpenMessage: String?
     /// The cable interface could not be opened for lack of Input Monitoring.
     private(set) var cablePermissionDenied = false
-    /// Lighting block and palette read by cable (0x84, 0x8A), or confirmed by the last save.
-    private(set) var cableLighting: LightingSummary?
-    /// Per-key colours read by cable (0x86), or confirmed by the last per-key save.
-    private(set) var cablePerKey: PerKeyColors?
-    /// Layer 0 of the keymap read by cable (0x83, 504 bytes), once per connection: which key each
-    /// colour index lights (`KeyIndexMap`). Never written.
-    private(set) var cableKeymap: [UInt8]?
-    /// `cableKeymap` parsed once for each physical layout of the drawing.
-    private(set) var cableKeyMaps: [PhysicalLayout: KeyIndexMap] = [:]
-    /// What the keymap says about itself for `estado.txt`: read, and any index that repeats a key.
-    private(set) var cableKeymapNote: String?
-    /// A save by cable is running.
-    private(set) var cableBusy = false
-    /// «Guardado y comprobado», or the error of the last save, while the cable stays connected.
+    /// «Guardado y comprobado», «Ya estaba así; no se envió nada», or the error of the last
+    /// save; kept until the next save, across a re-plug too.
     private(set) var cableResult: String?
     private(set) var cableResultIsError = false
     /// The last save by cable in this run, with its time, for `estado.txt`.
@@ -62,10 +52,8 @@ final class AppModel {
     @ObservationIgnored private var started = false
     @ObservationIgnored private var generation = 0
     @ObservationIgnored private var receiverID: UInt64?
-    @ObservationIgnored private var cableWriter: CableLightingWriter?
     @ObservationIgnored private var cableID: UInt64?
     @ObservationIgnored private var cableTask: Task<Void, Never>?
-    @ObservationIgnored private var cableGeneration = 0
     @ObservationIgnored private var awaitingIdentity = false
     @ObservationIgnored private var requestsInFlight = 0
     @ObservationIgnored private var frameSinceLastPoll = false
@@ -78,27 +66,35 @@ final class AppModel {
     @ObservationIgnored private var presenceTask: Task<Void, Never>?
     @ObservationIgnored private var batteryHistory = BatteryHistory(url: BatteryHistory.defaultURL)
     @ObservationIgnored private var chargePolicy = ChargeCompletePolicy()
-    /// The next cable battery reading is the firmware's new measure after a (re)connect.
-    @ObservationIgnored private var cableRemeasure = false
     @ObservationIgnored private var clockTask: Task<Void, Never>?
 
     private static let pollInterval: Duration = .seconds(300)
     private static let identifyRetryDelay: Duration = .seconds(30)
 
     /// The receiver's state while it reaches the keyboard; otherwise the cable's, when one is
-    /// plugged in (a keyboard on its cable has its radio off).
+    /// plugged in (`KeyboardState.combined`).
     var state: KeyboardState {
-        switch receiverState {
-        case .connected, .unknownModel: return receiverState
-        default: break
-        }
-        guard !cableInterfaces.isEmpty else { return recognizedState ?? receiverState }
-        if cablePermissionDenied, cableWriter == nil { return .noPermission }
-        return .cable(cableModel)
+        KeyboardState.combined(receiver: receiverState, receiverSeen: receiverID != nil,
+                               cablePlugged: !cableInterfaces.isEmpty, cableOpen: cable != nil,
+                               cablePermissionDenied: cablePermissionDenied, cableModel: cableModel,
+                               recognized: recognizedKeyboards.first)
     }
 
-    /// The model identified by cable, if it is in the catalog.
-    var cableModel: KeyboardModel? { cableIdentity.flatMap { ModelCatalog.model(for: $0.code) } }
+    var message: String? { receiverMessage.text }
+
+    // What the cable connection has read, for the views.
+    var cableIdentity: Identity? { cable?.identity }
+    var cableModel: KeyboardModel? { cable?.model }
+    var cableBattery: BatteryStatus? { cable?.battery }
+    var cableLighting: LightingSummary? { cable?.lighting }
+    var cablePerKey: PerKeyColors? { cable?.perKey }
+    var cableKeyMaps: [PhysicalLayout: KeyIndexMap] { cable?.keyMaps ?? [:] }
+    var cableKeymapNote: String? { cable?.keymapNote }
+    var cablePerKeyReadError: String? { cable?.perKeyReadError }
+    var cableBusy: Bool { cable?.busy == true }
+    var cableMessage: String? { cable?.message ?? cableOpenMessage }
+    var cableSaveAvailability: CableSaveAvailability { cable?.saveAvailability ?? .needsCable }
+    var perKeySaveAvailability: CableSaveAvailability { cable?.perKeySaveAvailability ?? .needsCable }
 
     /// The battery of whichever link `state` shows.
     var currentBattery: BatteryStatus? {
@@ -128,103 +124,32 @@ final class AppModel {
     /// otherwise the receiver's while the state shows the receiver.
     var savedLighting: LightingSummary? { cableLighting ?? (isOnCable ? nil : lighting) }
 
-    /// A cable is open and identified as a model that shares the F99 Pro's effect list.
-    private var cableModelWritable: Bool {
-        cableWriter != nil && cableModel.map(CableSafetyGate.writableModels.contains) == true
-    }
-
-    /// Whether «Aplicar» can save by cable now: only after the lighting has been read by cable,
-    /// so the controls start from what the keyboard holds.
-    var cableSaveAvailability: CableSaveAvailability {
-        if cableBusy { return .saving }
-        guard cableWriter != nil else { return .needsCable }
-        guard cableIdentity != nil else { return .identifying }
-        guard cableModelWritable else { return .unsupported }
-        return cableLighting == nil ? .reading : .ready
-    }
-
-    /// Whether «Aplicar» can save per-key colours by cable now: as `cableSaveAvailability`, and
-    /// only once the keymap and the per-key colours have been read by cable.
-    var perKeySaveAvailability: CableSaveAvailability {
-        let lighting = cableSaveAvailability
-        guard lighting == .ready else { return lighting }
-        return cableKeymap == nil || cablePerKey == nil ? .reading : .ready
-    }
-
     /// Saves the per-key colours by cable, switching the keyboard to «Personalizado» first if it
-    /// is on another effect: one backup, the writes, rereads and comparisons
-    /// (`CableLightingWriter.applyPerKey`). Like `applyLighting` otherwise.
+    /// is on another effect (`CableConnection.applyPerKey`). `beforeSending` runs once the save
+    /// is marked busy and before the first cable send (it stops the receiver preview).
     func applyPerKey(_ colors: PerKeyColors, beforeSending: @MainActor () async -> Void) async {
-        guard perKeySaveAvailability == .ready, let writer = cableWriter else { return }
-        let current = cableGeneration
-        cableBusy = true
+        guard let cable, cable.perKeySaveAvailability == .ready else { return }
         cableResult = nil
-        defer { cableBusy = false }
-        await beforeSending()
-        let outcome: String
-        do {
-            let receipt = try await writer.applyPerKey(colors, ensureCustomMode: true)
-            if current == cableGeneration {
-                cableLighting = LightingSummary.parse(receipt.lighting.block, palette: receipt.lighting.palette)
-                cablePerKey = receipt.perKey
-                cableSaves += 1
-            }
-            outcome = Self.savedText(receipt)
-            cableResultIsError = false
-            lastCableSave = "\(Self.timestamp()) · Colores por tecla · \(outcome)" + Self.backupNote(receipt)
-        } catch {
-            // The keyboard may hold part of the change: read both again on the next 30 s round.
-            if case CableError.writeNotConfirmed = error, current == cableGeneration {
-                cableLighting = nil
-                cablePerKey = nil
-            }
-            outcome = ErrorText.message(for: error)
-            cableResultIsError = true
-            lastCableSave = "\(Self.timestamp()) · Colores por tecla · \(outcome)"
-        }
-        cableResult = outcome
+        guard let outcome = await cable.applyPerKey(colors, beforeSending: beforeSending) else { return }
+        finishSave(outcome, on: cable)
     }
 
-    /// Saves the lighting by cable: backup, write, reread and compare (`CableLightingWriter`).
-    /// `beforeSending` runs once the save is marked busy and before the first cable send (it
-    /// stops the receiver preview). The result goes to `cableResult` and `lastCableSave`.
+    /// Saves the lighting by cable: backup, write, reread and compare (`CableConnection`).
     func applyLighting(_ change: LightingChange, color: KeyColor?,
                        beforeSending: @MainActor () async -> Void) async {
-        guard cableSaveAvailability == .ready, let writer = cableWriter else { return }
-        let current = cableGeneration
-        cableBusy = true
+        guard let cable, cable.saveAvailability == .ready else { return }
         cableResult = nil
-        defer { cableBusy = false }
-        await beforeSending()
-        let outcome: String
-        do {
-            let receipt = try await writer.apply(change, color: color.map { ($0.r, $0.g, $0.b) })
-            if current == cableGeneration {
-                cableLighting = LightingSummary.parse(receipt.lighting.block, palette: receipt.lighting.palette)
-                cableSaves += 1
-            }
-            outcome = Self.savedText(receipt)
-            cableResultIsError = false
-            lastCableSave = "\(Self.timestamp()) · \(outcome)" + Self.backupNote(receipt)
-        } catch {
-            // The keyboard may hold part of the change: read it again on the next 30 s round.
-            if case CableError.writeNotConfirmed = error, current == cableGeneration { cableLighting = nil }
-            // Shown even if the cable went away meanwhile: it says where the backup is.
-            outcome = ErrorText.message(for: error)
-            cableResultIsError = true
-            lastCableSave = "\(Self.timestamp()) · \(outcome)"
-        }
-        cableResult = outcome
+        guard let outcome = await cable.applyLighting(change, color: color, beforeSending: beforeSending) else { return }
+        finishSave(outcome, on: cable)
     }
 
-    /// «Guardado y comprobado», or «Ya estaba así; no se envió nada» when the keyboard already
-    /// held it all (no backup was made).
-    private static func savedText(_ receipt: CableSaveReceipt) -> String {
-        receipt.wroteAnything ? "Guardado y comprobado" : "Ya estaba así; no se envió nada"
-    }
-
-    private static func backupNote(_ receipt: CableSaveReceipt) -> String {
-        receipt.backup.map { " · copia previa \($0.lastPathComponent)" } ?? ""
+    /// The result is shown even if the cable went away meanwhile (it says where the backup is);
+    /// the window starts again from the keyboard only after a save on the connection it shows.
+    private func finishSave(_ outcome: CableSaveOutcome, on connection: CableConnection) {
+        if !outcome.isError, connection === cable { cableSaves += 1 }
+        cableResult = outcome.text
+        cableResultIsError = outcome.isError
+        lastCableSave = "\(Self.timestamp()) · \(outcome.summary)"
     }
 
     private static func timestamp() -> String {
@@ -283,7 +208,7 @@ final class AppModel {
             guard info.kind == .receiver else {
                 cableInterfaces.insert(info.registryID)
                 cablePermissionDenied = error == .notPermitted
-                cableMessage = ErrorText.message(for: error == .notPermitted ? error : CableError.transport(code: error.code))
+                cableOpenMessage = ErrorText.message(for: error == .notPermitted ? error : CableError.transport(code: error.code))
                 return
             }
             dropSession()
@@ -292,7 +217,7 @@ final class AppModel {
                 receiverState = .noPermission
             } else {
                 receiverState = .noReceiver
-                message = ErrorText.message(for: error)
+                receiverMessage.set(ErrorText.message(for: error))
             }
         case .disconnected(let info):
             if info.kind == .cable {
@@ -300,7 +225,7 @@ final class AppModel {
                 if info.registryID == cableID || cableInterfaces.isEmpty { dropCable() }
                 if cableInterfaces.isEmpty {
                     cablePermissionDenied = false
-                    cableMessage = nil
+                    cableOpenMessage = nil
                 }
             } else if info.registryID == receiverID {
                 dropSession()
@@ -339,7 +264,7 @@ final class AppModel {
         identity = nil
         battery = nil
         lighting = nil
-        message = nil
+        receiverMessage.set(nil)
         receiverID = nil
         awaitingIdentity = false
         requestsInFlight = 0
@@ -375,6 +300,7 @@ final class AppModel {
 
     private func apply(_ status: BatteryStatus) {
         battery = status
+        receiverMessage.batteryRead()
         recordBattery(status, identity: identity, model: identity.flatMap { ModelCatalog.model(for: $0.code) })
         if let alert = alertPolicy.evaluate(status) { Notifier.send(alert) }
     }
@@ -389,17 +315,18 @@ final class AppModel {
     }
 
     /// Runs one request for the connection `current`; every failure is handled here.
-    private func attempt<T: Sendable>(_ current: Int, surfaceSoftErrors: Bool = false,
+    /// `fromBattery`: a message it leaves goes with the next battery reading.
+    private func attempt<T: Sendable>(_ current: Int, surfaceSoftErrors: Bool = false, fromBattery: Bool = false,
                                       _ body: () async throws -> T) async -> T? {
         do {
             return try await body()
         } catch {
-            fail(error, current, surfaceSoftErrors: surfaceSoftErrors)
+            fail(error, current, surfaceSoftErrors: surfaceSoftErrors, fromBattery: fromBattery)
             return nil
         }
     }
 
-    private func fail(_ error: any Error, _ current: Int, surfaceSoftErrors: Bool = false) {
+    private func fail(_ error: any Error, _ current: Int, surfaceSoftErrors: Bool = false, fromBattery: Bool = false) {
         guard current == generation else { return }
         switch error {
         case is CancellationError:
@@ -410,9 +337,9 @@ final class AppModel {
             dropSession()
         case SessionError.noResponse, SessionError.userTyping:
             // Ignored until the next poll, unless the caller wants it logged (backup).
-            if surfaceSoftErrors { message = ErrorText.message(for: error) }
+            if surfaceSoftErrors { receiverMessage.set(ErrorText.message(for: error), fromBattery: fromBattery) }
         default:
-            message = ErrorText.message(for: error)
+            receiverMessage.set(ErrorText.message(for: error), fromBattery: fromBattery)
         }
     }
 
@@ -429,7 +356,7 @@ final class AppModel {
             let identity = try await session.identify()
             guard current == generation else { return }
             awaitingIdentity = false
-            message = nil
+            receiverMessage.set(nil)
             self.identity = identity
             guard let model = ModelCatalog.model(for: identity.code) else {
                 receiverState = .unknownModel(identity.code)
@@ -440,7 +367,7 @@ final class AppModel {
         } catch SessionError.noResponse {
             guard current == generation else { return }
             awaitingIdentity = false
-            message = nil
+            receiverMessage.set(nil)
             receiverState = .keyboardAsleep
         } catch {
             fail(error, current)
@@ -463,7 +390,8 @@ final class AppModel {
     /// Battery, lighting summary and, if due, the automatic backup. Only for known models.
     private func loadInitial(_ session: KeyboardSession, _ current: Int, _ identity: Identity,
                              _ model: KeyboardModel) async {
-        if let status = await attempt(current, { try await session.readBattery() }), current == generation {
+        if let status = await attempt(current, fromBattery: true, { try await session.readBattery() }),
+           current == generation {
             apply(status)
         }
         guard current == generation else { return }
@@ -534,7 +462,7 @@ final class AppModel {
         do {
             let status = try await session.readBattery()
             guard current == generation else { return }
-            message = nil
+            receiverMessage.set(nil)
             apply(status)
         } catch SessionError.noResponse {
             guard current == generation else { return }
@@ -555,12 +483,12 @@ final class AppModel {
         do {
             _ = try await session.identify()
             guard current == generation else { return }
-            message = nil
+            receiverMessage.set(nil)
         } catch SessionError.noResponse {
             guard current == generation, KeyboardProbe.isAsleep(probeNoResponse: true) else { return }
             battery = nil
             lighting = nil
-            message = nil
+            receiverMessage.set(nil)
             receiverState = .keyboardAsleep
         } catch SessionError.userTyping, SessionError.deviceError {
             // Inconclusive: stay connected until the next poll.
@@ -572,153 +500,46 @@ final class AppModel {
 
     // MARK: - Cable
 
-    private static let cableIdentifyRetry: Duration = .seconds(30)
-
-    /// One writer per opened cable interface: identity, then the battery every 300 s.
+    /// One `CableConnection` per opened cable interface (`CableConnection.run`: identity, then
+    /// the battery and the reads, every 30 s).
     private func connectCable(_ info: DeviceInfo, _ transport: any CableTransport) {
         dropCable()
         cableInterfaces.insert(info.registryID)
         cableID = info.registryID
         cablePermissionDenied = false
-        cableMessage = nil
-        let current = cableGeneration
+        cableOpenMessage = nil
         let writer = CableLightingWriter(transport: transport, idle: SystemKeyIdle(),
                                          backups: BackupStore(root: BackupStore.defaultRoot))
-        cableWriter = writer
-        cableRemeasure = true
-        cableTask = Task { [weak self] in await self?.runCable(writer, current) }
+        let connection = CableConnection(link: writer)
+        connection.onBattery = { [weak self, weak connection] status, raw, remeasured in
+            guard let self, let connection else { return }
+            cableBatteryRead(status, raw: raw, remeasured: remeasured, on: connection)
+        }
+        cable = connection
+        cableConnections += 1
+        cableTask = Task { await connection.run() }
     }
 
-    /// Forgets the cable connection and everything read through it.
+    /// Forgets the cable connection and everything read through it. The last save's result
+    /// stays (`cableResult`).
     private func dropCable() {
-        cableGeneration += 1
+        cable?.close()
         cableTask?.cancel()
         cableTask = nil
-        cableWriter = nil
+        cable = nil
         cableID = nil
-        cableIdentity = nil
-        cableBattery = nil
-        cableLighting = nil
-        cablePerKey = nil
-        cableKeymap = nil
-        cableKeyMaps = [:]
-        cableKeymapNote = nil
-        cableResult = nil
     }
 
-    /// Identity first, then the battery every 300 s (60 s while charging, `BatteryPolling`) and,
-    /// for a listed model, the lighting and the per-key colours once (again after a save that
-    /// could not be confirmed; a confirmed save brings its own reread) and the keymap once.
-    /// Wakes every 30 s, so whatever has not been read yet (or failed, e.g. while the user
-    /// typed) is tried again within 30 s.
-    private func runCable(_ writer: CableLightingWriter, _ current: Int) async {
-        var lastBattery: ContinuousClock.Instant?
-        while current == cableGeneration, !Task.isCancelled {
-            if cableIdentity == nil { await identifyCable(writer, current) }
-            guard current == cableGeneration else { return }
-            if lastBattery.map({ ContinuousClock.now - $0 >= cablePollInterval }) ?? true,
-               await pollCableBattery(writer, current) {
-                lastBattery = .now
-            }
-            guard current == cableGeneration else { return }
-            if cableModelWritable, cableLighting == nil { await readCableLighting(writer, current) }
-            guard current == cableGeneration else { return }
-            if cableModelWritable, cableKeymap == nil || cablePerKey == nil { await readCablePerKey(writer, current) }
-            do { try await Task.sleep(for: Self.cableIdentifyRetry) } catch { return }
-        }
-    }
-
-    private func identifyCable(_ writer: CableLightingWriter, _ current: Int) async {
-        do {
-            let identity = try await writer.identify()
-            guard current == cableGeneration else { return }
-            cableIdentity = identity
-            cableMessage = ModelCatalog.model(for: identity.code) == nil
-                ? "Modelo desconocido por cable · código \(identity.code.hex)" : nil
-        } catch CableError.userTyping {
-            // Tried again on the next round, without a message.
-        } catch {
-            failCable(error, current)
-        }
-    }
-
-    private func readCableLighting(_ writer: CableLightingWriter, _ current: Int) async {
-        do {
-            let read = try await writer.read()
-            guard current == cableGeneration, !cableBusy else { return }
-            cableLighting = LightingSummary.parse(read.block, palette: read.palette)
-        } catch CableError.userTyping {
-            // Tried again on the next round.
-        } catch {
-            failCable(error, current)
-        }
-    }
-
-    /// The keymap (0x83), only once per connection, then the per-key colours (0x86).
-    private func readCablePerKey(_ writer: CableLightingWriter, _ current: Int) async {
-        do {
-            if cableKeymap == nil {
-                let keymap = try await writer.readKeymap()
-                guard current == cableGeneration else { return }
-                cableKeymap = keymap
-                cableKeyMaps = Dictionary(uniqueKeysWithValues: PhysicalLayout.allCases.compactMap { physical in
-                    KeyIndexMap.parse(keymap, physical: physical).map { (physical, $0) }
-                })
-                cableKeymapNote = KeyIndexMap.note(for: keymap)
-            }
-            let colors = try await writer.readPerKey()
-            guard current == cableGeneration, !cableBusy else { return }
-            cablePerKey = colors
-        } catch CableError.userTyping {
-            // Tried again on the next round.
-        } catch {
-            failCable(error, current)
-        }
-    }
-
-    /// Whether the battery was read. Only once identified as a model in the catalog (the gate
-    /// refuses 0x87 before); skipped while a save runs (the writer would queue it behind the
-    /// save anyway).
-    private func pollCableBattery(_ writer: CableLightingWriter, _ current: Int) async -> Bool {
-        guard !cableBusy, cableModel != nil else { return false }
-        do {
-            let (status, raw) = try await writer.readBatteryReply()
-            guard current == cableGeneration else { return false }
-            diagnosticsLog.appendCableBattery(raw)
-            diagnostics = diagnosticsLog.lines
-            cableBattery = status
-            if recordBattery(status, identity: cableIdentity, model: cableModel, remeasured: cableRemeasure) {
-                cableRemeasure = false
-            }
-            if cableModel != nil { cableMessage = nil }
-            if let alert = alertPolicy.evaluate(status) { Notifier.send(alert) }
-            return true
-        } catch CableError.userTyping {
-            return false  // tried again in 30 s
-        } catch {
-            failCable(error, current)
-            return false
-        }
-    }
-
-    private func failCable(_ error: any Error, _ current: Int) {
-        guard current == cableGeneration, !(error is CancellationError) else { return }
-        cableMessage = ErrorText.message(for: error)
+    private func cableBatteryRead(_ status: BatteryStatus, raw: [UInt8], remeasured: Bool,
+                                  on connection: CableConnection) {
+        guard connection === cable else { return }
+        diagnosticsLog.appendCableBattery(raw)
+        diagnostics = diagnosticsLog.lines
+        recordBattery(status, identity: connection.identity, model: connection.model, remeasured: remeasured)
+        if let alert = alertPolicy.evaluate(status) { Notifier.send(alert) }
     }
 
     // MARK: - Recognised keyboards and battery history
-
-    /// The first recognised keyboard, only while neither the receiver nor the cable has one:
-    /// no receiver, or no permission with no receiver seen (nothing to open anyway).
-    private var recognizedState: KeyboardState? {
-        guard let keyboard = recognizedKeyboards.first,
-              receiverState == .noReceiver || (receiverState == .noPermission && receiverID == nil)
-        else { return nil }
-        return .recognized(keyboard.name, wireless: keyboard.wireless)
-    }
-
-    /// Every 60 s while the cable battery charges, 300 s otherwise (`BatteryPolling`).
-    private var cablePollInterval: Duration { BatteryPolling.cableInterval(cableBattery) }
 
     /// Offers every reading, repeats included, to its keyboard's history (its own rule decides
     /// what is stored; a cable re-measure may teach the model's charge rate), moves the battery
