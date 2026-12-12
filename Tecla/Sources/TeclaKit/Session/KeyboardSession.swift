@@ -1,3 +1,5 @@
+import Synchronization
+
 public enum SessionError: Error, Equatable {
     case noResponse, deviceError, disconnected, userTyping
     case blocked(SafetyError)
@@ -14,7 +16,10 @@ public enum SessionEvent: Sendable, Equatable {
 
 /// Talks to the keyboard behind the receiver: one request at a time in call order, every
 /// outgoing report through `SafetyGate`, nothing sent while the user types, and every pending
-/// or later request failing with `.disconnected` once the input stream ends.
+/// or later request failing with `.disconnected` once the input stream ends (`events` ends too).
+///
+/// A cancelled caller never transmits: it leaves the queue, or stops waiting for its reply, at
+/// once and throws `CancellationError`.
 public actor KeyboardSession {
     public nonisolated let events: AsyncStream<SessionEvent>
     public private(set) var identity: Identity?
@@ -24,15 +29,19 @@ public actor KeyboardSession {
     private let idle: any KeyIdleProvider
     private let timing: SessionTiming
     private let eventSink: AsyncStream<SessionEvent>.Continuation
+    /// The task reading `inputReports`; set once in `init` (after `self` escapes, hence the
+    /// lock rather than an isolated property) and cancelled in `deinit`.
+    private let consumer = Mutex<Task<Void, Never>?>(nil)
 
     // FIFO of public requests: `busy` while one runs, later callers wait here in order.
+    // A waiter is resumed with `true` when handed the turn, `false` when withdrawn on cancel.
     private var busy = false
-    private var queue: [CheckedContinuation<Void, Never>] = []
+    private var queue: [(ticket: UInt64, waiter: CheckedContinuation<Bool, Never>)] = []
 
     private var disconnected = false
     private var lastSend: ContinuousClock.Instant?
     private var pending: Pending?
-    private var nextRequestID: UInt64 = 0
+    private var lastID: UInt64 = 0
     /// From each send until its caller is ready, incoming frames wait here, so a reply never
     /// races ahead of its `.sent` event or of the request that waits for it.
     private var holding = false
@@ -47,23 +56,27 @@ public actor KeyboardSession {
         // Bounded so a session nobody listens to does not grow without limit.
         (events, eventSink) = AsyncStream.makeStream(of: SessionEvent.self, bufferingPolicy: .bufferingNewest(1024))
         let reports = transport.inputReports
-        Task { [weak self] in
+        let task = Task { [weak self] in
             for await raw in reports {
                 guard let self else { return }
                 await self.receive(raw)
             }
             await self?.inputEnded()
         }
+        consumer.withLock { $0 = task }
     }
 
-    deinit { eventSink.finish() }
+    deinit {
+        consumer.withLock { $0?.cancel() }
+        eventSink.finish()
+    }
 
     /// Asks for the model code: up to 2 attempts of `identityTimeout`.
     public func identify() async throws -> Identity {
-        await acquire()
+        try await acquire()
         defer { release() }
         for _ in 0..<2 {
-            guard case .frame(let reply)? = try await exchange(Request.identity, timeout: timing.identityTimeout)
+            guard case .frame(let reply) = try await exchange(Request.identity, timeout: timing.identityTimeout)
             else { continue }
             guard let found = Identity.parse(reply) else { throw SessionError.deviceError }
             identity = found
@@ -74,24 +87,28 @@ public actor KeyboardSession {
 
     /// One attempt of `replyTimeout`; some models never answer (their level comes from 0x0A notices).
     public func readBattery() async throws -> BatteryStatus {
-        await acquire()
+        try await acquire()
         defer { release() }
-        guard case .frame(let reply)? = try await exchange(Request.battery, timeout: timing.replyTimeout)
+        guard case .frame(let reply) = try await exchange(Request.battery, timeout: timing.replyTimeout)
         else { throw SessionError.noResponse }
         guard let status = BatteryStatus.fromBatteryReply(reply) else { throw SessionError.deviceError }
         return status
     }
 
-    /// Up to 3 whole requests while the burst stays incomplete after `burstTimeout`.
+    /// `.noResponse` at once if no packet arrives within `replyTimeout` (a sleeping keyboard is
+    /// not poked again). If some packets arrive but the burst is still incomplete after
+    /// `burstTimeout`, the whole block is requested again, up to 3 requests in all.
     public func readBlock(_ block: Block, layer: UInt8 = 0) async throws -> [UInt8] {
         // The frame's sub field is a nibble; anything larger could not be built.
         guard layer <= 0x0F else { throw SessionError.blocked(.frameShapeNotAllowed(command: block.readCommand)) }
-        await acquire()
+        try await acquire()
         defer { release() }
         let request = Request.read(block, layer: layer)
         for _ in 0..<3 {
-            if case .burst(let data)? = try await exchange(request, timeout: timing.burstTimeout, burstLength: block.length) {
-                return data
+            switch try await exchange(request, timeout: timing.replyTimeout, burst: (block.length, timing.burstTimeout)) {
+            case .burst(let data): return data
+            case .incompleteBurst: continue
+            case .silence, .frame: throw SessionError.noResponse
             }
         }
         throw SessionError.noResponse
@@ -99,7 +116,7 @@ public actor KeyboardSession {
 
     /// Sends without expecting a reply.
     public func sendLive(_ frame: ReceiverFrame) async throws {
-        await acquire()
+        try await acquire()
         defer { release() }
         try await transmit(frame)
         stopHolding()
@@ -110,58 +127,101 @@ public actor KeyboardSession {
 
     // MARK: - Queue
 
-    private func acquire() async {
+    /// Takes the turn, in call order. A caller cancelled before getting it throws
+    /// `CancellationError` without the turn (so it must not `release()`).
+    private func acquire() async throws {
+        try Task.checkCancellation()
         guard busy else {
             busy = true
             return
         }
-        await withCheckedContinuation { queue.append($0) }
+        let ticket = makeID()
+        let granted = await withTaskCancellationHandler {
+            await withCheckedContinuation { queue.append((ticket, $0)) }
+        } onCancel: {
+            Task { await self.withdraw(ticket) }
+        }
+        guard granted else { throw CancellationError() }
     }
 
     private func release() {
-        if queue.isEmpty { busy = false } else { queue.removeFirst().resume() }
+        if queue.isEmpty { busy = false } else { queue.removeFirst().waiter.resume(returning: true) }
+    }
+
+    private func withdraw(_ ticket: UInt64) {
+        guard let index = queue.firstIndex(where: { $0.ticket == ticket }) else { return }  // already has the turn
+        queue.remove(at: index).waiter.resume(returning: false)
+    }
+
+    private func makeID() -> UInt64 {
+        lastID &+= 1
+        return lastID
     }
 
     // MARK: - Sending
 
-    private enum Reply { case frame(ReceiverFrame), burst([UInt8]) }
-    private enum Outcome { case reply(Reply), timedOut, failed(SessionError) }
+    private enum Answer { case frame(ReceiverFrame), burst([UInt8]), silence, incompleteBurst }
+    private enum Outcome { case answer(Answer), failed(any Error) }
 
     private struct Pending {
         let id: UInt64
         let command: UInt8
         var assembler: BurstAssembler?
+        /// Some frame of the answer has arrived.
+        var heardFrom = false
         let waiter: CheckedContinuation<Outcome, Never>
-        let timer: Task<Void, Never>
+        var timers: [Task<Void, Never>] = []
     }
 
-    /// Sends `request` and waits up to `timeout` for its reply: a burst of `burstLength` bytes,
-    /// or a single frame. Returns nil on timeout.
-    private func exchange(_ request: ReceiverFrame, timeout: Duration, burstLength: Int? = nil) async throws -> Reply? {
+    /// Sends `request` and waits for its answer: a single frame, or a `burst` of `length` bytes.
+    /// Nothing within `timeout` gives `.silence`; a burst begun but not complete within
+    /// `burst.timeout` (counted from the send) gives `.incompleteBurst`.
+    private func exchange(_ request: ReceiverFrame, timeout: Duration,
+                          burst: (length: Int, timeout: Duration)? = nil) async throws -> Answer {
         try await transmit(request)
-        let outcome = await withCheckedContinuation { waiter in
-            nextRequestID &+= 1
-            let id = nextRequestID
-            let timer = Task { [weak self] in
-                guard (try? await Task.sleep(for: timeout)) != nil else { return }
-                await self?.finish(id, .timedOut)
+        let id = makeID()
+        let outcome = await withTaskCancellationHandler {
+            await withCheckedContinuation { waiter in
+                var waiting = Pending(id: id, command: request.command, waiter: waiter)
+                waiting.timers.append(expiry(of: id, after: timeout, final: false))
+                if let burst {
+                    waiting.assembler = BurstAssembler(command: request.command, expectedLength: burst.length)
+                    waiting.timers.append(expiry(of: id, after: burst.timeout, final: true))
+                }
+                pending = waiting
+                stopHolding()  // replies that arrived during the send
+                if disconnected { finish(id, .failed(SessionError.disconnected)) }
             }
-            pending = Pending(id: id, command: request.command,
-                              assembler: burstLength.map { BurstAssembler(command: request.command, expectedLength: $0) },
-                              waiter: waiter, timer: timer)
-            stopHolding()  // replies that arrived during the send
-            if disconnected { finish(id, .failed(.disconnected)) }
+        } onCancel: {
+            Task { await self.finish(id, .failed(CancellationError())) }
         }
         switch outcome {
-        case .reply(let reply): return reply
-        case .timedOut: return nil
+        case .answer(let answer): return answer
         case .failed(let error): throw error
+        }
+    }
+
+    private func expiry(of id: UInt64, after delay: Duration, final: Bool) -> Task<Void, Never> {
+        Task { [weak self] in
+            guard (try? await Task.sleep(for: delay)) != nil else { return }
+            await self?.expire(id, final: final)
+        }
+    }
+
+    /// Silence ends the wait at any deadline; a partly received burst only at the final one.
+    private func expire(_ id: UInt64, final: Bool) {
+        guard let waiting = pending, waiting.id == id else { return }
+        if !waiting.heardFrom {
+            finish(id, .answer(.silence))
+        } else if final {
+            finish(id, .answer(.incompleteBurst))
         }
     }
 
     /// Gate, command gap and idle wait, then the send. Returns with incoming frames held:
     /// the caller must call `stopHolding()`.
     private func transmit(_ frame: ReceiverFrame) async throws {
+        try Task.checkCancellation()
         try ensureConnected()
         let bytes = frame.encoded()
         do {
@@ -171,6 +231,7 @@ public actor KeyboardSession {
         }
         try await waitForCommandGap()
         try await waitUntilIdle()  // last, so typing during the gap still holds the send back
+        try Task.checkCancellation()
         holding = true
         do {
             try await transport.send(bytes)
@@ -219,34 +280,43 @@ public actor KeyboardSession {
         let frames = held
         held.removeAll()
         for (frame, raw) in frames { process(frame, raw: raw) }
+        endEventsIfUnplugged()
     }
 
     private func process(_ frame: ReceiverFrame, raw: [UInt8]) {
         eventSink.yield(.frame(raw))
         if let status = BatteryStatus.fromNotice(frame) { eventSink.yield(.battery(status)) }
-        guard var request = pending, frame.command == request.command else { return }
-        if frame.isError { return finish(request.id, .failed(.deviceError)) }
-        guard var assembler = request.assembler else { return finish(request.id, .reply(.frame(frame))) }
+        guard var waiting = pending, frame.command == waiting.command else { return }
+        if frame.isError { return finish(waiting.id, .failed(SessionError.deviceError)) }
+        guard var assembler = waiting.assembler else { return finish(waiting.id, .answer(.frame(frame))) }
         switch assembler.add(frame) {
         case .incomplete:
-            request.assembler = assembler
-            pending = request
-        case .complete(let data): finish(request.id, .reply(.burst(data)))
-        case .deviceError: finish(request.id, .failed(.deviceError))
+            waiting.assembler = assembler
+            waiting.heardFrom = true
+            pending = waiting
+        case .complete(let data): finish(waiting.id, .answer(.burst(data)))
+        case .deviceError: finish(waiting.id, .failed(SessionError.deviceError))
         }
     }
 
-    /// Resumes request `id` exactly once; later calls for it (timer, reply, disconnect) do nothing.
+    /// Resumes request `id` exactly once; later calls for it (timers, reply, disconnect,
+    /// cancellation) do nothing.
     private func finish(_ id: UInt64, _ outcome: Outcome) {
-        guard let request = pending, request.id == id else { return }
+        guard let waiting = pending, waiting.id == id else { return }
         pending = nil
-        request.timer.cancel()
-        request.waiter.resume(returning: outcome)
+        waiting.timers.forEach { $0.cancel() }
+        waiting.waiter.resume(returning: outcome)
     }
 
     private func inputEnded() {
         disconnected = true
-        if let request = pending { finish(request.id, .failed(.disconnected)) }
+        if let waiting = pending { finish(waiting.id, .failed(SessionError.disconnected)) }
+        endEventsIfUnplugged()
+    }
+
+    /// After unplug, `events` ends once no held frame is left to report.
+    private func endEventsIfUnplugged() {
+        if disconnected && !holding { eventSink.finish() }
     }
 }
 

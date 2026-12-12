@@ -30,15 +30,23 @@ private func identifiedSession() async throws -> (FakeTransport, KeyboardSession
     return (fake, session)
 }
 
+/// Reply to 0x4A: 95 %, not charging (Task 2).
+private let battery95 = frame([0x13,0x4A,0x01,0x00,0x02,0x5F,0x01], sum: 0xC0)
+
 private actor EventLog {
     private(set) var events: [SessionEvent] = []
+    private(set) var finished = false
     func append(_ event: SessionEvent) { events.append(event) }
+    func finish() { finished = true }
 }
 
-/// Collects every event the session emits.
+/// Collects every event the session emits, and notes when the stream ends.
 private func record(_ session: KeyboardSession) -> EventLog {
     let log = EventLog()
-    Task { for await event in session.events { await log.append(event) } }
+    Task {
+        for await event in session.events { await log.append(event) }
+        await log.finish()
+    }
     return log
 }
 
@@ -212,6 +220,76 @@ private func waitUntil(_ condition: () async -> Bool) async throws {
     _ = try await session.identify()
     try await session.sendLive(red)
     #expect(fake.sent == [Request.identity.encoded(), red.encoded()])
+}
+
+@Test func silentBlockReadIsNoResponseWithoutRetry() async throws {
+    let (fake, session) = try await identifiedSession()
+    let start = ContinuousClock.now
+    await #expect(throws: SessionError.noResponse) { try await session.readBlock(.lighting) }
+    let elapsed = ContinuousClock.now - start
+    #expect(fake.sent == [Request.identity.encoded(), Request.read(.lighting).encoded()])  // asked once
+    #expect(elapsed >= .milliseconds(500) && elapsed < .seconds(1))  // replyTimeout, not burstTimeout (2 s)
+}
+
+@Test func eventsFinishOnUnplug() async throws {
+    let (fake, session) = makeSession()
+    let log = record(session)
+    fake.push(notice73)
+    fake.unplug()
+    try await waitUntil { await log.finished }
+    #expect(await log.events == [.frame(notice73), notice73Event])
+}
+
+@Test func cancelledQueuedRequestNeverSends() async throws {
+    let (fake, session) = try await identifiedSession()
+    let packets = burst(0x44, lightingData)
+    let inFlight = Task { try await session.readBlock(.lighting) }
+    try await waitUntil { fake.sent.count == 2 }
+    fake.push(packets[0])
+    let queued = Task { try await session.readBlock(.macros) }
+    try await waitUntil { await session.queuedRequests == 1 }
+    queued.cancel()
+    await #expect(throws: CancellationError.self) { try await queued.value }
+    #expect(await session.queuedRequests == 0)  // left the queue while the first read was still in flight
+    packets.dropFirst().forEach(fake.push)
+    #expect(try await inFlight.value == lightingData)
+    fake.autoReply[0x4A] = [battery95]
+    #expect(try await session.readBattery() == BatteryStatus(percent: 95, isCharging: false))
+    #expect(fake.sent == [Request.identity.encoded(), Request.read(.lighting).encoded(), Request.battery.encoded()])
+}
+
+@Test func cancellingBurstWaitFreesQueue() async throws {
+    let (fake, session) = try await identifiedSession()
+    let reading = Task { try await session.readBlock(.lighting) }
+    try await waitUntil { fake.sent.count == 2 }
+    fake.push(burst(0x44, lightingData)[0])  // part of the burst: it would wait for burstTimeout, then re-send
+    fake.autoReply[0x4A] = [battery95]
+    let battery = Task { try await session.readBattery() }
+    try await waitUntil { await session.queuedRequests == 1 }
+    let cancelledAt = ContinuousClock.now
+    reading.cancel()
+    await #expect(throws: CancellationError.self) { try await reading.value }
+    #expect(try await battery.value == BatteryStatus(percent: 95, isCharging: false))
+    #expect(ContinuousClock.now - cancelledAt < .milliseconds(200))  // burstTimeout is 2 s
+    #expect(fake.sent == [Request.identity.encoded(), Request.read(.lighting).encoded(), Request.battery.encoded()])
+}
+
+@Test func cancelWhileWaitingForKeysNeverSends() async throws {
+    let (polls, polled) = AsyncStream.makeStream(of: Void.self)
+    let idle = FakeIdle(live: {
+        polled.yield()
+        return (true, 0)
+    })
+    let (fake, session) = makeSession(idle: idle)
+    fake.autoReply[0x05] = [f99ProIdentity]
+    let identifying = Task { try await session.identify() }
+    var poll = polls.makeAsyncIterator()
+    _ = await poll.next()  // now inside the idle wait
+    let cancelledAt = ContinuousClock.now
+    identifying.cancel()
+    await #expect(throws: CancellationError.self) { try await identifying.value }
+    #expect(ContinuousClock.now - cancelledAt < .milliseconds(100))  // idleGiveUp is 0.3 s
+    #expect(fake.sent.isEmpty)
 }
 
 @Test func readBlockLayerOutOfRangeIsBlocked() async throws {
