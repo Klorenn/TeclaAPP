@@ -1,0 +1,87 @@
+import Testing
+@testable import TeclaKit
+
+private func normalized(_ bytes: [UInt8]) -> [UInt8]? {
+    bytes.withUnsafeBufferPointer { InputReport.normalized($0) }
+}
+
+@Test func inputReportsBecomeTwentyBytesWithReportID() {
+    let full = frame([0x13, 0x0A, 0x01, 0x00, 0x03, 0x00, 0x57, 0x00], sum: 0x78)
+    #expect(normalized(full) == full)
+    #expect(normalized(Array(full.dropFirst())) == full)          // 19 bytes: 0x13 put in front
+    var keystroke = full
+    keystroke[0] = 0x04
+    #expect(normalized(keystroke) == nil)                         // 20 bytes not starting with 0x13
+    #expect(normalized([]) == nil)
+    #expect(normalized(Array(full.dropFirst(2))) == nil)          // 18
+    #expect(normalized(full + [0]) == nil)                        // 21
+    #expect(normalized([UInt8](repeating: 0x13, count: 64)) == nil)
+}
+
+@Test func matchingDictionaries() {
+    #expect(DeviceMatching.dictionaries == [
+        ["VendorID": 0x3554, "ProductID": 0xFA09, "DeviceUsagePage": 0xFF02, "DeviceUsage": 0x02],
+        ["VendorID": 0x3554, "ProductID": 0xFA09, "DeviceUsagePage": 0xFF00, "DeviceUsage": 0x01],
+        ["VendorID": 0x258A, "ProductID": 0x010C, "DeviceUsagePage": 0xFF00],
+    ])
+}
+
+@Test func classifiesInterfaces() {
+    // Receiver interface 1: vendor collection next to keyboard, consumer, system and mouse.
+    let receiver = DeviceMatching.classify(vendorID: 0x3554, productID: 0xFA09, usagePairs: [
+        (0x01, 0x06), (0x0C, 0x01), (0x01, 0x80), (0x01, 0x02), (0xFF02, 0x02), (0xFF04, 0x01)])
+    #expect(receiver?.kind == .receiver && receiver?.usagePage == 0xFF02 && receiver?.usage == 0x02)
+    let alternative = DeviceMatching.classify(vendorID: 0x3554, productID: 0xFA09, usagePairs: [(0xFF00, 0x01)])
+    #expect(alternative?.kind == .receiver && alternative?.usagePage == 0xFF00 && alternative?.usage == 0x01)
+    // Both pairs on one interface: 0xFF02 wins.
+    let both = DeviceMatching.classify(vendorID: 0x3554, productID: 0xFA09, usagePairs: [(0xFF00, 0x01), (0xFF02, 0x02)])
+    #expect(both?.usagePage == 0xFF02)
+    // Cable as seen in ioreg: 0xFF00 is not the primary usage.
+    let cable = DeviceMatching.classify(vendorID: 0x258A, productID: 0x010C, usagePairs: [
+        (0x01, 0x80), (0x0C, 0x01), (0xFF00, 0x01), (0x01, 0x06), (0x01, 0x02), (0x01, 0x01)])
+    #expect(cable?.kind == .cable && cable?.usagePage == 0xFF00 && cable?.usage == 0x01)
+
+    #expect(DeviceMatching.classify(vendorID: 0x3554, productID: 0xFA09, usagePairs: [(0x01, 0x06)]) == nil)
+    #expect(DeviceMatching.classify(vendorID: 0x3554, productID: 0xFA09, usagePairs: [(0xFF02, 0x01)]) == nil)
+    #expect(DeviceMatching.classify(vendorID: 0x3554, productID: 0xFA09, usagePairs: [(0xFF04, 0x02)]) == nil)
+    #expect(DeviceMatching.classify(vendorID: 0x3554, productID: 0xF517, usagePairs: [(0xFF02, 0x02)]) == nil)
+    #expect(DeviceMatching.classify(vendorID: 0x04D9, productID: 0xFC7A, usagePairs: [(0xFF00, 0x01)]) == nil)
+    #expect(DeviceMatching.classify(vendorID: 0x258A, productID: 0x010C, usagePairs: [(0x01, 0x06)]) == nil)
+}
+
+@Test func deviceListLine() {
+    let receiver = DeviceInfo(kind: .receiver, vendorID: 0x3554, productID: 0xFA09, usagePage: 0xFF02, usage: 0x02,
+                              product: "2.4G Wireless Receiver", registryID: 42)
+    #expect(receiver.description == "receiver 3554:FA09 page FF02 usage 02 \"2.4G Wireless Receiver\"")
+    let cable = DeviceInfo(kind: .cable, vendorID: 0x258A, productID: 0x010C, usagePage: 0xFF00, usage: 0x01,
+                           product: "Gaming Keyboard", registryID: 7)
+    #expect(cable.description == "cable 258A:010C page FF00 usage 01 \"Gaming Keyboard\"")
+}
+
+@Test func ioKitErrorHex() {
+    #expect(IOKitError.notPermitted.code == Int32(bitPattern: 0xE00002E2))
+    #expect(IOKitError.notPermitted.hex == "0xE00002E2")
+    #expect(IOKitError(code: 5).hex == "0x00000005")
+}
+
+@Test func spanishErrorTexts() {
+    #expect(ErrorText.message(for: SessionError.noResponse)
+            == "El teclado no responde: puede estar dormido o apagado. Pulsa una tecla y vuelve a intentarlo.")
+    #expect(ErrorText.message(for: SessionError.deviceError) == "El teclado contestó con un error.")
+    #expect(ErrorText.message(for: SessionError.disconnected) == "El receptor se ha desconectado.")
+    #expect(ErrorText.message(for: SessionError.userTyping)
+            == "No se envió nada porque se estaba usando el teclado. Vuelve a intentarlo sin tocarlo.")
+    #expect(ErrorText.message(for: SessionError.blocked(.malformedFrame))
+            == "Bloqueado por seguridad: la trama no tiene 20 bytes con 0x13 delante y la suma correcta.")
+    #expect(ErrorText.message(for: SessionError.blocked(.commandNotAllowed(command: 0x06, channel: .receiver)))
+            == "Bloqueado por seguridad: el comando 0x06 no está permitido por el receptor.")
+    #expect(ErrorText.message(for: SafetyError.commandNotAllowed(command: 0x88, channel: .cable))
+            == "Bloqueado por seguridad: el comando 0x88 no está permitido por el cable.")
+    #expect(ErrorText.message(for: SessionError.blocked(.frameShapeNotAllowed(command: 0x41)))
+            == "Bloqueado por seguridad: la trama del comando 0x41 no tiene la forma permitida.")
+    #expect(ErrorText.message(for: IOKitError.notPermitted)
+            == "Falta permiso de Monitorización de entrada: Ajustes del Sistema → Privacidad y seguridad → Monitorización de entrada.")
+    #expect(ErrorText.message(for: IOKitError(code: Int32(bitPattern: 0xE00002D9)))
+            == "Error de IOKit 0xE00002D9 al hablar con el receptor.")
+    #expect(ErrorText.message(for: CancellationError()) == "Operación cancelada.")
+}
