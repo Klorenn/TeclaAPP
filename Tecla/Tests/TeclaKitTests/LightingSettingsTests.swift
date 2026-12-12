@@ -77,6 +77,33 @@ func syntheticBlock(marker: Int = 56, second: Int? = nil, mode: Int = 5, entry: 
     #expect(LightingSettings.marker(in: []) == nil)
 }
 
+/// Byte 23 is always 0xFF and byte 24 is the sleep time: with a sleep time of 0xFF or 0xF0 the
+/// pair 23–24 looks like the marker. The search starts at byte 25.
+@Test func markerSearchStartsAfterTheSleepTime() throws {
+    for sleep: UInt8 in [0xFF, 0xF0] {
+        var block = realF99ProBlock
+        #expect(block[23] == 0xFF)
+        block[24] = sleep
+        #expect(LightingSettings.marker(in: block) == 58, "byte 24 = \(sleep)")
+        let settings = try #require(LightingSettings.parse(block))
+        #expect(settings == LightingSettings(mode: 13, brightness: 9, speed: 3, multicolor: true))
+        // A write keeps byte 24 and goes to the entry after the real marker.
+        let written = try LightingSettings(mode: 1, brightness: 5, speed: 0, multicolor: false).applied(to: block)
+        #expect(written[24] == sleep && written[58] == 5 && written[59] == 0x00)
+    }
+    // A pair that starts at 24 or before never counts; one at 25 does.
+    var early = [UInt8](repeating: 0, count: 128)
+    early[0] = 0xFF
+    early[1] = 0xFF
+    early[24] = 0xFF
+    early[25] = 0xF0
+    #expect(LightingSettings.marker(in: early) == nil)
+    early[25] = 0xFF  // 24–25 is FF FF too, and still does not count
+    #expect(LightingSettings.marker(in: early) == nil)
+    early[26] = 0xF0  // 25–26 is FF F0
+    #expect(LightingSettings.marker(in: early) == 27)
+}
+
 @Test func parseSyntheticBlocks() throws {
     let five = try #require(LightingSettings.parse(syntheticBlock(mode: 5, entry: (7, 0x37))))
     #expect(five == LightingSettings(mode: 5, brightness: 7, speed: 3, multicolor: true))

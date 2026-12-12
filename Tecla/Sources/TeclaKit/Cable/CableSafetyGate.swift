@@ -5,21 +5,24 @@ public enum CableSafetyError: Error, Equatable, Sendable {
     case cableCommandNotAllowed(command: UInt8)
     /// An allowed command whose header or padding is not exactly the allowed shape.
     case frameShapeNotAllowed(command: UInt8)
-    /// A lighting, per-key or keymap read or write without a cable identity of a model in
-    /// `writableModels`.
+    /// The battery before a cable identity of a model in the catalog, or a lighting, per-key or
+    /// keymap read or write without a cable identity of a model in `writableModels`.
     case modelNotAllowed(command: UInt8)
 }
 
 /// Every frame sent by cable passes this gate. Default is deny: only nine exact shapes, byte by
-/// byte (PCH §4.1, §10, §5.1, §7.9.2, §6.4, §7.9.3, §8.1–8.2; CPT §2.4), and all but identity
-/// and battery only for a model whose HUB effect list is the F99 Pro's (PCH §7.2). The keymap is
-/// read (layer 0 only) and never written. The receiver's `SafetyGate` is separate.
+/// byte (PCH §4.1, §10, §5.1, §7.9.2, §6.4, §7.9.3, §8.1–8.2; CPT §2.4). Before the identity only
+/// the identity request; the battery once the keyboard has identified as a model in the catalog;
+/// everything else only for a model whose HUB effect list is the F99 Pro's (PCH §7.2). The keymap
+/// is read (layer 0 only) and never written. The receiver's `SafetyGate` is separate.
 public enum CableSafetyGate {
     /// Identity, battery, read lighting, read palette, write lighting, write palette, read
     /// per-key colours, read keymap, write per-key colours.
     public static let allowedCommands: Set<UInt8> = [0x82, 0x87, 0x84, 0x8A, 0x04, 0x0A, 0x86, 0x83, 0x06]
     /// Allowed before the keyboard is identified, and for any model.
-    public static let commandsWithoutIdentity: Set<UInt8> = [0x82, 0x87]
+    public static let commandsWithoutIdentity: Set<UInt8> = [0x82]
+    /// Allowed once the keyboard has identified by cable as any model in `ModelCatalog`.
+    public static let commandsForAnyKnownModel: Set<UInt8> = [0x87]
     /// Models sharing the HUB effect list and block layout of the F99 Pro (PCH §7.2).
     public static let writableModels: Set<KeyboardModel> = [.f75, .f87, .f87Pro, .f99, .f99Pro]
 
@@ -27,8 +30,10 @@ public enum CableSafetyGate {
     public static func check(_ bytes: [UInt8], identity: ModelCode?) throws(CableSafetyError) {
         try checkShape(bytes)
         let command = bytes[1]
+        let model = identity.flatMap(ModelCatalog.model(for:))
         guard commandsWithoutIdentity.contains(command)
-              || identity.flatMap(ModelCatalog.model(for:)).map(writableModels.contains) == true
+              || (commandsForAnyKnownModel.contains(command) && model != nil)
+              || model.map(writableModels.contains) == true
         else { throw .modelNotAllowed(command: command) }
     }
 

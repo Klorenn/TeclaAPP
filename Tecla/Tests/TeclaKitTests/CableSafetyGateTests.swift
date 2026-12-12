@@ -23,11 +23,13 @@ private func frame(_ head: [UInt8]) -> [UInt8] {
 
 @Test func cableListsAreFixedLiterals() {
     #expect(CableSafetyGate.allowedCommands == [0x82, 0x87, 0x84, 0x8A, 0x04, 0x0A, 0x86, 0x83, 0x06])
-    #expect(CableSafetyGate.commandsWithoutIdentity == [0x82, 0x87])
+    #expect(CableSafetyGate.commandsWithoutIdentity == [0x82])
+    #expect(CableSafetyGate.commandsForAnyKnownModel == [0x87])
     #expect(CableSafetyGate.writableModels == [.f75, .f87, .f87Pro, .f99, .f99Pro])
 }
 
-/// The nine exact shapes pass for every listed model; identity and battery also without identity.
+/// The nine exact shapes pass for every listed model; identity also without identity, and the
+/// battery for any model in the catalog.
 @Test func cableExactShapesPass() throws {
     let all: [CableRequest] = [.identity, .battery, .readLighting, .readPalette, .writeLighting(block), .writePalette(palette),
                                .readPerKey, .readKeymap, .writePerKey(perKey)]
@@ -36,11 +38,11 @@ private func frame(_ head: [UInt8]) -> [UInt8] {
     }
     for code in [nil, h108, unknown] {
         try CableSafetyGate.check(CableRequest.identity.bytes, identity: code)
-        try CableSafetyGate.check(CableRequest.battery.bytes, identity: code)
     }
+    try CableSafetyGate.check(CableRequest.battery.bytes, identity: h108)
     // Literal frames, independent of `CableRequest`.
     try CableSafetyGate.check(frame([0x82, 0x01, 0x00, 0x01, 0x00, 0x06, 0x00]), identity: nil)
-    try CableSafetyGate.check(frame([0x87, 0x00, 0x00, 0x01, 0x00, 0x02, 0x00]), identity: nil)
+    try CableSafetyGate.check(frame([0x87, 0x00, 0x00, 0x01, 0x00, 0x02, 0x00]), identity: h108)
     try CableSafetyGate.check(frame([0x84, 0x00, 0x00, 0x01, 0x00, 0x80, 0x00]), identity: f99Pro)
     try CableSafetyGate.check(frame([0x8A, 0x00, 0x00, 0x01, 0x00, 0xE3, 0x01]), identity: f99Pro)
     try CableSafetyGate.check(frame([0x86, 0x00, 0x00, 0x01, 0x00, 0x7A, 0x01]), identity: f99Pro)
@@ -90,6 +92,37 @@ func cableEverythingElseRefused(command: UInt8) {
     if !allowed.contains(command) {
         #expect(throws: CableSafetyError.cableCommandNotAllowed(command: command)) {
             try CableSafetyGate.check(frame([command] + heads[2]), identity: f99Pro)
+        }
+    }
+}
+
+/// The battery (0x87) only after the keyboard has identified as a model in the catalog: never
+/// before the identity, nor for a code Tecla does not know.
+@Test func cableGateBatteryNeedsAKnownIdentity() {
+    for code in [nil, unknown] {
+        #expect(throws: CableSafetyError.modelNotAllowed(command: 0x87)) {
+            try CableSafetyGate.check(CableRequest.battery.bytes, identity: code)
+        }
+    }
+}
+
+/// Every command byte with every allowed header, before the identity and with a code Tecla does
+/// not know: only the identity request (0x82, with its own header) passes.
+@Test(arguments: Array(0...255).map(UInt8.init))
+func cableUnidentifiedSweepOnlyIdentityPasses(command: UInt8) {
+    let heads: [[UInt8]] = [[0x01, 0x00, 0x01, 0x00, 0x06, 0x00], [0x00, 0x00, 0x01, 0x00, 0x02, 0x00],
+                            [0x00, 0x00, 0x01, 0x00, 0x80, 0x00], [0x00, 0x00, 0x01, 0x00, 0xE3, 0x01],
+                            [0x00, 0x00, 0x00, 0x00, 0x00, 0x02], [0x00, 0x00, 0x01, 0x00, 0x7A, 0x01],
+                            [0x00, 0x00, 0x01, 0x00, 0xF8, 0x01]]
+    for code in [nil, unknown] {
+        for (index, head) in heads.enumerated() {
+            var bytes = frame([command] + head)
+            if command == 0x0A {
+                bytes[514] = 0x5A
+                bytes[515] = 0xA5
+            }
+            let passed = (try? CableSafetyGate.check(bytes, identity: code)) != nil
+            #expect(passed == (command == 0x82 && index == 0), "0x\(String(command, radix: 16)) \(String(describing: code))")
         }
     }
 }

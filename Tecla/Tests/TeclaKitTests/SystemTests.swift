@@ -134,4 +134,29 @@ private func normalized(_ bytes: [UInt8]) -> [UInt8]? {
 }
 
 /// Caps Lock's key state is the lock itself: it must never count as a key held.
-@Test func capsLockIsNotAKeyHeld() { #expect(SystemKeyIdle.ignoredKeyCodes.contains(0x39)) }
+@Test func capsLockIsNotAKeyHeld() {
+    #expect(SystemKeyIdle.ignoredKeyCodes.contains(0x39))
+    let capsOn = SystemKeyIdle(keyState: { $0 == 0x39 }, secondsSinceLastKeyEvent: { 0.1 })
+    #expect(!capsOn.anyKeyDown())
+}
+
+/// A key held with a key event in the last 30 s is a key held.
+@Test func freshHeldKeyIsBusy() {
+    for seconds in [0.0, 1, 29.9, 30] {
+        let idle = SystemKeyIdle(keyState: { $0 == 0x00 }, secondsSinceLastKeyEvent: { seconds })
+        #expect(idle.anyKeyDown(), "\(seconds) s")
+        #expect(idle.secondsSinceLastKeyEvent() == seconds)
+    }
+    #expect(!SystemKeyIdle(keyState: { _ in false }, secondsSinceLastKeyEvent: { 0 }).anyKeyDown())
+}
+
+/// A key state held with no key event for more than 30 s is stale (a key-up lost across sleep
+/// or a re-plug, a Sticky Keys latch, a virtual key, a key held at launch): it does not count,
+/// so sends are not blocked for ever.
+@Test func staleHeldKeyIsIdle() {
+    for seconds in [30.01, 31, 600, 86_400] {
+        let idle = SystemKeyIdle(keyState: { $0 == 0x38 || $0 == 0x7F }, secondsSinceLastKeyEvent: { seconds })
+        #expect(!idle.anyKeyDown(), "\(seconds) s")
+    }
+    #expect(SystemKeyIdle.staleAfter == 30)
+}

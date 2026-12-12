@@ -1,6 +1,6 @@
 public enum LightingSettingsError: Error, Equatable, Sendable {
     case wrongBlockLength(Int)
-    /// No `FF FF` or `FF F0` in the block (the HUB stops with «Configuration table is incorrect»).
+    /// No `FF FF` or `FF F0` from byte 25 on (the HUB stops with «Configuration table is incorrect»).
     case noMarker
     /// Brightness outside 0…9, speed outside 0…4, or a mode that is not 16 bits.
     case outOfRange
@@ -13,7 +13,8 @@ public enum LightingSettingsError: Error, Equatable, Sendable {
 /// and the cable (0x84).
 ///
 /// The effect table has no fixed offset: it starts two bytes after the first `FF FF` or `FF F0`
-/// (`c`), and effect `m` uses `[c+2m−2]` = brightness and `[c+2m−1]` = speed << 4 | colour nibble.
+/// from byte 25 on (`c`), and effect `m` uses `[c+2m−2]` = brightness and `[c+2m−1]` = speed << 4 |
+/// colour nibble.
 /// On the F99 Pro `c` is 58 (docs/datos-reales). Nibble 7 is multicolour; 0…6 pick one of the 7
 /// RGB slots of the mode's palette group.
 public struct LightingSettings: Equatable, Sendable {
@@ -47,10 +48,16 @@ public struct LightingSettings: Equatable, Sendable {
     public static let customMode = 277
     static let multicolorNibble = 7
 
-    /// `c`: two bytes after the first `FF FF` or `FF F0` (PCH §5.4), or `nil` if there is none.
+    /// Where the marker search starts: byte 23 is always 0xFF and byte 24 is the sleep time, so
+    /// a sleep time of 0xFF or 0xF0 would make 23–24 look like the marker.
+    static let markerSearchStart = 25
+
+    /// `c`: two bytes after the first `FF FF` or `FF F0` starting at byte 25 or later (PCH §5.4),
+    /// or `nil` if there is none.
     public static func marker(in block: [UInt8]) -> Int? {
-        guard block.count >= 2 else { return nil }
-        for i in 0 ..< block.count - 1 where block[i] == 0xFF && (block[i + 1] == 0xFF || block[i + 1] == 0xF0) {
+        guard block.count >= markerSearchStart + 2 else { return nil }
+        for i in markerSearchStart ..< block.count - 1
+        where block[i] == 0xFF && (block[i + 1] == 0xFF || block[i + 1] == 0xF0) {
             return i + 2
         }
         return nil

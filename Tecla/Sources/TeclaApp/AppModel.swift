@@ -608,6 +608,8 @@ final class AppModel {
             cableIdentity = identity
             cableMessage = ModelCatalog.model(for: identity.code) == nil
                 ? "Modelo desconocido por cable · código \(identity.code.hex)" : nil
+        } catch CableError.userTyping {
+            // Tried again on the next round, without a message.
         } catch {
             failCable(error, current)
         }
@@ -647,10 +649,11 @@ final class AppModel {
         }
     }
 
-    /// Whether the battery was read. Skipped while a save runs (the writer would queue it
-    /// behind the save anyway).
+    /// Whether the battery was read. Only once identified as a model in the catalog (the gate
+    /// refuses 0x87 before); skipped while a save runs (the writer would queue it behind the
+    /// save anyway).
     private func pollCableBattery(_ writer: CableLightingWriter, _ current: Int) async -> Bool {
-        guard !cableBusy else { return false }
+        guard !cableBusy, cableModel != nil else { return false }
         do {
             let (status, raw) = try await writer.readBatteryReply()
             guard current == cableGeneration else { return false }

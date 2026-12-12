@@ -52,8 +52,10 @@ public struct CableLighting: Equatable, Sendable {
 
 /// Talks to the keyboard over its cable, one call at a time in call order. Every frame passes
 /// `CableSafetyGate` with the identity read on this connection (one writer per connection),
-/// nothing is sent while the user types, SETs are ≥ 30 ms apart, and each GET follows its SET at
-/// once, without retries.
+/// SETs are ≥ 30 ms apart, and each GET follows its SET at once, without retries. Nothing is
+/// sent while the user types, up to and including the first write of a save: from there on a
+/// save never waits for, or gives up on, the typing (it would leave the keyboard half-written),
+/// and keeps only the 30 ms gap and the 100 ms settle times.
 ///
 /// Saving (`apply`) is read, back up, modify, write, reread: 0x84 and 0x8A; a backup of both
 /// (channel `cable`, never overwriting); 100 ms, 0x04; 100 ms, 0x0A only for a single colour that
@@ -70,6 +72,9 @@ public actor CableLightingWriter {
     public private(set) var lastConfirmedPerKey: PerKeyColors?
     /// SETs handed to the transport on this connection.
     private var setsStarted = 0
+    /// While the writes of a save run: `setsStarted` when they began. The typing is checked only
+    /// before the first of them.
+    private var writesBegan: Int?
     public var model: KeyboardModel? { identity.flatMap { ModelCatalog.model(for: $0.code) } }
     /// The identified model shares the F99 Pro's effect list and block layout.
     public var canWriteLighting: Bool { model.map(CableSafetyGate.writableModels.contains) ?? false }
@@ -108,7 +113,8 @@ public actor CableLightingWriter {
         return found
     }
 
-    /// Battery level and charging (`0x87`), with or without an identity.
+    /// Battery level and charging (`0x87`), once identified as a model in the catalog (the gate
+    /// refuses it before, with nothing sent).
     public func readBattery() async throws -> BatteryStatus {
         try await readBatteryReply().status
     }
@@ -316,11 +322,14 @@ public actor CableLightingWriter {
         return CableLighting(block: rereadBlock, palette: rereadPalette)
     }
 
-    /// Runs the writes of a save. Once a SET has been handed to the transport, any failure means
-    /// the keyboard may hold part of the change: `writeNotConfirmed` with the backup. Before that
-    /// (typing, cancelled) nothing was written, and the cause stands.
+    /// Runs the writes of a save. The typing is checked before the first SET only. Once a SET
+    /// has been handed to the transport, any failure means the keyboard may hold part of the
+    /// change: `writeNotConfirmed` with the backup. Before that (typing, cancelled) nothing was
+    /// written, and the cause stands.
     private func confirming<T>(backup folder: URL, _ body: () async throws -> T) async throws -> T {
         let setsBefore = setsStarted
+        writesBegan = setsBefore
+        defer { writesBegan = nil }
         do {
             return try await body()
         } catch {
@@ -386,7 +395,7 @@ public actor CableLightingWriter {
     }
 
     /// Gate, waits (30 ms since the last SET, `settle` since the last SET or GET finished, then
-    /// idle), and the SET.
+    /// idle, except after the first write of a save), and the SET.
     func send(_ request: CableRequest, settle: Duration = .zero) async throws {
         try Task.checkCancellation()
         let bytes = request.bytes
@@ -400,7 +409,8 @@ public actor CableLightingWriter {
         if let lastDoneAt { ready = max(ready, lastDoneAt + settle) }
         let wait = ready - clock.now()
         if wait > .zero { try await clock.sleep(for: wait) }
-        try await waitUntilIdle()  // last, so typing during the gap still holds the send back
+        // Last, so typing during the gap still holds the send back.
+        if writesBegan.map({ setsStarted == $0 }) ?? true { try await waitUntilIdle() }
         try Task.checkCancellation()
         lastSetAt = clock.now()
         setsStarted += 1

@@ -28,19 +28,29 @@ private func makeWriter(_ transport: FakeCableTransport, _ clock: VirtualClock, 
     let clock = VirtualClock()
     let transport = FakeCableTransport(clock: clock)
     let writer = makeWriter(transport, clock)
+    _ = try await writer.identify()
     let reply = try await writer.readBatteryReply()
     #expect(reply.status == BatteryStatus(percent: 88, isCharging: true))
     #expect(reply.raw == [0x58, 0x10])
 }
 
-@Test func cableBatteryNeedsNoIdentity() async throws {
+/// No 0x87 before the identity, nor after an identity Tecla does not know: refused before sending.
+@Test func cableBatteryNeedsAKnownIdentity() async throws {
     let clock = VirtualClock()
     let transport = FakeCableTransport(clock: clock)
     transport.batteryData = [100, 0x11]
     transport.longReplies = true
     let writer = makeWriter(transport, clock)
+    await #expect(throws: CableError.blocked(.modelNotAllowed(command: 0x87))) { try await writer.readBattery() }
+    #expect(transport.calls.isEmpty)
+    transport.modelCode = [0x03, 0x00, 0x00, 0x00, 0x00, 0x65]  // not in the catalog
+    _ = try await writer.identify()
+    await #expect(throws: CableError.blocked(.modelNotAllowed(command: 0x87))) { try await writer.readBattery() }
+    #expect(transport.setCommands == [0x82])
+    transport.modelCode = [0x03, 0x00, 0x00, 0x00, 0x03, 0x7C]  // H108: in the catalog, not writable
+    _ = try await writer.identify()
     #expect(try await writer.readBattery() == BatteryStatus(percent: 100, isCharging: true, isFull: true))
-    #expect(transport.setCommands == [0x87])
+    #expect(transport.setCommands == [0x82, 0x82, 0x87])
 }
 
 @Test func cableGapCountsFromTheLastSet() async throws {
@@ -62,9 +72,9 @@ private func makeWriter(_ transport: FakeCableTransport, _ clock: VirtualClock, 
     let clock = VirtualClock()
     let transport = FakeCableTransport(clock: clock)
     let writer = makeWriter(transport, clock, idle: .typing(until: .seconds(1), on: clock))
-    _ = try await writer.readBattery()
+    _ = try await writer.identify()
     let first = try #require(transport.entries.first)
-    #expect(first.call == .set(0x87))
+    #expect(first.call == .set(0x82))
     // Not before 0.4 s after the last key; polled every 50 ms.
     #expect(first.at >= .milliseconds(1400) && first.at <= .milliseconds(1450))
 }
@@ -81,10 +91,12 @@ private func makeWriter(_ transport: FakeCableTransport, _ clock: VirtualClock, 
 @Test func cableWrongReplyIsAnError() async throws {
     let clock = VirtualClock()
     let transport = FakeCableTransport(clock: clock)
-    transport.replyOverride[0x82] = [0x06, 0x84, 0x00, 0x00, 0x01, 0x00, 0x06, 0x00, 0x03, 0x00, 0x00, 0x00, 0x01, 0x58]
     let writer = makeWriter(transport, clock)
+    transport.replyOverride[0x82] = [0x06, 0x84, 0x00, 0x00, 0x01, 0x00, 0x06, 0x00, 0x03, 0x00, 0x00, 0x00, 0x01, 0x58]
     await #expect(throws: CableError.unexpectedReply(command: 0x82)) { try await writer.identify() }
     #expect(await writer.identity == nil)
+    transport.replyOverride[0x82] = nil
+    _ = try await writer.identify()
     transport.replyOverride[0x87] = [0x06, 0x87, 0x00, 0x00, 0x01, 0x00, 0x02, 0x00, 0xC8, 0x00]  // 200 %
     await #expect(throws: CableError.unexpectedReply(command: 0x87)) { try await writer.readBattery() }
     transport.replyOverride[0x87] = [0x06, 0x87, 0x00, 0x00, 0x01, 0x00, 0x02, 0x00, 0x50]  // one byte short
@@ -107,9 +119,10 @@ private func makeWriter(_ transport: FakeCableTransport, _ clock: VirtualClock, 
 @Test func cableTransportErrorsBecomeCableErrors() async throws {
     let clock = VirtualClock()
     let transport = FakeCableTransport(clock: clock)
+    let writer = makeWriter(transport, clock)
+    _ = try await writer.identify()
     transport.failGet[0x82] = IOKitError.notOpen
     transport.failGet[0x87] = IOKitError(code: Int32(bitPattern: 0xE00002D9))
-    let writer = makeWriter(transport, clock)
     await #expect(throws: CableError.disconnected) { try await writer.identify() }
     await #expect(throws: CableError.transport(code: Int32(bitPattern: 0xE00002D9))) { try await writer.readBattery() }
     transport.failGet[0x87] = CableError.noResponse
@@ -121,11 +134,12 @@ private func makeWriter(_ transport: FakeCableTransport, _ clock: VirtualClock, 
     let clock = VirtualClock()
     let transport = FakeCableTransport(clock: clock)
     let writer = makeWriter(transport, clock)
+    _ = try await writer.identify()
     async let a = writer.identify()
     async let b = writer.readBattery()
     async let c = writer.readBattery()
     _ = try await (a, b, c)
-    #expect(transport.calls.count == 6)
+    #expect(transport.calls.count == 8)
     for (index, call) in transport.calls.enumerated() {
         #expect(call == (index.isMultiple(of: 2) ? transport.calls[index] : .get))
         if index.isMultiple(of: 2) { #expect(call != .get) }
@@ -705,8 +719,7 @@ private func escRed() throws -> PerKeyColors {
     #expect(!FileManager.default.fileExists(atPath: root.path))
 }
 
-/// Typing once the reads are done: nothing is written and nothing was saved. Typing after the
-/// change to 277: the 0x06 never goes out and the save is «not confirmed».
+/// Typing once the reads are done: nothing is written and nothing was saved.
 @Test func cablePerKeyWhileTyping() async throws {
     let clock = VirtualClock()
     let root = temporaryBackupRoot()
@@ -720,20 +733,63 @@ private func escRed() throws -> PerKeyColors {
     }
     #expect(transport.setCommands == [0x82, 0x86, 0x84, 0x8A])
     #expect(transport.perKey == originalPerKey)
+}
 
-    let later = FakeCableTransport(clock: clock, backupRoot: root)
-    let typingAfterMode = makeWriter(later, clock, root: root, idle: FakeIdle(live: {
-        later.setCommands.contains(0x04) ? (true, 0) : (false, 60)
-    }))
-    _ = try await typingAfterMode.identify()
-    do {
-        _ = try await typingAfterMode.applyPerKey(try escRed(), ensureCustomMode: true)
-        Issue.record("debía fallar")
-    } catch let CableError.writeNotConfirmed(_, mismatch) {
-        #expect(!mismatch)
+/// Typing that starts after the change to 277 (between the 0x04 and the 0x06) does not stop
+/// the save: the 0x06 goes out with the same waits as without typing, and the save is confirmed.
+@Test func cablePerKeyTypingAfterTheFirstWriteStillCompletes() async throws {
+    func run(typingAfterFirstWrite: Bool) async throws -> (FakeCableTransport, [Duration]) {
+        let clock = VirtualClock()
+        let root = temporaryBackupRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let transport = FakeCableTransport(clock: clock, backupRoot: root)
+        let idle = FakeIdle(live: {
+            typingAfterFirstWrite && transport.setCommands.contains(0x04) ? (true, 0) : (false, 60)
+        })
+        let writer = makeWriter(transport, clock, root: root, idle: idle)
+        _ = try await writer.identify()
+        let start = clock.now()
+        _ = try await writer.applyPerKey(try escRed(), ensureCustomMode: true)
+        let painted = try escRed()
+        #expect(await writer.lastConfirmedPerKey == painted)
+        return (transport, transport.entries.dropFirst(2).map { $0.at - start })
     }
-    #expect(later.setCommands == [0x82, 0x86, 0x84, 0x8A, 0x04])
-    #expect(later.perKey == originalPerKey)
+    let (typing, typingTimes) = try await run(typingAfterFirstWrite: true)
+    let (_, quietTimes) = try await run(typingAfterFirstWrite: false)
+    #expect(typing.setCommands == [0x82, 0x86, 0x84, 0x8A, 0x04, 0x84, 0x8A, 0x06, 0x86])
+    let painted = try escRed()
+    let custom = try customBlock()
+    #expect(typing.perKey == painted.bytes && typing.block == custom)
+    #expect(typingTimes == quietTimes)
+}
+
+/// Typing that starts between the 0x04 and the 0x0A of a lighting save, even a key held for
+/// good: the 0x0A and the rereads still go out, ≥ 30 ms and 100 ms apart as always, and the
+/// save is confirmed instead of being left half-written.
+@Test func cableTypingAfterTheFirstWriteStillCompletes() async throws {
+    let clock = VirtualClock()
+    let root = temporaryBackupRoot()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let transport = FakeCableTransport(clock: clock, backupRoot: root)
+    let idle = FakeIdle(live: { transport.setCommands.contains(0x04) ? (true, 0) : (false, 60) })
+    let writer = makeWriter(transport, clock, root: root, idle: idle)
+    _ = try await writer.identify()
+    clock.advance(by: .seconds(1))
+    let start = clock.now()
+    _ = try await writer.apply(LightingSettings(mode: 1, brightness: 5, speed: 0, multicolor: false),
+                               color: (0x10, 0x20, 0x30))
+    let entries = Array(transport.entries.dropFirst(2))
+    #expect(entries.map(\.call) == [.set(0x84), .get, .set(0x8A), .get, .set(0x04), .set(0x0A),
+                                    .set(0x84), .get, .set(0x8A), .get])
+    // The same times as `cableApplyOrderBytesAndTimes`, with no one typing.
+    #expect(entries.map { $0.at - start } == [.zero, .zero, .milliseconds(30), .milliseconds(30), .milliseconds(130),
+                                              .milliseconds(230), .milliseconds(330), .milliseconds(330),
+                                              .milliseconds(360), .milliseconds(360)])
+    #expect(transport.palette[21...23] == [0x10, 0x20, 0x30])
+    #expect(await writer.lastConfirmed?.block == transport.block)
+
+    // Outside a save, every SET still waits for the typing to stop.
+    await #expect(throws: CableError.userTyping) { try await writer.readBattery() }
 }
 
 /// Refused before any send: no identity, or a model outside the list.
