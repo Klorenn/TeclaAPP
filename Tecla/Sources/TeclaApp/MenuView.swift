@@ -1,0 +1,28 @@
+import AppKit
+import SwiftUI
+import TeclaKit
+
+struct MenuView: View {
+    let model: AppModel
+    let loginItem: LoginItem
+
+    private static let privacyURL = URL(
+        string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ListenEvent")!
+
+    var body: some View {
+        Text(StatusFormatter.detail(model.state, battery: model.battery))
+        if let message = model.message { Text(message) }
+        if let lighting = model.lighting {
+            Text("Luz: \(lighting.effectName) · Brillo \(lighting.brightness)")
+        }
+        if model.state == .noPermission {
+            Divider()
+            Button("Abrir Ajustes de privacidad") { NSWorkspace.shared.open(Self.privacyURL) }
+        }
+        Divider()
+        Toggle("Abrir al iniciar sesión", isOn: Binding(
+            get: { loginItem.isEnabled }, set: { loginItem.set($0) }))
+        Divider()
+        Button("Salir") { NSApplication.shared.terminate(nil) }
+    }
+}

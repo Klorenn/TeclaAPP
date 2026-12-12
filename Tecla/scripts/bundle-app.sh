@@ -1,0 +1,33 @@
+#!/bin/bash
+# Builds TeclaApp in release mode and wraps it in build/Tecla.app (ad hoc signed).
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+swift build -c release --product TeclaApp
+BIN_DIR="$(swift build -c release --show-bin-path)"
+
+APP="build/Tecla.app"
+rm -rf "$APP"
+mkdir -p "$APP/Contents/MacOS"
+cp "$BIN_DIR/TeclaApp" "$APP/Contents/MacOS/Tecla"
+
+cat > "$APP/Contents/Info.plist" <<'PLIST'
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleIdentifier</key><string>local.tecla.Tecla</string>
+    <key>CFBundleName</key><string>Tecla</string>
+    <key>CFBundleDisplayName</key><string>Tecla</string>
+    <key>CFBundleExecutable</key><string>Tecla</string>
+    <key>CFBundlePackageType</key><string>APPL</string>
+    <key>CFBundleVersion</key><string>1</string>
+    <key>CFBundleShortVersionString</key><string>0.1</string>
+    <key>LSUIElement</key><true/>
+    <key>LSMinimumSystemVersion</key><string>15.0</string>
+</dict>
+</plist>
+PLIST
+
+codesign --force --sign - "$APP"
+echo "Listo: $APP"

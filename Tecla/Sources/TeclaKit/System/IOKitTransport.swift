@@ -17,7 +17,7 @@ public struct IOKitError: Error, Equatable, Sendable {
     /// `kIOReturnBadArgument`.
     static let badArgument = IOKitError(code: Int32(bitPattern: 0xE000_02C2))
     /// `kIOReturnNotOpen`.
-    static let notOpen = IOKitError(code: Int32(bitPattern: 0xE000_02CD))
+    public static let notOpen = IOKitError(code: Int32(bitPattern: 0xE000_02CD))
 
     /// `code` as 8 uppercase hex digits, e.g. `"0xE00002E2"`.
     public var hex: String {
