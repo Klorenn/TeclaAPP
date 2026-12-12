@@ -1,0 +1,4437 @@
+[
+ {
+  "name": "HERO 68 HE ULTRA",
+  "pName": [
+   "HERO 68 HE ULTRA"
+  ],
+  "uuid": null,
+  "vid": "0x1CA5",
+  "pid": "0x0407",
+  "usagePage": "0xFFA0",
+  "usage": "0x01",
+  "wireless": 0,
+  "deviceType": 1,
+  "vendor": "SparkLinkV1",
+  "family": "SparkLinkV1",
+  "table": "a7",
+  "layoutClass": "Dt",
+  "infoChunk": "DydwsMyA.js",
+  "protocol": "SDK SparkLink V1 (no está en el chunk compartido; driver en el Info_Class no descargado)",
+  "hasBattery": null,
+  "nameSource": "pName",
+  "extra": {
+   "supportAcc": 1
+  }
+ },
+ {
+  "name": "HERO 68 HE PRO",
+  "pName": [
+   "HERO 68 HE PRO"
+  ],
+  "uuid": null,
+  "vid": "0x1CA5",
+  "pid": "0x0409",
+  "usagePage": "0xFFA0",
+  "usage": "0x01",
+  "wireless": 0,
+  "deviceType": 1,
+  "vendor": "SparkLinkV1",
+  "family": "SparkLinkV1",
+  "table": "a7",
+  "layoutClass": "Dt",
+  "infoChunk": "DydwsMyA.js",
+  "protocol": "SDK SparkLink V1 (no está en el chunk compartido; driver en el Info_Class no descargado)",
+  "hasBattery": null,
+  "nameSource": "pName",
+  "extra": {
+   "supportAcc": 1
+  }
+ },
+ {
+  "name": "WIN 68 HE PRO",
+  "pName": [
+   "WIN 68 HE PRO"
+  ],
+  "uuid": null,
+  "vid": "0x1CA2",
+  "pid": "0x1901",
+  "usagePage": "0xFFA0",
+  "usage": "0x01",
+  "wireless": 0,
+  "deviceType": 1,
+  "vendor": "SparkLinkV1",
+  "family": "SparkLinkV1",
+  "table": "a7",
+  "layoutClass": "Dt",
+  "infoChunk": "DydwsMyA.js",
+  "protocol": "SDK SparkLink V1 (no está en el chunk compartido; driver en el Info_Class no descargado)",
+  "hasBattery": null,
+  "nameSource": "pName",
+  "extra": {
+   "supportAcc": 1
+  }
+ },
+ {
+  "name": "WIN 68 HE MAX",
+  "pName": [
+   "WIN 68 HE MAX"
+  ],
+  "uuid": null,
+  "vid": "0x1CA2",
+  "pid": "0x1901",
+  "usagePage": "0xFFA0",
+  "usage": "0x01",
+  "wireless": 0,
+  "deviceType": 1,
+  "vendor": "SparkLinkV1",
+  "family": "SparkLinkV1",
+  "table": "a7",
+  "layoutClass": "Dt",
+  "infoChunk": "DydwsMyA.js",
+  "protocol": "SDK SparkLink V1 (no está en el chunk compartido; driver en el Info_Class no descargado)",
+  "hasBattery": null,
+  "nameSource": "pName",
+  "extra": {
+   "supportAcc": 1
+  }
+ },
+ {
+  "name": "WIN 60 HE PRO",
+  "pName": [
+   "WIN 60 HE PRO"
+  ],
+  "uuid": null,
+  "vid": "0x1CA2",
+  "pid": "0x1902",
+  "usagePage": "0xFFA0",
+  "usage": "0x01",
+  "wireless": 0,
+  "deviceType": 1,
+  "vendor": "SparkLinkV1",
+  "family": "SparkLinkV1",
+  "table": "a7",
+  "layoutClass": "Dt",
+  "infoChunk": "DydwsMyA.js",
+  "protocol": "SDK SparkLink V1 (no está en el chunk compartido; driver en el Info_Class no descargado)",
+  "hasBattery": null,
+  "nameSource": "pName",
+  "extra": {
+   "supportAcc": 1
+  }
+ },
+ {
+  "name": "WIN 60 HE MAX",
+  "pName": [
+   "WIN 60 HE MAX"
+  ],
+  "uuid": null,
+  "vid": "0x1CA2",
+  "pid": "0x1902",
+  "usagePage": "0xFFA0",
+  "usage": "0x01",
+  "wireless": 0,
+  "deviceType": 1,
+  "vendor": "SparkLinkV1",
+  "family": "SparkLinkV1",
+  "table": "a7",
+  "layoutClass": "Dt",
+  "infoChunk": "DydwsMyA.js",
+  "protocol": "SDK SparkLink V1 (no está en el chunk compartido; driver en el Info_Class no descargado)",
+  "hasBattery": null,
+  "nameSource": "pName",
+  "extra": {
+   "supportAcc": 1
+  }
+ },
+ {
+  "name": "AG60 MAX",
+  "pName": [
+   "AG60 MAX"
+  ],
+  "uuid": null,
+  "vid": "0x38A6",
+  "pid": "0x28D2",
+  "usagePage": "0xFFB0",
+  "usage": "0x01",
+  "wireless": 0,
+  "deviceType": 1,
+  "vendor": "SparkLinkV2",
+  "family": "SparkLinkV2",
+  "table": "n7",
+  "layoutClass": "se",
+  "infoChunk": "4NEvw_nL.js",
+  "protocol": "SDK SparkLink V2 (no está en el chunk compartido; driver en el Info_Class no descargado)",
+  "hasBattery": null,
+  "nameSource": "pName",
+  "extra": {
+   "supportAcc": 1
+  }
+ },
+ {
+  "name": "AG60 PRO",
+  "pName": [
+   "AG60 PRO"
+  ],
+  "uuid": null,
+  "vid": "0x38A6",
+  "pid": "0x28D1",
+  "usagePage": "0xFFB0",
+  "usage": "0x01",
+  "wireless": 0,
+  "deviceType": 1,
+  "vendor": "SparkLinkV2",
+  "family": "SparkLinkV2",
+  "table": "n7",
+  "layoutClass": "se",
+  "infoChunk": "4NEvw_nL.js",
+  "protocol": "SDK SparkLink V2 (no está en el chunk compartido; driver en el Info_Class no descargado)",
+  "hasBattery": null,
+  "nameSource": "pName",
+  "extra": {
+   "supportAcc": 1
+  }
+ },
+ {
+  "name": "AG60",
+  "pName": [
+   "AG60"
+  ],
+  "uuid": null,
+  "vid": "0x38A6",
+  "pid": "0x28D0",
+  "usagePage": "0xFFB0",
+  "usage": "0x01",
+  "wireless": 0,
+  "deviceType": 1,
+  "vendor": "SparkLinkV2",
+  "family": "SparkLinkV2",
+  "table": "n7",
+  "layoutClass": "se",
+  "infoChunk": "4NEvw_nL.js",
+  "protocol": "SDK SparkLink V2 (no está en el chunk compartido; driver en el Info_Class no descargado)",
+  "hasBattery": null,
+  "nameSource": "pName",
+  "extra": {
+   "supportAcc": 1
+  }
+ },
+ {
+  "name": "AG60 PRO",
+  "pName": [
+   "AG60 PRO"
+  ],
+  "uuid": null,
+  "vid": "0x38A6",
+  "pid": "0x28DC",
+  "usagePage": "0xFFB0",
+  "usage": "0x01",
+  "wireless": 0,
+  "deviceType": 1,
+  "vendor": "SparkLinkV2",
+  "family": "SparkLinkV2",
+  "table": "n7",
+  "layoutClass": "se",
+  "infoChunk": "4NEvw_nL.js",
+  "protocol": "SDK SparkLink V2 (no está en el chunk compartido; driver en el Info_Class no descargado)",
+  "hasBattery": null,
+  "nameSource": "pName",
+  "extra": {
+   "supportAcc": 1
+  }
+ },
+ {
+  "name": "AG60 MAX",
+  "pName": [
+   "AG60 MAX"
+  ],
+  "uuid": null,
+  "vid": "0x38A6",
+  "pid": "0x28DD",
+  "usagePage": "0xFFB0",
+  "usage": "0x01",
+  "wireless": 0,
+  "deviceType": 1,
+  "vendor": "SparkLinkV2",
+  "family": "SparkLinkV2",
+  "table": "n7",
+  "layoutClass": "se",
+  "infoChunk": "4NEvw_nL.js",
+  "protocol": "SDK SparkLink V2 (no está en el chunk compartido; driver en el Info_Class no descargado)",
+  "hasBattery": null,
+  "nameSource": "pName",
+  "extra": {
+   "supportAcc": 1
+  }
+ },
+ {
+  "name": "AG75",
+  "pName": [
+   "AG75"
+  ],
+  "uuid": null,
+  "vid": "0x38A6",
+  "pid": "0x28DF",
+  "usagePage": "0xFFB0",
+  "usage": "0x01",
+  "wireless": 0,
+  "deviceType": 1,
+  "vendor": "SparkLinkV2",
+  "family": "SparkLinkV2",
+  "table": "n7",
+  "layoutClass": "se",
+  "infoChunk": "4NEvw_nL.js",
+  "protocol": "SDK SparkLink V2 (no está en el chunk compartido; driver en el Info_Class no descargado)",
+  "hasBattery": null,
+  "nameSource": "pName",
+  "extra": {
+   "supportAcc": 1
+  }
+ },
+ {
+  "name": "AG75 Ultra",
+  "pName": [
+   "AG75 Ultra",
+   "AG75 MAX"
+  ],
+  "uuid": null,
+  "vid": "0x38A6",
+  "pid": "0x28E1",
+  "usagePage": "0xFFB0",
+  "usage": "0x01",
+  "wireless": 0,
+  "deviceType": 1,
+  "vendor": "SparkLinkV2",
+  "family": "SparkLinkV2",
+  "table": "n7",
+  "layoutClass": "se",
+  "infoChunk": "4NEvw_nL.js",
+  "protocol": "SDK SparkLink V2 (no está en el chunk compartido; driver en el Info_Class no descargado)",
+  "hasBattery": null,
+  "nameSource": "pName",
+  "extra": {
+   "supportAcc": 1
+  }
+ },
+ {
+  "name": "AG75 PRO",
+  "pName": [
+   "AG75 PRO"
+  ],
+  "uuid": null,
+  "vid": "0x38A6",
+  "pid": "0x28E0",
+  "usagePage": "0xFFB0",
+  "usage": "0x01",
+  "wireless": 0,
+  "deviceType": 1,
+  "vendor": "SparkLinkV2",
+  "family": "SparkLinkV2",
+  "table": "n7",
+  "layoutClass": "se",
+  "infoChunk": "4NEvw_nL.js",
+  "protocol": "SDK SparkLink V2 (no está en el chunk compartido; driver en el Info_Class no descargado)",
+  "hasBattery": null,
+  "nameSource": "pName",
+  "extra": {
+   "supportAcc": 1
+  }
+ },
+ {
+  "name": "AG75",
+  "pName": [
+   "AG75"
+  ],
+  "uuid": null,
+  "vid": "0x38A6",
+  "pid": "0x28F0",
+  "usagePage": "0xFFB0",
+  "usage": "0x01",
+  "wireless": 0,
+  "deviceType": 1,
+  "vendor": "SparkLinkV2",
+  "family": "SparkLinkV2",
+  "table": "n7",
+  "layoutClass": "se",
+  "infoChunk": "4NEvw_nL.js",
+  "protocol": "SDK SparkLink V2 (no está en el chunk compartido; driver en el Info_Class no descargado)",
+  "hasBattery": null,
+  "nameSource": "pName",
+  "extra": {
+   "supportAcc": 1
+  }
+ },
+ {
+  "name": "AG75 PRO",
+  "pName": [
+   "AG75 PRO"
+  ],
+  "uuid": null,
+  "vid": "0x38A6",
+  "pid": "0x28F1",
+  "usagePage": "0xFFB0",
+  "usage": "0x01",
+  "wireless": 0,
+  "deviceType": 1,
+  "vendor": "SparkLinkV2",
+  "family": "SparkLinkV2",
+  "table": "n7",
+  "layoutClass": "se",
+  "infoChunk": "4NEvw_nL.js",
+  "protocol": "SDK SparkLink V2 (no está en el chunk compartido; driver en el Info_Class no descargado)",
+  "hasBattery": null,
+  "nameSource": "pName",
+  "extra": {
+   "supportAcc": 1
+  }
+ },
+ {
+  "name": "AG75 Ultra",
+  "pName": [
+   "AG75 Ultra",
+   "AG75 MAX"
+  ],
+  "uuid": null,
+  "vid": "0x38A6",
+  "pid": "0x28F2",
+  "usagePage": "0xFFB0",
+  "usage": "0x01",
+  "wireless": 0,
+  "deviceType": 1,
+  "vendor": "SparkLinkV2",
+  "family": "SparkLinkV2",
+  "table": "n7",
+  "layoutClass": "se",
+  "infoChunk": "4NEvw_nL.js",
+  "protocol": "SDK SparkLink V2 (no está en el chunk compartido; driver en el Info_Class no descargado)",
+  "hasBattery": null,
+  "nameSource": "pName",
+  "extra": {
+   "supportAcc": 1
+  }
+ },
+ {
+  "name": "AULA 66",
+  "pName": [
+   "AULA 66"
+  ],
+  "uuid": null,
+  "vid": "0x38A6",
+  "pid": "0x2903",
+  "usagePage": "0xFFB0",
+  "usage": "0x01",
+  "wireless": 0,
+  "deviceType": 1,
+  "vendor": "SparkLinkV2",
+  "family": "SparkLinkV2",
+  "table": "n7",
+  "layoutClass": "se",
+  "infoChunk": "4NEvw_nL.js",
+  "protocol": "SDK SparkLink V2 (no está en el chunk compartido; driver en el Info_Class no descargado)",
+  "hasBattery": null,
+  "nameSource": "pName",
+  "extra": {
+   "supportAcc": 1
+  }
+ },
+ {
+  "name": "GALAXY 600",
+  "pName": [
+   "GALAXY 600"
+  ],
+  "uuid": null,
+  "vid": "0x38A6",
+  "pid": "0x2904",
+  "usagePage": "0xFFB0",
+  "usage": "0x01",
+  "wireless": 0,
+  "deviceType": 1,
+  "vendor": "SparkLinkV2",
+  "family": "SparkLinkV2",
+  "table": "n7",
+  "layoutClass": "se",
+  "infoChunk": "4NEvw_nL.js",
+  "protocol": "SDK SparkLink V2 (no está en el chunk compartido; driver en el Info_Class no descargado)",
+  "hasBattery": null,
+  "nameSource": "pName",
+  "extra": {
+   "supportAcc": 1
+  }
+ },
+ {
+  "name": "AULA60",
+  "pName": [
+   "AULA60",
+   "AULA 60"
+  ],
+  "uuid": null,
+  "vid": "0x38A6",
+  "pid": "0x2902",
+  "usagePage": "0xFFB0",
+  "usage": "0x01",
+  "wireless": 0,
+  "deviceType": 1,
+  "vendor": "SparkLinkV2",
+  "family": "SparkLinkV2",
+  "table": "n7",
+  "layoutClass": "se",
+  "infoChunk": "4NEvw_nL.js",
+  "protocol": "SDK SparkLink V2 (no está en el chunk compartido; driver en el Info_Class no descargado)",
+  "hasBattery": null,
+  "nameSource": "pName",
+  "extra": {
+   "supportAcc": 1
+  }
+ },
+ {
+  "name": "AG63",
+  "pName": [
+   "AG63"
+  ],
+  "uuid": null,
+  "vid": "0x38A6",
+  "pid": "0x272D",
+  "usagePage": "0xFFB0",
+  "usage": "0x01",
+  "wireless": 0,
+  "deviceType": 1,
+  "vendor": "SparkLinkV2",
+  "family": "SparkLinkV2",
+  "table": "n7",
+  "layoutClass": "se",
+  "infoChunk": "4NEvw_nL.js",
+  "protocol": "SDK SparkLink V2 (no está en el chunk compartido; driver en el Info_Class no descargado)",
+  "hasBattery": null,
+  "nameSource": "pName",
+  "extra": {
+   "supportAcc": 1
+  }
+ },
+ {
+  "name": "AG63 PRO",
+  "pName": [
+   "AG63 PRO",
+   "AG63 pro"
+  ],
+  "uuid": null,
+  "vid": "0x38A6",
+  "pid": "0x272C",
+  "usagePage": "0xFFB0",
+  "usage": "0x01",
+  "wireless": 0,
+  "deviceType": 1,
+  "vendor": "SparkLinkV2",
+  "family": "SparkLinkV2",
+  "table": "n7",
+  "layoutClass": "se",
+  "infoChunk": "4NEvw_nL.js",
+  "protocol": "SDK SparkLink V2 (no está en el chunk compartido; driver en el Info_Class no descargado)",
+  "hasBattery": null,
+  "nameSource": "pName",
+  "extra": {
+   "supportAcc": 1
+  }
+ },
+ {
+  "name": "AG63 PRO",
+  "pName": [
+   "AG63 PRO",
+   "AG63 pro"
+  ],
+  "uuid": null,
+  "vid": "0x1A86",
+  "pid": "0xFE81",
+  "usagePage": "0xFFB0",
+  "usage": "0x01",
+  "wireless": 0,
+  "deviceType": 1,
+  "vendor": "SparkLinkV2",
+  "family": "SparkLinkV2",
+  "table": "n7",
+  "layoutClass": "se",
+  "infoChunk": "4NEvw_nL.js",
+  "protocol": "SDK SparkLink V2 (no está en el chunk compartido; driver en el Info_Class no descargado)",
+  "hasBattery": null,
+  "nameSource": "pName",
+  "extra": {
+   "supportAcc": 1
+  }
+ },
+ {
+  "name": "F68RX",
+  "pName": [
+   "F68RX",
+   "F68rx"
+  ],
+  "uuid": null,
+  "vid": "0x38A6",
+  "pid": "0x272E",
+  "usagePage": "0xFFB0",
+  "usage": "0x01",
+  "wireless": 0,
+  "deviceType": 1,
+  "vendor": "SparkLinkV2",
+  "family": "SparkLinkV2",
+  "table": "n7",
+  "layoutClass": "se",
+  "infoChunk": "4NEvw_nL.js",
+  "protocol": "SDK SparkLink V2 (no está en el chunk compartido; driver en el Info_Class no descargado)",
+  "hasBattery": null,
+  "nameSource": "pName",
+  "extra": {
+   "supportAcc": 1
+  }
+ },
+ {
+  "name": "WIN 60 EVO",
+  "pName": [
+   "WIN 60 EVO"
+  ],
+  "uuid": null,
+  "vid": "0x38A6",
+  "pid": "0x290A",
+  "usagePage": "0xFFB0",
+  "usage": "0x01",
+  "wireless": 0,
+  "deviceType": 1,
+  "vendor": "SparkLinkV2",
+  "family": "SparkLinkV2",
+  "table": "n7",
+  "layoutClass": "se",
+  "infoChunk": "4NEvw_nL.js",
+  "protocol": "SDK SparkLink V2 (no está en el chunk compartido; driver en el Info_Class no descargado)",
+  "hasBattery": null,
+  "nameSource": "pName",
+  "extra": {
+   "supportAcc": 1
+  }
+ },
+ {
+  "name": "WIN 68 EVO",
+  "pName": [
+   "WIN 68 EVO"
+  ],
+  "uuid": null,
+  "vid": "0x38A6",
+  "pid": "0x2909",
+  "usagePage": "0xFFB0",
+  "usage": "0x01",
+  "wireless": 0,
+  "deviceType": 1,
+  "vendor": "SparkLinkV2",
+  "family": "SparkLinkV2",
+  "table": "n7",
+  "layoutClass": "se",
+  "infoChunk": "4NEvw_nL.js",
+  "protocol": "SDK SparkLink V2 (no está en el chunk compartido; driver en el Info_Class no descargado)",
+  "hasBattery": null,
+  "nameSource": "pName",
+  "extra": {
+   "supportAcc": 1
+  }
+ },
+ {
+  "name": "BOX 63MAX",
+  "pName": [
+   "BOX 63MAX",
+   "BOX 63"
+  ],
+  "uuid": null,
+  "vid": "0x38A6",
+  "pid": "0x2731",
+  "usagePage": "0xFFB0",
+  "usage": "0x01",
+  "wireless": 0,
+  "deviceType": 1,
+  "vendor": "SparkLinkV2",
+  "family": "SparkLinkV2",
+  "table": "n7",
+  "layoutClass": "Pn",
+  "infoChunk": "4NEvw_nL.js",
+  "protocol": "SDK SparkLink V2 (no está en el chunk compartido; driver en el Info_Class no descargado)",
+  "hasBattery": null,
+  "nameSource": "pName",
+  "extra": {
+   "supportAcc": 1
+  }
+ },
+ {
+  "name": "BOX 63MAX",
+  "pName": [
+   "BOX 63MAX"
+  ],
+  "uuid": null,
+  "vid": "0x38A6",
+  "pid": "0x2767",
+  "usagePage": "0xFFB0",
+  "usage": "0x01",
+  "wireless": 0,
+  "deviceType": 1,
+  "vendor": "SparkLinkV2",
+  "family": "SparkLinkV2",
+  "table": "n7",
+  "layoutClass": "Pn",
+  "infoChunk": "4NEvw_nL.js",
+  "protocol": "SDK SparkLink V2 (no está en el chunk compartido; driver en el Info_Class no descargado)",
+  "hasBattery": null,
+  "nameSource": "pName",
+  "extra": {
+   "supportAcc": 1
+  }
+ },
+ {
+  "name": "BOX 63",
+  "pName": [
+   "BOX 63"
+  ],
+  "uuid": null,
+  "vid": "0x38A6",
+  "pid": "0x2730",
+  "usagePage": "0xFFB0",
+  "usage": "0x01",
+  "wireless": 0,
+  "deviceType": 1,
+  "vendor": "SparkLinkV2",
+  "family": "SparkLinkV2",
+  "table": "n7",
+  "layoutClass": "Pn",
+  "infoChunk": "4NEvw_nL.js",
+  "protocol": "SDK SparkLink V2 (no está en el chunk compartido; driver en el Info_Class no descargado)",
+  "hasBattery": null,
+  "nameSource": "pName",
+  "extra": {
+   "supportAcc": 1
+  }
+ },
+ {
+  "name": "WIN 60 SE",
+  "pName": [
+   "WIN 60 SE"
+  ],
+  "uuid": null,
+  "vid": "0x38A6",
+  "pid": "0x291A",
+  "usagePage": "0xFF00",
+  "usage": "0x01",
+  "wireless": 0,
+  "deviceType": 1,
+  "vendor": "PhotonLink",
+  "family": "PhotonLink",
+  "table": "s7",
+  "layoutClass": "xo",
+  "infoChunk": "CN1lR2R6.js",
+  "protocol": "SDK PhotonLink 1.8.1 (DPk7Oogo.js @1821144); formato de informe no analizado",
+  "hasBattery": null,
+  "nameSource": "pName",
+  "extra": {
+   "supportAcc": 0,
+   "filterAlias": {
+    "usagePage": [
+     "0x000C"
+    ]
+   },
+   "deferOpen": true
+  }
+ },
+ {
+  "name": "WIN60 V2",
+  "pName": [
+   "WIN60 V2"
+  ],
+  "uuid": null,
+  "vid": "0x38A6",
+  "pid": "0x291B",
+  "usagePage": "0xFF00",
+  "usage": "0x01",
+  "wireless": 0,
+  "deviceType": 1,
+  "vendor": "PhotonLink",
+  "family": "PhotonLink",
+  "table": "s7",
+  "layoutClass": "xo",
+  "infoChunk": "CN1lR2R6.js",
+  "protocol": "SDK PhotonLink 1.8.1 (DPk7Oogo.js @1821144); formato de informe no analizado",
+  "hasBattery": null,
+  "nameSource": "pName",
+  "extra": {
+   "supportAcc": 0,
+   "filterAlias": {
+    "usagePage": [
+     "0x000C"
+    ]
+   },
+   "deferOpen": true
+  }
+ },
+ {
+  "name": "HERO 68 HE",
+  "pName": [
+   "HERO 68 HE"
+  ],
+  "uuid": null,
+  "vid": "0x372E",
+  "pid": "0x103E",
+  "usagePage": "0xFF60",
+  "usage": "0x61",
+  "wireless": 0,
+  "deviceType": 1,
+  "vendor": "Bytech",
+  "family": "Bytech HE",
+  "table": "l7",
+  "layoutClass": "Se",
+  "infoChunk": "B9sZWttt.js",
+  "protocol": "r3e/BY_KEYBOARD (DPk7Oogo.js @899356, media-alta): output report de 63 B [cmd,sub,0,total,idx,len,data..], byte 62 = 255-((reportId+suma)%256); identidad 82 01 (6 B), batería 87",
+  "hasBattery": null,
+  "nameSource": "pName",
+  "extra": {
+   "supportAcc": 1
+  }
+ },
+ {
+  "name": "HERO 68 MINI",
+  "pName": [
+   "HERO 68 MINI"
+  ],
+  "uuid": null,
+  "vid": "0x372E",
+  "pid": "0x103E",
+  "usagePage": "0xFF60",
+  "usage": "0x61",
+  "wireless": 0,
+  "deviceType": 1,
+  "vendor": "Bytech",
+  "family": "Bytech HE",
+  "table": "l7",
+  "layoutClass": "Se",
+  "infoChunk": "B9sZWttt.js",
+  "protocol": "r3e/BY_KEYBOARD (DPk7Oogo.js @899356, media-alta): output report de 63 B [cmd,sub,0,total,idx,len,data..], byte 62 = 255-((reportId+suma)%256); identidad 82 01 (6 B), batería 87",
+  "hasBattery": null,
+  "nameSource": "pName",
+  "extra": {
+   "supportAcc": 1
+  }
+ },
+ {
+  "name": "WIN68HE Ultra",
+  "pName": [
+   "WIN68HE Ultra"
+  ],
+  "uuid": null,
+  "vid": "0x372E",
+  "pid": "0x103E",
+  "usagePage": "0xFF60",
+  "usage": "0x61",
+  "wireless": 0,
+  "deviceType": 1,
+  "vendor": "Bytech",
+  "family": "Bytech HE",
+  "table": "l7",
+  "layoutClass": "Se",
+  "infoChunk": "B9sZWttt.js",
+  "protocol": "r3e/BY_KEYBOARD (DPk7Oogo.js @899356, media-alta): output report de 63 B [cmd,sub,0,total,idx,len,data..], byte 62 = 255-((reportId+suma)%256); identidad 82 01 (6 B), batería 87",
+  "hasBattery": null,
+  "nameSource": "pName",
+  "extra": {
+   "supportAcc": 1
+  }
+ },
+ {
+  "name": "HERO 84 HE",
+  "pName": [
+   "HERO 84 HE"
+  ],
+  "uuid": null,
+  "vid": "0x372E",
+  "pid": "0x103E",
+  "usagePage": "0xFF60",
+  "usage": "0x61",
+  "wireless": 0,
+  "deviceType": 1,
+  "vendor": "Bytech",
+  "family": "Bytech HE",
+  "table": "l7",
+  "layoutClass": "Se",
+  "infoChunk": "B9sZWttt.js",
+  "protocol": "r3e/BY_KEYBOARD (DPk7Oogo.js @899356, media-alta): output report de 63 B [cmd,sub,0,total,idx,len,data..], byte 62 = 255-((reportId+suma)%256); identidad 82 01 (6 B), batería 87",
+  "hasBattery": null,
+  "nameSource": "pName",
+  "extra": {
+   "supportAcc": 1
+  }
+ },
+ {
+  "name": "HERO 99 HE",
+  "pName": [
+   "HERO 99 HE",
+   "HERO 99"
+  ],
+  "uuid": null,
+  "vid": "0x372E",
+  "pid": "0x103E",
+  "usagePage": "0xFF60",
+  "usage": "0x61",
+  "wireless": 0,
+  "deviceType": 1,
+  "vendor": "Bytech",
+  "family": "Bytech HE",
+  "table": "l7",
+  "layoutClass": "Se",
+  "infoChunk": "B9sZWttt.js",
+  "protocol": "r3e/BY_KEYBOARD (DPk7Oogo.js @899356, media-alta): output report de 63 B [cmd,sub,0,total,idx,len,data..], byte 62 = 255-((reportId+suma)%256); identidad 82 01 (6 B), batería 87",
+  "hasBattery": null,
+  "nameSource": "pName",
+  "extra": {
+   "supportAcc": 1
+  }
+ },
+ {
+  "name": "HERO 68 Air",
+  "pName": [
+   "HERO 68 Air"
+  ],
+  "uuid": null,
+  "vid": "0x372E",
+  "pid": "0x103E",
+  "usagePage": "0xFF60",
+  "usage": "0x61",
+  "wireless": 0,
+  "deviceType": 1,
+  "vendor": "Bytech",
+  "family": "Bytech HE",
+  "table": "l7",
+  "layoutClass": "Se",
+  "infoChunk": "B9sZWttt.js",
+  "protocol": "r3e/BY_KEYBOARD (DPk7Oogo.js @899356, media-alta): output report de 63 B [cmd,sub,0,total,idx,len,data..], byte 62 = 255-((reportId+suma)%256); identidad 82 01 (6 B), batería 87",
+  "hasBattery": null,
+  "nameSource": "pName",
+  "extra": {
+   "supportAcc": 1
+  }
+ },
+ {
+  "name": "8K Wireless Receiver",
+  "pName": [
+   "8K Wireless Receiver"
+  ],
+  "uuid": null,
+  "vid": "0x372E",
+  "pid": "0x106C",
+  "usagePage": "0xFF60",
+  "usage": "0x61",
+  "wireless": 1,
+  "deviceType": 1,
+  "vendor": "Bytech",
+  "family": "Bytech HE",
+  "table": "l7",
+  "layoutClass": "Sw",
+  "infoChunk": "B9sZWttt.js",
+  "protocol": "r3e/BY_KEYBOARD (DPk7Oogo.js @899356, media-alta): output report de 63 B [cmd,sub,0,total,idx,len,data..], byte 62 = 255-((reportId+suma)%256); identidad 82 01 (6 B), batería 87",
+  "hasBattery": true,
+  "customDevice": {
+   "handler": "Iw",
+   "renameByUuid": {
+    "0x12000000000a": "HERO 68 Air",
+    "0x120000000010": "HERO 68 XS",
+    "0x120000000015": "AULA HERO 75 HE",
+    "0x120000000004": "HERO68 MINI Air",
+    "0x120000000040": "AULA HERO75 AIR"
+   },
+   "uuidRead": "r3e.readDeviceUUID Wireless8K (0x82/0x01)"
+  },
+  "nameSource": "customDevice Iw (dinámico; puede cambiar tras consultar el dispositivo)",
+  "extra": {
+   "supportAcc": 1
+  }
+ },
+ {
+  "name": "HERO 68 XS",
+  "pName": [
+   "HERO 68 XS"
+  ],
+  "uuid": null,
+  "vid": "0x372E",
+  "pid": "0x103E",
+  "usagePage": "0xFF60",
+  "usage": "0x61",
+  "wireless": 0,
+  "deviceType": 1,
+  "vendor": "Bytech",
+  "family": "Bytech HE",
+  "table": "l7",
+  "layoutClass": "Se",
+  "infoChunk": "B9sZWttt.js",
+  "protocol": "r3e/BY_KEYBOARD (DPk7Oogo.js @899356, media-alta): output report de 63 B [cmd,sub,0,total,idx,len,data..], byte 62 = 255-((reportId+suma)%256); identidad 82 01 (6 B), batería 87",
+  "hasBattery": null,
+  "nameSource": "pName",
+  "extra": {
+   "supportAcc": 1
+  }
+ },
+ {
+  "name": "AULA HERO 75 HE",
+  "pName": [
+   "AULA HERO 75 HE"
+  ],
+  "uuid": null,
+  "vid": "0x372E",
+  "pid": "0x103E",
+  "usagePage": "0xFF60",
+  "usage": "0x61",
+  "wireless": 0,
+  "deviceType": 1,
+  "vendor": "Bytech",
+  "family": "Bytech HE",
+  "table": "l7",
+  "layoutClass": "Se",
+  "infoChunk": "B9sZWttt.js",
+  "protocol": "r3e/BY_KEYBOARD (DPk7Oogo.js @899356, media-alta): output report de 63 B [cmd,sub,0,total,idx,len,data..], byte 62 = 255-((reportId+suma)%256); identidad 82 01 (6 B), batería 87",
+  "hasBattery": null,
+  "nameSource": "pName",
+  "extra": {
+   "supportAcc": 1
+  }
+ },
+ {
+  "name": "HERO68 MINI Air",
+  "pName": [
+   "HERO68 MINI Air"
+  ],
+  "uuid": null,
+  "vid": "0x372E",
+  "pid": "0x103E",
+  "usagePage": "0xFF60",
+  "usage": "0x61",
+  "wireless": 0,
+  "deviceType": 1,
+  "vendor": "Bytech",
+  "family": "Bytech HE",
+  "table": "l7",
+  "layoutClass": "Se",
+  "infoChunk": "B9sZWttt.js",
+  "protocol": "r3e/BY_KEYBOARD (DPk7Oogo.js @899356, media-alta): output report de 63 B [cmd,sub,0,total,idx,len,data..], byte 62 = 255-((reportId+suma)%256); identidad 82 01 (6 B), batería 87",
+  "hasBattery": null,
+  "nameSource": "pName",
+  "extra": {
+   "supportAcc": 1
+  }
+ },
+ {
+  "name": "HERO 87 HE",
+  "pName": [
+   "HERO 87 HE"
+  ],
+  "uuid": null,
+  "vid": "0x372E",
+  "pid": "0x103E",
+  "usagePage": "0xFF60",
+  "usage": "0x61",
+  "wireless": 0,
+  "deviceType": 1,
+  "vendor": "Bytech",
+  "family": "Bytech HE",
+  "table": "l7",
+  "layoutClass": "Se",
+  "infoChunk": "B9sZWttt.js",
+  "protocol": "r3e/BY_KEYBOARD (DPk7Oogo.js @899356, media-alta): output report de 63 B [cmd,sub,0,total,idx,len,data..], byte 62 = 255-((reportId+suma)%256); identidad 82 01 (6 B), batería 87",
+  "hasBattery": null,
+  "nameSource": "pName",
+  "extra": {
+   "supportAcc": 1
+  }
+ },
+ {
+  "name": "HERO 108",
+  "pName": [
+   "HERO 108",
+   "AULA HERO108 HE"
+  ],
+  "uuid": null,
+  "vid": "0x372E",
+  "pid": "0x103E",
+  "usagePage": "0xFF60",
+  "usage": "0x61",
+  "wireless": 0,
+  "deviceType": 1,
+  "vendor": "Bytech",
+  "family": "Bytech HE",
+  "table": "l7",
+  "layoutClass": "Se",
+  "infoChunk": "B9sZWttt.js",
+  "protocol": "r3e/BY_KEYBOARD (DPk7Oogo.js @899356, media-alta): output report de 63 B [cmd,sub,0,total,idx,len,data..], byte 62 = 255-((reportId+suma)%256); identidad 82 01 (6 B), batería 87",
+  "hasBattery": null,
+  "nameSource": "pName",
+  "extra": {
+   "supportAcc": 1
+  }
+ },
+ {
+  "name": "AULA HERO75 AIR",
+  "pName": [
+   "AULA HERO75 AIR"
+  ],
+  "uuid": null,
+  "vid": "0x372E",
+  "pid": "0x103E",
+  "usagePage": "0xFF60",
+  "usage": "0x61",
+  "wireless": 0,
+  "deviceType": 1,
+  "vendor": "Bytech",
+  "family": "Bytech HE",
+  "table": "l7",
+  "layoutClass": "Se",
+  "infoChunk": "B9sZWttt.js",
+  "protocol": "r3e/BY_KEYBOARD (DPk7Oogo.js @899356, media-alta): output report de 63 B [cmd,sub,0,total,idx,len,data..], byte 62 = 255-((reportId+suma)%256); identidad 82 01 (6 B), batería 87",
+  "hasBattery": null,
+  "nameSource": "pName",
+  "extra": {
+   "supportAcc": 1
+  }
+ },
+ {
+  "name": "HERO 84 HE JIS",
+  "pName": [
+   "HERO 84 HE JIS"
+  ],
+  "uuid": null,
+  "vid": "0x372E",
+  "pid": "0x103E",
+  "usagePage": "0xFF60",
+  "usage": "0x61",
+  "wireless": 0,
+  "deviceType": 1,
+  "vendor": "Bytech",
+  "family": "Bytech HE",
+  "table": "l7",
+  "layoutClass": "Se",
+  "infoChunk": "B9sZWttt.js",
+  "protocol": "r3e/BY_KEYBOARD (DPk7Oogo.js @899356, media-alta): output report de 63 B [cmd,sub,0,total,idx,len,data..], byte 62 = 255-((reportId+suma)%256); identidad 82 01 (6 B), batería 87",
+  "hasBattery": null,
+  "nameSource": "pName",
+  "extra": {
+   "supportAcc": 1
+  }
+ },
+ {
+  "name": "HERO 68 HE JIS",
+  "pName": [
+   "HERO 68 HE JIS"
+  ],
+  "uuid": null,
+  "vid": "0x372E",
+  "pid": "0x103E",
+  "usagePage": "0xFF60",
+  "usage": "0x61",
+  "wireless": 0,
+  "deviceType": 1,
+  "vendor": "Bytech",
+  "family": "Bytech HE",
+  "table": "l7",
+  "layoutClass": "Se",
+  "infoChunk": "B9sZWttt.js",
+  "protocol": "r3e/BY_KEYBOARD (DPk7Oogo.js @899356, media-alta): output report de 63 B [cmd,sub,0,total,idx,len,data..], byte 62 = 255-((reportId+suma)%256); identidad 82 01 (6 B), batería 87",
+  "hasBattery": null,
+  "nameSource": "pName",
+  "extra": {
+   "supportAcc": 1
+  }
+ },
+ {
+  "name": "F75",
+  "pName": [
+   "Gaming Keyboard"
+  ],
+  "uuid": "0x0300000000CD",
+  "vid": "0x258A",
+  "pid": "0x010C",
+  "usagePage": "0xFF00",
+  "usage": "0x01",
+  "wireless": 0,
+  "deviceType": 1,
+  "vendor": "BytechMechanical",
+  "family": "Bytech mecánico",
+  "table": "kw",
+  "layoutClass": "Ge",
+  "infoChunk": "CFqtti8j.js",
+  "protocol": "jpt (export cz): feature report de 520 B (ID + 519) [id,cmd,sub,0,total,idx,lenLo,lenHi,data..]; identidad 82 01 00 01 00 06 00, batería 87 00 00 01 00 02",
+  "hasBattery": true,
+  "nameSource": "customName",
+  "extra": {
+   "supportAcc": 0
+  }
+ },
+ {
+  "name": "F75",
+  "pName": [
+   "2.4G Wireless Receiver"
+  ],
+  "uuid": "0x0300000000CD",
+  "vid": "0x3554",
+  "pid": "0xFA09",
+  "usagePage": "0xFF02",
+  "usage": "0x02",
+  "wireless": 1,
+  "deviceType": 1,
+  "vendor": "BytechMechanical",
+  "family": "Bytech mecánico",
+  "table": "kw",
+  "layoutClass": "Ge",
+  "infoChunk": "CFqtti8j.js",
+  "protocol": "i3t (export cy): output report de 19 B (en escrituras el último byte es checksum (reportId+suma)&0xFF); identidad 05 01 00 00, batería 4A 01",
+  "hasBattery": true,
+  "nameSource": "customName",
+  "extra": {
+   "supportAcc": 0,
+   "filterAlias": {
+    "usagePage": [
+     "0xFF02"
+    ]
+   }
+  }
+ },
+ {
+  "name": "F87",
+  "pName": [
+   "Gaming Keyboard"
+  ],
+  "uuid": "0x03000000008F",
+  "vid": "0x258A",
+  "pid": "0x010C",
+  "usagePage": "0xFF00",
+  "usage": "0x01",
+  "wireless": 0,
+  "deviceType": 1,
+  "vendor": "BytechMechanical",
+  "family": "Bytech mecánico",
+  "table": "kw",
+  "layoutClass": "Ge",
+  "infoChunk": "CFqtti8j.js",
+  "protocol": "jpt (export cz): feature report de 520 B (ID + 519) [id,cmd,sub,0,total,idx,lenLo,lenHi,data..]; identidad 82 01 00 01 00 06 00, batería 87 00 00 01 00 02",
+  "hasBattery": true,
+  "nameSource": "customName"
+ },
+ {
+  "name": "F87",
+  "pName": [
+   "2.4G Wireless Receiver"
+  ],
+  "uuid": "0x03000000008F",
+  "vid": "0x3554",
+  "pid": "0xFA09",
+  "usagePage": "0xFF00",
+  "usage": "0x01",
+  "wireless": 1,
+  "deviceType": 1,
+  "vendor": "BytechMechanical",
+  "family": "Bytech mecánico",
+  "table": "kw",
+  "layoutClass": "Ge",
+  "infoChunk": "CFqtti8j.js",
+  "protocol": "i3t (export cy): output report de 19 B (en escrituras el último byte es checksum (reportId+suma)&0xFF); identidad 05 01 00 00, batería 4A 01",
+  "hasBattery": true,
+  "nameSource": "customName"
+ },
+ {
+  "name": "F87Pro",
+  "pName": [
+   "Gaming Keyboard"
+  ],
+  "uuid": "0x0300000003E3",
+  "vid": "0x258A",
+  "pid": "0x010C",
+  "usagePage": "0xFF00",
+  "usage": "0x01",
+  "wireless": 0,
+  "deviceType": 1,
+  "vendor": "BytechMechanical",
+  "family": "Bytech mecánico",
+  "table": "kw",
+  "layoutClass": "Ge",
+  "infoChunk": "CFqtti8j.js",
+  "protocol": "jpt (export cz): feature report de 520 B (ID + 519) [id,cmd,sub,0,total,idx,lenLo,lenHi,data..]; identidad 82 01 00 01 00 06 00, batería 87 00 00 01 00 02",
+  "hasBattery": true,
+  "nameSource": "customName"
+ },
+ {
+  "name": "F87Pro",
+  "pName": [
+   "2.4G Wireless Receiver"
+  ],
+  "uuid": "0x0300000003E3",
+  "vid": "0x3554",
+  "pid": "0xFA09",
+  "usagePage": "0xFF02",
+  "usage": "0x02",
+  "wireless": 1,
+  "deviceType": 1,
+  "vendor": "BytechMechanical",
+  "family": "Bytech mecánico",
+  "table": "kw",
+  "layoutClass": "Ge",
+  "infoChunk": "CFqtti8j.js",
+  "protocol": "i3t (export cy): output report de 19 B (en escrituras el último byte es checksum (reportId+suma)&0xFF); identidad 05 01 00 00, batería 4A 01",
+  "hasBattery": true,
+  "nameSource": "customName",
+  "extra": {
+   "filterAlias": {
+    "usagePage": [
+     "0xFF02"
+    ]
+   }
+  }
+ },
+ {
+  "name": "F99",
+  "pName": [
+   "Gaming Keyboard"
+  ],
+  "uuid": "0x0300000000A4",
+  "vid": "0x258A",
+  "pid": "0x010C",
+  "usagePage": "0xFF00",
+  "usage": "0x01",
+  "wireless": 0,
+  "deviceType": 1,
+  "vendor": "BytechMechanical",
+  "family": "Bytech mecánico",
+  "table": "kw",
+  "layoutClass": "Ge",
+  "infoChunk": "CFqtti8j.js",
+  "protocol": "jpt (export cz): feature report de 520 B (ID + 519) [id,cmd,sub,0,total,idx,lenLo,lenHi,data..]; identidad 82 01 00 01 00 06 00, batería 87 00 00 01 00 02",
+  "hasBattery": true,
+  "nameSource": "customName"
+ },
+ {
+  "name": "F99",
+  "pName": [
+   "2.4G Wireless Receiver"
+  ],
+  "uuid": "0x0300000000A4",
+  "vid": "0x3554",
+  "pid": "0xFA09",
+  "usagePage": "0xFF02",
+  "usage": "0x02",
+  "wireless": 1,
+  "deviceType": 1,
+  "vendor": "BytechMechanical",
+  "family": "Bytech mecánico",
+  "table": "kw",
+  "layoutClass": "Ge",
+  "infoChunk": "CFqtti8j.js",
+  "protocol": "i3t (export cy): output report de 19 B (en escrituras el último byte es checksum (reportId+suma)&0xFF); identidad 05 01 00 00, batería 4A 01",
+  "hasBattery": true,
+  "nameSource": "customName"
+ },
+ {
+  "name": "F99 Pro",
+  "pName": [
+   "Gaming Keyboard"
+  ],
+  "uuid": "0x030000000158",
+  "vid": "0x258A",
+  "pid": "0x010C",
+  "usagePage": "0xFF00",
+  "usage": "0x01",
+  "wireless": 0,
+  "deviceType": 1,
+  "vendor": "BytechMechanical",
+  "family": "Bytech mecánico",
+  "table": "kw",
+  "layoutClass": "Ge",
+  "infoChunk": "CFqtti8j.js",
+  "protocol": "jpt (export cz): feature report de 520 B (ID + 519) [id,cmd,sub,0,total,idx,lenLo,lenHi,data..]; identidad 82 01 00 01 00 06 00, batería 87 00 00 01 00 02",
+  "hasBattery": true,
+  "nameSource": "customName"
+ },
+ {
+  "name": "F99 Pro",
+  "pName": [
+   "2.4G Wireless Receiver"
+  ],
+  "uuid": "0x030000000158",
+  "vid": "0x3554",
+  "pid": "0xFA09",
+  "usagePage": "0xFF02",
+  "usage": "0x02",
+  "wireless": 1,
+  "deviceType": 1,
+  "vendor": "BytechMechanical",
+  "family": "Bytech mecánico",
+  "table": "kw",
+  "layoutClass": "Ge",
+  "infoChunk": "CFqtti8j.js",
+  "protocol": "i3t (export cy): output report de 19 B (en escrituras el último byte es checksum (reportId+suma)&0xFF); identidad 05 01 00 00, batería 4A 01",
+  "hasBattery": true,
+  "nameSource": "customName"
+ },
+ {
+  "name": "F68",
+  "pName": [
+   "AULA-F68"
+  ],
+  "uuid": null,
+  "vid": "0x258A",
+  "pid": "0x019D",
+  "usagePage": "0xFF00",
+  "usage": "0x01",
+  "wireless": 0,
+  "deviceType": 1,
+  "vendor": "BytechMechanical",
+  "family": "Bytech mecánico",
+  "table": "kw",
+  "layoutClass": "Ge",
+  "infoChunk": "CFqtti8j.js",
+  "protocol": "jpt (presunto, mismo Info_Class CFqtti8j): feature report de 520 B; sin uuid",
+  "hasBattery": true,
+  "nameSource": "customName"
+ },
+ {
+  "name": "F68",
+  "pName": [
+   "Game-1002-0202",
+   "AULA Receiver"
+  ],
+  "uuid": null,
+  "vid": "0x258A",
+  "pid": "0x0150",
+  "usagePage": "0xFF02",
+  "usage": "0x02",
+  "wireless": 1,
+  "deviceType": 1,
+  "vendor": "BytechMechanical",
+  "family": "Bytech mecánico",
+  "table": "kw",
+  "layoutClass": "Ge",
+  "infoChunk": "CFqtti8j.js",
+  "protocol": "i3t (presunto): output report de 19 B; sin uuid",
+  "hasBattery": true,
+  "nameSource": "customName"
+ },
+ {
+  "name": "MINI 60 HE",
+  "pName": [
+   "MINI 60 HE"
+  ],
+  "uuid": null,
+  "vid": "0x0C45",
+  "pid": "0x8032",
+  "usagePage": "0xFF68",
+  "usage": "0x61",
+  "wireless": 0,
+  "deviceType": 1,
+  "vendor": "HFD",
+  "family": "HFD",
+  "table": "c7",
+  "layoutClass": "f1",
+  "infoChunk": "DjDS42rQ.js",
+  "protocol": "driver en Info_Class no descargado",
+  "hasBattery": null,
+  "nameSource": "pName",
+  "extra": {
+   "noLighting": true
+  }
+ },
+ {
+  "name": "MINI 60 HE",
+  "pName": [
+   "MINI 60 HE Dongle"
+  ],
+  "uuid": null,
+  "vid": "0x0C45",
+  "pid": "0xFEFE",
+  "usagePage": "0xFF60",
+  "usage": "0x61",
+  "wireless": 1,
+  "deviceType": 1,
+  "vendor": "HFD",
+  "family": "HFD",
+  "table": "c7",
+  "layoutClass": "Ft",
+  "infoChunk": "DjDS42rQ.js",
+  "protocol": "driver en Info_Class no descargado",
+  "hasBattery": true,
+  "customDevice": {
+   "handler": "u1",
+   "renameByPName": {
+    "MINI 60 HE Dongle": "MINI 60 HE"
+   }
+  },
+  "nameSource": "customDevice u1 (según productName)",
+  "extra": {
+   "noLighting": true
+  }
+ },
+ {
+  "name": "MINI60HE MAX",
+  "pName": [
+   "MINI60HE MAX"
+  ],
+  "uuid": null,
+  "vid": "0x0C45",
+  "pid": "0x80A1",
+  "usagePage": "0xFF68",
+  "usage": "0x61",
+  "wireless": 0,
+  "deviceType": 1,
+  "vendor": "HFD",
+  "family": "HFD",
+  "table": "c7",
+  "layoutClass": "f1",
+  "infoChunk": "DjDS42rQ.js",
+  "protocol": "driver en Info_Class no descargado",
+  "hasBattery": null,
+  "nameSource": "pName"
+ },
+ {
+  "name": "MINI60HE MAX",
+  "pName": [
+   "MINI60HE MAX Dongle"
+  ],
+  "uuid": null,
+  "vid": "0x0C45",
+  "pid": "0xFEFC",
+  "usagePage": "0xFF80",
+  "usage": "0x01",
+  "wireless": 1,
+  "deviceType": 1,
+  "vendor": "HFD",
+  "family": "HFD",
+  "table": "c7",
+  "layoutClass": "Ft",
+  "infoChunk": "DjDS42rQ.js",
+  "protocol": "driver en Info_Class no descargado",
+  "hasBattery": true,
+  "customDevice": {
+   "handler": "u1",
+   "renameByPName": {
+    "MINI60HE MAX Dongle": "MINI60HE MAX"
+   }
+  },
+  "nameSource": "customDevice u1 (según productName)"
+ },
+ {
+  "name": "MINI 60 HE PRO",
+  "pName": [
+   "MINI 60 HE PRO"
+  ],
+  "uuid": null,
+  "vid": "0x0C45",
+  "pid": "0x80B2",
+  "usagePage": "0xFF68",
+  "usage": "0x61",
+  "wireless": 0,
+  "deviceType": 1,
+  "vendor": "HFD",
+  "family": "HFD",
+  "table": "c7",
+  "layoutClass": "f1",
+  "infoChunk": "DjDS42rQ.js",
+  "protocol": "driver en Info_Class no descargado",
+  "hasBattery": null,
+  "nameSource": "pName"
+ },
+ {
+  "name": "MINI 60 HE PRO",
+  "pName": [
+   "MINI 60 HE PRO"
+  ],
+  "uuid": null,
+  "vid": "0x0C45",
+  "pid": "0x80A2",
+  "usagePage": "0xFF68",
+  "usage": "0x61",
+  "wireless": 0,
+  "deviceType": 1,
+  "vendor": "HFD",
+  "family": "HFD",
+  "table": "c7",
+  "layoutClass": "f1",
+  "infoChunk": "DjDS42rQ.js",
+  "protocol": "driver en Info_Class no descargado",
+  "hasBattery": null,
+  "nameSource": "pName"
+ },
+ {
+  "name": "MINI 60 HE PRO",
+  "pName": [
+   "MINI 60 HE PRO Dongle"
+  ],
+  "uuid": null,
+  "vid": "0x0C45",
+  "pid": "0xFEFE",
+  "usagePage": "0xFF60",
+  "usage": "0x61",
+  "wireless": 1,
+  "deviceType": 1,
+  "vendor": "HFD",
+  "family": "HFD",
+  "table": "c7",
+  "layoutClass": "Ft",
+  "infoChunk": "DjDS42rQ.js",
+  "protocol": "driver en Info_Class no descargado",
+  "hasBattery": true,
+  "customDevice": {
+   "handler": "u1",
+   "renameByPName": {
+    "MINI 60 HE PRO Dongle": "MINI 60 HE PRO"
+   }
+  },
+  "nameSource": "customDevice u1 (según productName)"
+ },
+ {
+  "name": "MINI 68 HE",
+  "pName": [
+   "MINI 68 HE"
+  ],
+  "uuid": null,
+  "vid": "0x38A6",
+  "pid": "0x2722",
+  "usagePage": "0xFF68",
+  "usage": "0x61",
+  "wireless": 0,
+  "deviceType": 1,
+  "vendor": "HFD",
+  "family": "HFD",
+  "table": "c7",
+  "layoutClass": "f1",
+  "infoChunk": "DjDS42rQ.js",
+  "protocol": "driver en Info_Class no descargado",
+  "hasBattery": null,
+  "nameSource": "pName"
+ },
+ {
+  "name": "MINI 68 HE PRO",
+  "pName": [
+   "MINI 68 HE PRO"
+  ],
+  "uuid": null,
+  "vid": "0x38A6",
+  "pid": "0x2723",
+  "usagePage": "0xFF68",
+  "usage": "0x61",
+  "wireless": 0,
+  "deviceType": 1,
+  "vendor": "HFD",
+  "family": "HFD",
+  "table": "c7",
+  "layoutClass": "f1",
+  "infoChunk": "DjDS42rQ.js",
+  "protocol": "driver en Info_Class no descargado",
+  "hasBattery": null,
+  "nameSource": "pName"
+ },
+ {
+  "name": "MINI 68 HE PRO",
+  "pName": [
+   "MINI 68 HE PRO Dongle"
+  ],
+  "uuid": null,
+  "vid": "0x0C45",
+  "pid": "0xFEFE",
+  "usagePage": "0xFF60",
+  "usage": "0x61",
+  "wireless": 1,
+  "deviceType": 1,
+  "vendor": "HFD",
+  "family": "HFD",
+  "table": "c7",
+  "layoutClass": "Ft",
+  "infoChunk": "DjDS42rQ.js",
+  "protocol": "driver en Info_Class no descargado",
+  "hasBattery": true,
+  "customDevice": {
+   "handler": "u1",
+   "renameByPName": {
+    "MINI 68 HE PRO Dongle": "MINI 68 HE PRO"
+   }
+  },
+  "nameSource": "customDevice u1 (según productName)"
+ },
+ {
+  "name": "MINI68 HE MAX",
+  "pName": [
+   "MINI68 HE MAX"
+  ],
+  "uuid": null,
+  "vid": "0x38A6",
+  "pid": "0x2724",
+  "usagePage": "0xFF68",
+  "usage": "0x61",
+  "wireless": 0,
+  "deviceType": 1,
+  "vendor": "HFD",
+  "family": "HFD",
+  "table": "c7",
+  "layoutClass": "f1",
+  "infoChunk": "DjDS42rQ.js",
+  "protocol": "driver en Info_Class no descargado",
+  "hasBattery": null,
+  "nameSource": "pName"
+ },
+ {
+  "name": "MINI68HE MAX",
+  "pName": [
+   "MINI68HE MAX Dongle"
+  ],
+  "uuid": null,
+  "vid": "0x0C45",
+  "pid": "0xFEFC",
+  "usagePage": "0xFF80",
+  "usage": "0x01",
+  "wireless": 1,
+  "deviceType": 1,
+  "vendor": "HFD",
+  "family": "HFD",
+  "table": "c7",
+  "layoutClass": "Ft",
+  "infoChunk": "DjDS42rQ.js",
+  "protocol": "driver en Info_Class no descargado",
+  "hasBattery": true,
+  "customDevice": {
+   "handler": "u1",
+   "renameByPName": {
+    "MINI68HE MAX Dongle": "MINI68HE MAX"
+   }
+  },
+  "nameSource": "customDevice u1 (según productName)"
+ },
+ {
+  "name": "AULA F75 HE",
+  "pName": [
+   "AULA F75 HE"
+  ],
+  "uuid": null,
+  "vid": "0x38A6",
+  "pid": "0x2729",
+  "usagePage": "0xFF68",
+  "usage": "0x61",
+  "wireless": 0,
+  "deviceType": 1,
+  "vendor": "HFD",
+  "family": "HFD",
+  "table": "c7",
+  "layoutClass": "f1",
+  "infoChunk": "DjDS42rQ.js",
+  "protocol": "driver en Info_Class no descargado",
+  "hasBattery": null,
+  "nameSource": "pName"
+ },
+ {
+  "name": "AULA F75 HE",
+  "pName": [
+   "AULA F75 HE"
+  ],
+  "uuid": null,
+  "vid": "0x38A6",
+  "pid": "0x2742",
+  "usagePage": "0xFF68",
+  "usage": "0x61",
+  "wireless": 0,
+  "deviceType": 1,
+  "vendor": "HFD",
+  "family": "HFD",
+  "table": "c7",
+  "layoutClass": "f1",
+  "infoChunk": "DjDS42rQ.js",
+  "protocol": "driver en Info_Class no descargado",
+  "hasBattery": null,
+  "nameSource": "pName"
+ },
+ {
+  "name": "AULA F75 HE",
+  "pName": [
+   "AULA F75 HE Dongle"
+  ],
+  "uuid": null,
+  "vid": "0x0C45",
+  "pid": "0xFEFE",
+  "usagePage": "0xFF60",
+  "usage": "0x61",
+  "wireless": 1,
+  "deviceType": 1,
+  "vendor": "HFD",
+  "family": "HFD",
+  "table": "c7",
+  "layoutClass": "Ft",
+  "infoChunk": "DjDS42rQ.js",
+  "protocol": "driver en Info_Class no descargado",
+  "hasBattery": true,
+  "customDevice": {
+   "handler": "u1",
+   "renameByPName": {
+    "AULA F75 HE Dongle": "AULA F75 HE"
+   }
+  },
+  "nameSource": "customDevice u1 (según productName)"
+ },
+ {
+  "name": "AULA F87S 8K",
+  "pName": [
+   "AULA F87S 8K"
+  ],
+  "uuid": null,
+  "vid": "0x38A6",
+  "pid": "0x2908",
+  "usagePage": "0xFF68",
+  "usage": "0x61",
+  "wireless": 0,
+  "deviceType": 1,
+  "vendor": "HFDMechanical",
+  "family": "HFD mecánico",
+  "table": "Fw",
+  "layoutClass": "So",
+  "infoChunk": "CDPwFzpd.js",
+  "protocol": "probable SDK 0xAA/0x55 (DPk7Oogo.js @2102972): output report id 0, [AA,cmd,len,addrLo,addrHi,..,last,..,data@8], respuesta 55; usagePage 0xFF67 (filterAlias). Confianza media-baja",
+  "hasBattery": null,
+  "nameSource": "pName",
+  "extra": {
+   "filterAlias": {
+    "usagePage": [
+     "0xFF67"
+    ]
+   }
+  }
+ },
+ {
+  "name": "AULA F87S 8K",
+  "pName": [
+   "8K Wireless Receiver",
+   "F75 Master Dongle"
+  ],
+  "uuid": null,
+  "vid": "0x0C45",
+  "pid": "0xFEF9",
+  "usagePage": "0xFF60",
+  "usage": "0x61",
+  "wireless": 1,
+  "deviceType": 1,
+  "vendor": "HFDMechanical",
+  "family": "HFD mecánico",
+  "table": "Fw",
+  "layoutClass": "So",
+  "infoChunk": "CDPwFzpd.js",
+  "protocol": "probable SDK 0xAA/0x55 (DPk7Oogo.js @2102972): output report id 0, [AA,cmd,len,addrLo,addrHi,..,last,..,data@8], respuesta 55; usagePage 0xFF67 (filterAlias). Confianza media-baja",
+  "hasBattery": true,
+  "customDevice": {
+   "handler": "T1",
+   "renameByPName": {
+    "8K Wireless Receiver": "AULA F87S 8K",
+    "F75 Master Dongle": "F75 Master"
+   }
+  },
+  "nameSource": "customDevice T1 (según productName)",
+  "extra": {
+   "filterAlias": {
+    "usagePage": [
+     "0xFF67"
+    ]
+   }
+  }
+ },
+ {
+  "name": "AULA F87ProV2C",
+  "pName": [
+   "AULA F87ProV2C"
+  ],
+  "uuid": null,
+  "vid": "0x38A6",
+  "pid": "0x2712",
+  "usagePage": "0xFF68",
+  "usage": "0x61",
+  "wireless": 0,
+  "deviceType": 1,
+  "vendor": "HFDMechanical",
+  "family": "HFD mecánico",
+  "table": "Fw",
+  "layoutClass": "ye",
+  "infoChunk": "CDPwFzpd.js",
+  "protocol": "probable SDK 0xAA/0x55 (DPk7Oogo.js @2102972): output report id 0, [AA,cmd,len,addrLo,addrHi,..,last,..,data@8], respuesta 55; usagePage 0xFF67 (filterAlias). Confianza media-baja",
+  "hasBattery": null,
+  "nameSource": "pName",
+  "extra": {
+   "filterAlias": {
+    "usagePage": [
+     "0xFF67"
+    ]
+   }
+  }
+ },
+ {
+  "name": "AULA F87ProV2C",
+  "pName": [
+   "AULA F87ProV2C"
+  ],
+  "uuid": null,
+  "vid": "0x38A6",
+  "pid": "0x2738",
+  "usagePage": "0xFF68",
+  "usage": "0x61",
+  "wireless": 0,
+  "deviceType": 1,
+  "vendor": "HFDMechanical",
+  "family": "HFD mecánico",
+  "table": "Fw",
+  "layoutClass": "ye",
+  "infoChunk": "CDPwFzpd.js",
+  "protocol": "probable SDK 0xAA/0x55 (DPk7Oogo.js @2102972): output report id 0, [AA,cmd,len,addrLo,addrHi,..,last,..,data@8], respuesta 55; usagePage 0xFF67 (filterAlias). Confianza media-baja",
+  "hasBattery": null,
+  "nameSource": "pName",
+  "extra": {
+   "filterAlias": {
+    "usagePage": [
+     "0xFF67"
+    ]
+   }
+  }
+ },
+ {
+  "name": "AULA F87ProV2C",
+  "pName": [
+   "AULA F87ProV2C"
+  ],
+  "uuid": null,
+  "vid": "0x38A6",
+  "pid": "0x2747",
+  "usagePage": "0xFF68",
+  "usage": "0x61",
+  "wireless": 0,
+  "deviceType": 1,
+  "vendor": "HFDMechanical",
+  "family": "HFD mecánico",
+  "table": "Fw",
+  "layoutClass": "ye",
+  "infoChunk": "CDPwFzpd.js",
+  "protocol": "probable SDK 0xAA/0x55 (DPk7Oogo.js @2102972): output report id 0, [AA,cmd,len,addrLo,addrHi,..,last,..,data@8], respuesta 55; usagePage 0xFF67 (filterAlias). Confianza media-baja",
+  "hasBattery": null,
+  "nameSource": "pName",
+  "extra": {
+   "filterAlias": {
+    "usagePage": [
+     "0xFF67"
+    ]
+   }
+  }
+ },
+ {
+  "name": "AULA F87ProV2C",
+  "pName": [
+   "AULA F87ProV2C Dongle",
+   "AULA NOVA75 Pro",
+   "F75 V2 Dongle",
+   "AULA F75 V2 Dongle",
+   "AULA NOVA87 Dongle"
+  ],
+  "uuid": null,
+  "vid": "0x0C45",
+  "pid": "0xFEFC",
+  "usagePage": "0xFF68",
+  "usage": "0x61",
+  "wireless": 1,
+  "deviceType": 1,
+  "vendor": "HFDMechanical",
+  "family": "HFD mecánico",
+  "table": "Fw",
+  "layoutClass": "ye",
+  "infoChunk": "CDPwFzpd.js",
+  "protocol": "probable SDK 0xAA/0x55 (DPk7Oogo.js @2102972): output report id 0, [AA,cmd,len,addrLo,addrHi,..,last,..,data@8], respuesta 55; usagePage 0xFF67 (filterAlias). Confianza media-baja",
+  "hasBattery": true,
+  "customDevice": {
+   "handler": "T1",
+   "renameByPName": {
+    "AULA F87ProV2C Dongle": "AULA F87ProV2C",
+    "F75 V2 Dongle": "Epomaker x Aula F75 V2",
+    "AULA F75 V2 Dongle": "AULA F75 V2",
+    "AULA NOVA87 Dongle": "AULA NOVA87"
+   }
+  },
+  "nameSource": "customDevice T1 (según productName)",
+  "extra": {
+   "filterAlias": {
+    "usagePage": [
+     "0xFF67"
+    ]
+   }
+  }
+ },
+ {
+  "name": "AULA F87ProV2D",
+  "pName": [
+   "AULA F87ProV2D"
+  ],
+  "uuid": null,
+  "vid": "0x38A6",
+  "pid": "0x2711",
+  "usagePage": "0xFF68",
+  "usage": "0x61",
+  "wireless": 0,
+  "deviceType": 1,
+  "vendor": "HFDMechanical",
+  "family": "HFD mecánico",
+  "table": "Fw",
+  "layoutClass": "ye",
+  "infoChunk": "CDPwFzpd.js",
+  "protocol": "probable SDK 0xAA/0x55 (DPk7Oogo.js @2102972): output report id 0, [AA,cmd,len,addrLo,addrHi,..,last,..,data@8], respuesta 55; usagePage 0xFF67 (filterAlias). Confianza media-baja",
+  "hasBattery": null,
+  "nameSource": "pName",
+  "extra": {
+   "filterAlias": {
+    "usagePage": [
+     "0xFF67"
+    ]
+   }
+  }
+ },
+ {
+  "name": "AULA F87ProV2D",
+  "pName": [
+   "AULA F87ProV2D"
+  ],
+  "uuid": null,
+  "vid": "0x38A6",
+  "pid": "0x2746",
+  "usagePage": "0xFF68",
+  "usage": "0x61",
+  "wireless": 0,
+  "deviceType": 1,
+  "vendor": "HFDMechanical",
+  "family": "HFD mecánico",
+  "table": "Fw",
+  "layoutClass": "ye",
+  "infoChunk": "CDPwFzpd.js",
+  "protocol": "probable SDK 0xAA/0x55 (DPk7Oogo.js @2102972): output report id 0, [AA,cmd,len,addrLo,addrHi,..,last,..,data@8], respuesta 55; usagePage 0xFF67 (filterAlias). Confianza media-baja",
+  "hasBattery": null,
+  "nameSource": "pName",
+  "extra": {
+   "filterAlias": {
+    "usagePage": [
+     "0xFF67"
+    ]
+   }
+  }
+ },
+ {
+  "name": "AULA F87ProV2D",
+  "pName": [
+   "AULA F87ProV2D"
+  ],
+  "uuid": null,
+  "vid": "0x38A6",
+  "pid": "0x2737",
+  "usagePage": "0xFF68",
+  "usage": "0x61",
+  "wireless": 0,
+  "deviceType": 1,
+  "vendor": "HFDMechanical",
+  "family": "HFD mecánico",
+  "table": "Fw",
+  "layoutClass": "ye",
+  "infoChunk": "CDPwFzpd.js",
+  "protocol": "probable SDK 0xAA/0x55 (DPk7Oogo.js @2102972): output report id 0, [AA,cmd,len,addrLo,addrHi,..,last,..,data@8], respuesta 55; usagePage 0xFF67 (filterAlias). Confianza media-baja",
+  "hasBattery": null,
+  "nameSource": "pName",
+  "extra": {
+   "filterAlias": {
+    "usagePage": [
+     "0xFF67"
+    ]
+   }
+  }
+ },
+ {
+  "name": "AULA F87ProV2D",
+  "pName": [
+   "AULA F87ProV2D Dongle",
+   "AULA F87ProV2Z Dongle",
+   "AULA F108Pro V2 Dongle",
+   "AULA F87ProV2D  Dongle"
+  ],
+  "uuid": null,
+  "vid": "0x0C45",
+  "pid": "0xFEFE",
+  "usagePage": "0xFF68",
+  "usage": "0x61",
+  "wireless": 1,
+  "deviceType": 1,
+  "vendor": "HFDMechanical",
+  "family": "HFD mecánico",
+  "table": "Fw",
+  "layoutClass": "ye",
+  "infoChunk": "CDPwFzpd.js",
+  "protocol": "probable SDK 0xAA/0x55 (DPk7Oogo.js @2102972): output report id 0, [AA,cmd,len,addrLo,addrHi,..,last,..,data@8], respuesta 55; usagePage 0xFF67 (filterAlias). Confianza media-baja",
+  "hasBattery": true,
+  "customDevice": {
+   "handler": "T1",
+   "renameByPName": {
+    "AULA F87ProV2D Dongle": "AULA F87ProV2D",
+    "AULA F87ProV2Z Dongle": "AULA F87ProV2Z",
+    "AULA F87ProV2D  Dongle": "AULA F87ProV2D"
+   }
+  },
+  "nameSource": "customDevice T1 (según productName)",
+  "extra": {
+   "filterAlias": {
+    "usagePage": [
+     "0xFF67"
+    ]
+   }
+  }
+ },
+ {
+  "name": "AULA F87ProV2Z",
+  "pName": [
+   "AULA F87ProV2Z"
+  ],
+  "uuid": null,
+  "vid": "0x38A6",
+  "pid": "0x2710",
+  "usagePage": "0xFF68",
+  "usage": "0x61",
+  "wireless": 0,
+  "deviceType": 1,
+  "vendor": "HFDMechanical",
+  "family": "HFD mecánico",
+  "table": "Fw",
+  "layoutClass": "ye",
+  "infoChunk": "CDPwFzpd.js",
+  "protocol": "probable SDK 0xAA/0x55 (DPk7Oogo.js @2102972): output report id 0, [AA,cmd,len,addrLo,addrHi,..,last,..,data@8], respuesta 55; usagePage 0xFF67 (filterAlias). Confianza media-baja",
+  "hasBattery": null,
+  "nameSource": "pName",
+  "extra": {
+   "filterAlias": {
+    "usagePage": [
+     "0xFF67"
+    ]
+   }
+  }
+ },
+ {
+  "name": "AULA F87ProV2Z",
+  "pName": [
+   "AULA F87ProV2Z"
+  ],
+  "uuid": null,
+  "vid": "0x38A6",
+  "pid": "0x2748",
+  "usagePage": "0xFF68",
+  "usage": "0x61",
+  "wireless": 0,
+  "deviceType": 1,
+  "vendor": "HFDMechanical",
+  "family": "HFD mecánico",
+  "table": "Fw",
+  "layoutClass": "ye",
+  "infoChunk": "CDPwFzpd.js",
+  "protocol": "probable SDK 0xAA/0x55 (DPk7Oogo.js @2102972): output report id 0, [AA,cmd,len,addrLo,addrHi,..,last,..,data@8], respuesta 55; usagePage 0xFF67 (filterAlias). Confianza media-baja",
+  "hasBattery": null,
+  "nameSource": "pName",
+  "extra": {
+   "filterAlias": {
+    "usagePage": [
+     "0xFF67"
+    ]
+   }
+  }
+ },
+ {
+  "name": "AULA F87ProV2Z",
+  "pName": [
+   "AULA F87ProV2Z"
+  ],
+  "uuid": null,
+  "vid": "0x38A6",
+  "pid": "0x2736",
+  "usagePage": "0xFF68",
+  "usage": "0x61",
+  "wireless": 0,
+  "deviceType": 1,
+  "vendor": "HFDMechanical",
+  "family": "HFD mecánico",
+  "table": "Fw",
+  "layoutClass": "ye",
+  "infoChunk": "CDPwFzpd.js",
+  "protocol": "probable SDK 0xAA/0x55 (DPk7Oogo.js @2102972): output report id 0, [AA,cmd,len,addrLo,addrHi,..,last,..,data@8], respuesta 55; usagePage 0xFF67 (filterAlias). Confianza media-baja",
+  "hasBattery": null,
+  "nameSource": "pName",
+  "extra": {
+   "filterAlias": {
+    "usagePage": [
+     "0xFF67"
+    ]
+   }
+  }
+ },
+ {
+  "name": "AULA F108ProV2",
+  "pName": [
+   "AULA F108ProV2"
+  ],
+  "uuid": null,
+  "vid": "0x38A6",
+  "pid": "0x2739",
+  "usagePage": "0xFF68",
+  "usage": "0x61",
+  "wireless": 0,
+  "deviceType": 1,
+  "vendor": "HFDMechanical",
+  "family": "HFD mecánico",
+  "table": "Fw",
+  "layoutClass": "ye",
+  "infoChunk": "CDPwFzpd.js",
+  "protocol": "probable SDK 0xAA/0x55 (DPk7Oogo.js @2102972): output report id 0, [AA,cmd,len,addrLo,addrHi,..,last,..,data@8], respuesta 55; usagePage 0xFF67 (filterAlias). Confianza media-baja",
+  "hasBattery": null,
+  "nameSource": "pName",
+  "extra": {
+   "filterAlias": {
+    "usagePage": [
+     "0xFF67"
+    ]
+   }
+  }
+ },
+ {
+  "name": "AULA F108Pro V2",
+  "pName": [
+   "AULA F108Pro V2"
+  ],
+  "uuid": null,
+  "vid": "0x38A6",
+  "pid": "0x271A",
+  "usagePage": "0xFF68",
+  "usage": "0x61",
+  "wireless": 0,
+  "deviceType": 1,
+  "vendor": "HFDMechanical",
+  "family": "HFD mecánico",
+  "table": "Fw",
+  "layoutClass": "ye",
+  "infoChunk": "CDPwFzpd.js",
+  "protocol": "probable SDK 0xAA/0x55 (DPk7Oogo.js @2102972): output report id 0, [AA,cmd,len,addrLo,addrHi,..,last,..,data@8], respuesta 55; usagePage 0xFF67 (filterAlias). Confianza media-baja",
+  "hasBattery": null,
+  "nameSource": "pName",
+  "extra": {
+   "filterAlias": {
+    "usagePage": [
+     "0xFF67"
+    ]
+   }
+  }
+ },
+ {
+  "name": "AULA F108ProV2C",
+  "pName": [
+   "AULA F108ProV2C"
+  ],
+  "uuid": null,
+  "vid": "0x38A6",
+  "pid": "0x273A",
+  "usagePage": "0xFF68",
+  "usage": "0x61",
+  "wireless": 0,
+  "deviceType": 1,
+  "vendor": "HFDMechanical",
+  "family": "HFD mecánico",
+  "table": "Fw",
+  "layoutClass": "ye",
+  "infoChunk": "CDPwFzpd.js",
+  "protocol": "probable SDK 0xAA/0x55 (DPk7Oogo.js @2102972): output report id 0, [AA,cmd,len,addrLo,addrHi,..,last,..,data@8], respuesta 55; usagePage 0xFF67 (filterAlias). Confianza media-baja",
+  "hasBattery": null,
+  "nameSource": "pName",
+  "extra": {
+   "filterAlias": {
+    "usagePage": [
+     "0xFF67"
+    ]
+   }
+  }
+ },
+ {
+  "name": "AULA F108ProV2C",
+  "pName": [
+   "AULA F108ProV2C"
+  ],
+  "uuid": null,
+  "vid": "0x38A6",
+  "pid": "0x2749",
+  "usagePage": "0xFF68",
+  "usage": "0x61",
+  "wireless": 0,
+  "deviceType": 1,
+  "vendor": "HFDMechanical",
+  "family": "HFD mecánico",
+  "table": "Fw",
+  "layoutClass": "ye",
+  "infoChunk": "CDPwFzpd.js",
+  "protocol": "probable SDK 0xAA/0x55 (DPk7Oogo.js @2102972): output report id 0, [AA,cmd,len,addrLo,addrHi,..,last,..,data@8], respuesta 55; usagePage 0xFF67 (filterAlias). Confianza media-baja",
+  "hasBattery": null,
+  "nameSource": "pName",
+  "extra": {
+   "filterAlias": {
+    "usagePage": [
+     "0xFF67"
+    ]
+   }
+  }
+ },
+ {
+  "name": "AULA F108ProV2C",
+  "pName": [
+   "AULA F108ProV2C Dongle"
+  ],
+  "uuid": null,
+  "vid": "0x0C45",
+  "pid": "0xFEFC",
+  "usagePage": "0xFF68",
+  "usage": "0x61",
+  "wireless": 1,
+  "deviceType": 1,
+  "vendor": "HFDMechanical",
+  "family": "HFD mecánico",
+  "table": "Fw",
+  "layoutClass": "ye",
+  "infoChunk": "CDPwFzpd.js",
+  "protocol": "probable SDK 0xAA/0x55 (DPk7Oogo.js @2102972): output report id 0, [AA,cmd,len,addrLo,addrHi,..,last,..,data@8], respuesta 55; usagePage 0xFF67 (filterAlias). Confianza media-baja",
+  "hasBattery": true,
+  "customDevice": {
+   "handler": "T1",
+   "renameByPName": {
+    "AULA F108ProV2C Dongle": "AULA F108ProV2C"
+   }
+  },
+  "nameSource": "customDevice T1 (según productName)",
+  "extra": {
+   "filterAlias": {
+    "usagePage": [
+     "0xFF67"
+    ]
+   }
+  }
+ },
+ {
+  "name": "AULA NOVA98",
+  "pName": [
+   "AULA NOVA98"
+  ],
+  "uuid": null,
+  "vid": "0x38A6",
+  "pid": "0x273B",
+  "usagePage": "0xFF68",
+  "usage": "0x61",
+  "wireless": 0,
+  "deviceType": 1,
+  "vendor": "HFDMechanical",
+  "family": "HFD mecánico",
+  "table": "Fw",
+  "layoutClass": "L1",
+  "infoChunk": "CDPwFzpd.js",
+  "protocol": "probable SDK 0xAA/0x55 (DPk7Oogo.js @2102972): output report id 0, [AA,cmd,len,addrLo,addrHi,..,last,..,data@8], respuesta 55; usagePage 0xFF67 (filterAlias). Confianza media-baja",
+  "hasBattery": null,
+  "nameSource": "pName",
+  "extra": {
+   "filterAlias": {
+    "usagePage": [
+     "0xFF67"
+    ]
+   }
+  }
+ },
+ {
+  "name": "AULA NOVA98",
+  "pName": [
+   "AULA NOVA98 Dongle"
+  ],
+  "uuid": null,
+  "vid": "0x0C45",
+  "pid": "0xFEFC",
+  "usagePage": "0xFF80",
+  "usage": "0x71",
+  "wireless": 1,
+  "deviceType": 1,
+  "vendor": "HFDMechanical",
+  "family": "HFD mecánico",
+  "table": "Fw",
+  "layoutClass": "Qw",
+  "infoChunk": "CDPwFzpd.js",
+  "protocol": "probable SDK 0xAA/0x55 (DPk7Oogo.js @2102972): output report id 0, [AA,cmd,len,addrLo,addrHi,..,last,..,data@8], respuesta 55; usagePage 0xFF67 (filterAlias). Confianza media-baja",
+  "hasBattery": true,
+  "customDevice": {
+   "handler": "T1",
+   "renameByPName": {
+    "AULA NOVA98 Dongle": "AULA NOVA98"
+   }
+  },
+  "nameSource": "customDevice T1 (según productName)",
+  "extra": {
+   "filterAlias": {
+    "usagePage": [
+     "0xFF70"
+    ]
+   }
+  }
+ },
+ {
+  "name": "AULA NOVA98",
+  "pName": [
+   "AULA NOVA98"
+  ],
+  "uuid": null,
+  "vid": "0x38A6",
+  "pid": "0x275D",
+  "usagePage": "0xFF68",
+  "usage": "0x61",
+  "wireless": 0,
+  "deviceType": 1,
+  "vendor": "HFDMechanical",
+  "family": "HFD mecánico",
+  "table": "Fw",
+  "layoutClass": "L1",
+  "infoChunk": "CDPwFzpd.js",
+  "protocol": "probable SDK 0xAA/0x55 (DPk7Oogo.js @2102972): output report id 0, [AA,cmd,len,addrLo,addrHi,..,last,..,data@8], respuesta 55; usagePage 0xFF67 (filterAlias). Confianza media-baja",
+  "hasBattery": null,
+  "nameSource": "pName",
+  "extra": {
+   "filterAlias": {
+    "usagePage": [
+     "0xFF67"
+    ]
+   }
+  }
+ },
+ {
+  "name": "AULA NOVA87",
+  "pName": [
+   "AULA NOVA87"
+  ],
+  "uuid": null,
+  "vid": "0x38A6",
+  "pid": "0x275A",
+  "usagePage": "0xFF68",
+  "usage": "0x61",
+  "wireless": 0,
+  "deviceType": 1,
+  "vendor": "HFDMechanical",
+  "family": "HFD mecánico",
+  "table": "Fw",
+  "layoutClass": "L1",
+  "infoChunk": "CDPwFzpd.js",
+  "protocol": "probable SDK 0xAA/0x55 (DPk7Oogo.js @2102972): output report id 0, [AA,cmd,len,addrLo,addrHi,..,last,..,data@8], respuesta 55; usagePage 0xFF67 (filterAlias). Confianza media-baja",
+  "hasBattery": null,
+  "nameSource": "pName",
+  "extra": {
+   "filterAlias": {
+    "usagePage": [
+     "0xFF67"
+    ]
+   }
+  }
+ },
+ {
+  "name": "AULA NOVA87",
+  "pName": [
+   "AULA NOVA87"
+  ],
+  "uuid": null,
+  "vid": "0x38A6",
+  "pid": "0x275E",
+  "usagePage": "0xFF68",
+  "usage": "0x61",
+  "wireless": 0,
+  "deviceType": 1,
+  "vendor": "HFDMechanical",
+  "family": "HFD mecánico",
+  "table": "Fw",
+  "layoutClass": "L1",
+  "infoChunk": "CDPwFzpd.js",
+  "protocol": "probable SDK 0xAA/0x55 (DPk7Oogo.js @2102972): output report id 0, [AA,cmd,len,addrLo,addrHi,..,last,..,data@8], respuesta 55; usagePage 0xFF67 (filterAlias). Confianza media-baja",
+  "hasBattery": null,
+  "nameSource": "pName",
+  "extra": {
+   "filterAlias": {
+    "usagePage": [
+     "0xFF67"
+    ]
+   }
+  }
+ },
+ {
+  "name": "AULA NOVA75 Pro",
+  "pName": [
+   "AULA NOVA75 Pro"
+  ],
+  "uuid": null,
+  "vid": "0x38A6",
+  "pid": "0x275C",
+  "usagePage": "0xFF68",
+  "usage": "0x61",
+  "wireless": 0,
+  "deviceType": 1,
+  "vendor": "HFDMechanical",
+  "family": "HFD mecánico",
+  "table": "Fw",
+  "layoutClass": "L1",
+  "infoChunk": "CDPwFzpd.js",
+  "protocol": "probable SDK 0xAA/0x55 (DPk7Oogo.js @2102972): output report id 0, [AA,cmd,len,addrLo,addrHi,..,last,..,data@8], respuesta 55; usagePage 0xFF67 (filterAlias). Confianza media-baja",
+  "hasBattery": null,
+  "nameSource": "pName",
+  "extra": {
+   "filterAlias": {
+    "usagePage": [
+     "0xFF67"
+    ]
+   }
+  }
+ },
+ {
+  "name": "Epomaker x Aula F75 V2",
+  "pName": [
+   "Epomaker x Aula F75 V2"
+  ],
+  "uuid": null,
+  "vid": "0x38A6",
+  "pid": "0x273F",
+  "usagePage": "0xFF68",
+  "usage": "0x61",
+  "wireless": 0,
+  "deviceType": 1,
+  "vendor": "HFDMechanical",
+  "family": "HFD mecánico",
+  "table": "Fw",
+  "layoutClass": "L1",
+  "infoChunk": "CDPwFzpd.js",
+  "protocol": "probable SDK 0xAA/0x55 (DPk7Oogo.js @2102972): output report id 0, [AA,cmd,len,addrLo,addrHi,..,last,..,data@8], respuesta 55; usagePage 0xFF67 (filterAlias). Confianza media-baja",
+  "hasBattery": null,
+  "customDevice": {
+   "handler": "T1"
+  },
+  "nameSource": "pName",
+  "extra": {
+   "filterAlias": {
+    "usagePage": [
+     "0xFF67"
+    ]
+   }
+  }
+ },
+ {
+  "name": "F75 Master",
+  "pName": [
+   "F75 Master"
+  ],
+  "uuid": null,
+  "vid": "0x38A6",
+  "pid": "0x2758",
+  "usagePage": "0xFF68",
+  "usage": "0x61",
+  "wireless": 0,
+  "deviceType": 1,
+  "vendor": "HFDMechanical",
+  "family": "HFD mecánico",
+  "table": "Fw",
+  "layoutClass": "L1",
+  "infoChunk": "CDPwFzpd.js",
+  "protocol": "probable SDK 0xAA/0x55 (DPk7Oogo.js @2102972): output report id 0, [AA,cmd,len,addrLo,addrHi,..,last,..,data@8], respuesta 55; usagePage 0xFF67 (filterAlias). Confianza media-baja",
+  "hasBattery": null,
+  "customDevice": {
+   "handler": "T1"
+  },
+  "nameSource": "pName",
+  "extra": {
+   "filterAlias": {
+    "usagePage": [
+     "0xFF67"
+    ]
+   }
+  }
+ },
+ {
+  "name": "AULA F75 V2",
+  "pName": [
+   "AULA F75 V2"
+  ],
+  "uuid": null,
+  "vid": "0x38A6",
+  "pid": "0x2768",
+  "usagePage": "0xFF68",
+  "usage": "0x61",
+  "wireless": 0,
+  "deviceType": 1,
+  "vendor": "HFDMechanical",
+  "family": "HFD mecánico",
+  "table": "Fw",
+  "layoutClass": "L1",
+  "infoChunk": "CDPwFzpd.js",
+  "protocol": "probable SDK 0xAA/0x55 (DPk7Oogo.js @2102972): output report id 0, [AA,cmd,len,addrLo,addrHi,..,last,..,data@8], respuesta 55; usagePage 0xFF67 (filterAlias). Confianza media-baja",
+  "hasBattery": null,
+  "customDevice": {
+   "handler": "T1"
+  },
+  "nameSource": "pName",
+  "extra": {
+   "filterAlias": {
+    "usagePage": [
+     "0xFF67"
+    ]
+   }
+  }
+ },
+ {
+  "name": "AULA F75Max",
+  "pName": [
+   "2.4G Dongle",
+   "F108Pro Dongle"
+  ],
+  "uuid": null,
+  "vid": "0x05AC",
+  "pid": "0x024F",
+  "usagePage": "0xFF60",
+  "usage": "0x61",
+  "wireless": 1,
+  "deviceType": 1,
+  "vendor": null,
+  "family": "Sonix (sin vendor)",
+  "table": "Nw",
+  "layoutClass": "Ln",
+  "infoChunk": "CNo4Vy4f.js",
+  "protocol": "driver en Info_Class no descargado",
+  "hasBattery": true,
+  "customDevice": {
+   "handler": "u1",
+   "renameByPName": {
+    "2.4G Dongle": "AULA F75Max",
+    "F108Pro Dongle": "AULA F108Pro"
+   }
+  },
+  "nameSource": "customDevice u1 (según productName)"
+ },
+ {
+  "name": "AULA F75Max",
+  "pName": [
+   "AULA F75Max"
+  ],
+  "uuid": null,
+  "vid": "0x0C45",
+  "pid": "0x800A",
+  "usagePage": "0xFF13",
+  "usage": "0x01",
+  "wireless": 0,
+  "deviceType": 1,
+  "vendor": null,
+  "family": "Sonix (sin vendor)",
+  "table": "Nw",
+  "layoutClass": "Ln",
+  "infoChunk": "CNo4Vy4f.js",
+  "protocol": "driver en Info_Class no descargado",
+  "hasBattery": null,
+  "nameSource": "pName",
+  "extra": {
+   "filterAlias": {
+    "usagePage": [
+     "0xFF68"
+    ]
+   }
+  }
+ },
+ {
+  "name": "AULA F108Pro",
+  "pName": [
+   "AULA F108Pro"
+  ],
+  "uuid": null,
+  "vid": "0x0C45",
+  "pid": "0x800A",
+  "usagePage": "0xFF13",
+  "usage": "0x01",
+  "wireless": 0,
+  "deviceType": 1,
+  "vendor": null,
+  "family": "Sonix (sin vendor)",
+  "table": "Nw",
+  "layoutClass": "Ln",
+  "infoChunk": "CNo4Vy4f.js",
+  "protocol": "driver en Info_Class no descargado",
+  "hasBattery": null,
+  "customDevice": {
+   "handler": "u1"
+  },
+  "nameSource": "pName",
+  "extra": {
+   "filterAlias": {
+    "usagePage": [
+     "0xFF68"
+    ]
+   }
+  }
+ },
+ {
+  "name": "AULA L99",
+  "pName": [
+   "AULA L99"
+  ],
+  "uuid": null,
+  "vid": "0x0C45",
+  "pid": "0x800A",
+  "usagePage": "0xFF13",
+  "usage": "0x01",
+  "wireless": 0,
+  "deviceType": 1,
+  "vendor": null,
+  "family": "Sonix (sin vendor)",
+  "table": "Nw",
+  "layoutClass": "Vw",
+  "infoChunk": "CNo4Vy4f.js",
+  "protocol": "driver en Info_Class no descargado",
+  "hasBattery": null,
+  "customDevice": {
+   "handler": "u1"
+  },
+  "nameSource": "pName",
+  "extra": {
+   "filterAlias": {
+    "usagePage": [
+     "0xFF68"
+    ]
+   }
+  }
+ },
+ {
+  "name": "WIN 68 HE",
+  "pName": [
+   "WIN 68 HE"
+  ],
+  "uuid": null,
+  "vid": "0x2E3C",
+  "pid": "0xC365",
+  "usagePage": "0xFF1B",
+  "usage": "0x91",
+  "wireless": 0,
+  "deviceType": 1,
+  "vendor": "RLW",
+  "family": "RLW",
+  "table": "d7",
+  "layoutClass": "ko",
+  "infoChunk": "DA9JzPY2.js",
+  "protocol": "driver en Info_Class no descargado",
+  "hasBattery": null,
+  "nameSource": "pName"
+ },
+ {
+  "name": "WIN 60 HE",
+  "pName": [
+   "WIN 60 HE"
+  ],
+  "uuid": null,
+  "vid": "0x2E3C",
+  "pid": "0xC365",
+  "usagePage": "0xFF1B",
+  "usage": "0x91",
+  "wireless": 0,
+  "deviceType": 1,
+  "vendor": "RLW",
+  "family": "RLW",
+  "table": "d7",
+  "layoutClass": "ko",
+  "infoChunk": "DA9JzPY2.js",
+  "protocol": "driver en Info_Class no descargado",
+  "hasBattery": null,
+  "nameSource": "pName"
+ },
+ {
+  "name": "AULA-Neos75",
+  "pName": [
+   "AULA-Neos75"
+  ],
+  "uuid": null,
+  "vid": "0x1EA7",
+  "pid": "0x4884",
+  "usagePage": "0xFF60",
+  "usage": "0x61",
+  "wireless": 0,
+  "deviceType": 1,
+  "vendor": "YB",
+  "family": "YB",
+  "table": "zw",
+  "layoutClass": "To",
+  "infoChunk": "DwVhhb-V.js",
+  "protocol": "driver en Info_Class no descargado",
+  "hasBattery": null,
+  "nameSource": "pName",
+  "extra": {
+   "lightingUsagePage": "0xFF59"
+  }
+ },
+ {
+  "name": "AULA-Era75",
+  "pName": [
+   "AULA-Era75"
+  ],
+  "uuid": null,
+  "vid": "0x6D67",
+  "pid": "0x0784",
+  "usagePage": "0xFF60",
+  "usage": "0x61",
+  "wireless": 0,
+  "deviceType": 1,
+  "vendor": "YB",
+  "family": "YB",
+  "table": "zw",
+  "layoutClass": "Lo",
+  "infoChunk": "DwVhhb-V.js",
+  "protocol": "driver en Info_Class no descargado",
+  "hasBattery": null,
+  "nameSource": "pName",
+  "extra": {
+   "lightingUsagePage": "0xFF59"
+  }
+ },
+ {
+  "name": "AULA-Neos75",
+  "pName": [
+   "AULA-Neos75 dongle"
+  ],
+  "uuid": null,
+  "vid": "0x6D66",
+  "pid": "0x8572",
+  "usagePage": "0xFF60",
+  "usage": "0x61",
+  "wireless": 1,
+  "deviceType": 1,
+  "vendor": null,
+  "family": "YB",
+  "table": "zw",
+  "layoutClass": "To",
+  "infoChunk": "DwVhhb-V.js",
+  "protocol": "driver en Info_Class no descargado",
+  "hasBattery": true,
+  "nameSource": "customName"
+ },
+ {
+  "name": "AULA-Era75",
+  "pName": [
+   "AULA-Era75 dongle"
+  ],
+  "uuid": null,
+  "vid": "0x6D66",
+  "pid": "0x0784",
+  "usagePage": "0xFF60",
+  "usage": "0x61",
+  "wireless": 1,
+  "deviceType": 1,
+  "vendor": null,
+  "family": "YB",
+  "table": "zw",
+  "layoutClass": "Lo",
+  "infoChunk": "DwVhhb-V.js",
+  "protocol": "driver en Info_Class no descargado",
+  "hasBattery": true,
+  "nameSource": "customName"
+ },
+ {
+  "name": "G10",
+  "pName": [
+   "G10",
+   "G10pro",
+   "G10 Pro"
+  ],
+  "uuid": null,
+  "vid": "0x5AC1",
+  "pid": "0x2101",
+  "usagePage": "0x000C",
+  "usage": "0x01",
+  "wireless": 0,
+  "deviceType": 3,
+  "vendor": "JZ",
+  "family": "JZ (audio)",
+  "table": "y7",
+  "layoutClass": "inline",
+  "infoChunk": "bJx_FcUI.js",
+  "protocol": "driver en Info_Class no descargado",
+  "hasBattery": null,
+  "nameSource": "pName"
+ },
+ {
+  "name": "R2",
+  "pName": [
+   "R2"
+  ],
+  "uuid": null,
+  "vid": "0x3302",
+  "pid": "0x123B",
+  "usagePage": "0x000C",
+  "usage": "0x01",
+  "wireless": 0,
+  "deviceType": 3,
+  "vendor": "JZ",
+  "family": "JZ (audio)",
+  "table": "y7",
+  "layoutClass": "inline",
+  "infoChunk": "bJx_FcUI.js",
+  "protocol": "driver en Info_Class no descargado",
+  "hasBattery": null,
+  "nameSource": "pName"
+ },
+ {
+  "name": "R1",
+  "pName": [
+   "R1"
+  ],
+  "uuid": null,
+  "vid": "0x3302",
+  "pid": "0x123A",
+  "usagePage": "0x000C",
+  "usage": "0x01",
+  "wireless": 0,
+  "deviceType": 3,
+  "vendor": "JZ",
+  "family": "JZ (audio)",
+  "table": "y7",
+  "layoutClass": "inline",
+  "infoChunk": "bJx_FcUI.js",
+  "protocol": "driver en Info_Class no descargado",
+  "hasBattery": null,
+  "nameSource": "pName"
+ },
+ {
+  "name": "AULA G7ProV2 Dock",
+  "pName": [
+   "AULA G7ProV2 Dock"
+  ],
+  "uuid": null,
+  "vid": "0x38A6",
+  "pid": "0x0020",
+  "usagePage": "0xFF02",
+  "usage": "0x08",
+  "wireless": 0,
+  "deviceType": 4,
+  "vendor": "G7ProV2Dock",
+  "family": "Accesorio lightingSync",
+  "table": "DE",
+  "layoutClass": null,
+  "infoChunk": null,
+  "protocol": "solo sincronización de iluminación; pa() lo excluye de addDevice (no se gestiona como dispositivo)",
+  "hasBattery": null,
+  "nameSource": "pName",
+  "extra": {
+   "lightingSync": true
+  }
+ },
+ {
+  "name": "GHS10",
+  "pName": [
+   "GHS10",
+   "联想极光游戏耳机支架"
+  ],
+  "uuid": null,
+  "vid": "0x248A",
+  "pid": "0x0221",
+  "usagePage": "0xFF00",
+  "usage": "0x01",
+  "wireless": 0,
+  "deviceType": 4,
+  "vendor": "GHS10",
+  "family": "Accesorio lightingSync",
+  "table": "QE",
+  "layoutClass": null,
+  "infoChunk": null,
+  "protocol": "solo sincronización de iluminación; pa() lo excluye de addDevice (no se gestiona como dispositivo)",
+  "hasBattery": null,
+  "nameSource": "pName",
+  "extra": {
+   "lightingSync": true,
+   "displayName": "狼蛛神光游戏耳机支架"
+  }
+ },
+ {
+  "name": "AULA Speaker LED",
+  "pName": [
+   "AULA Speaker LED"
+  ],
+  "uuid": null,
+  "vid": "0x38A6",
+  "pid": "0x0024",
+  "usagePage": null,
+  "usage": null,
+  "wireless": 0,
+  "deviceType": 4,
+  "vendor": "CMediaSpeaker",
+  "family": "Accesorio lightingSync",
+  "table": "OE",
+  "layoutClass": null,
+  "infoChunk": null,
+  "protocol": "solo sincronización de iluminación; pa() lo excluye de addDevice (no se gestiona como dispositivo)",
+  "hasBattery": null,
+  "nameSource": "pName",
+  "extra": {
+   "lightingSync": true,
+   "displayName": "",
+   "lightingReportId": 255,
+   "lightingProductNames": [
+    "AULA-GS8 GT",
+    "AULA-GS8"
+   ]
+  }
+ },
+ {
+  "name": "AULA Speaker LED",
+  "pName": [
+   "AULA Speaker LED"
+  ],
+  "uuid": null,
+  "vid": "0x3654",
+  "pid": "0x0517",
+  "usagePage": null,
+  "usage": null,
+  "wireless": 0,
+  "deviceType": 4,
+  "vendor": "CMediaSpeaker",
+  "family": "Accesorio lightingSync",
+  "table": "OE",
+  "layoutClass": null,
+  "infoChunk": null,
+  "protocol": "solo sincronización de iluminación; pa() lo excluye de addDevice (no se gestiona como dispositivo)",
+  "hasBattery": null,
+  "nameSource": "pName",
+  "extra": {
+   "lightingSync": true,
+   "displayName": "",
+   "lightingReportId": 255,
+   "lightingProductNames": [
+    "AULA-GS8 GT",
+    "AULA-GS8"
+   ]
+  }
+ },
+ {
+  "name": "AULA L9 Mouse Base",
+  "pName": [
+   "AULA L9 Mouse Base"
+  ],
+  "uuid": null,
+  "vid": "0x38A6",
+  "pid": "0x28FD",
+  "usagePage": "0xFFA8",
+  "usage": "0x02",
+  "wireless": 0,
+  "deviceType": 2,
+  "vendor": "L9MouseBase",
+  "family": "Accesorio lightingSync",
+  "table": "Jw",
+  "layoutClass": null,
+  "infoChunk": null,
+  "protocol": "solo sincronización de iluminación; pa() lo excluye de addDevice (no se gestiona como dispositivo)",
+  "hasBattery": null,
+  "nameSource": "pName",
+  "extra": {
+   "lightingSync": true
+  }
+ },
+ {
+  "name": "AULA L9 Ultra Dongle",
+  "pName": [
+   "AULA L9 Ultra Dongle"
+  ],
+  "uuid": null,
+  "vid": "0x38A6",
+  "pid": "0x2F1A",
+  "usagePage": "0xFFA8",
+  "usage": "0x02",
+  "wireless": 1,
+  "deviceType": 2,
+  "vendor": "L9MouseBase",
+  "family": "Accesorio lightingSync",
+  "table": "_w",
+  "layoutClass": null,
+  "infoChunk": null,
+  "protocol": "solo sincronización de iluminación; pa() lo excluye de addDevice (no se gestiona como dispositivo)",
+  "hasBattery": true,
+  "nameSource": "pName",
+  "extra": {
+   "lightingSync": true,
+   "displayName": ""
+  }
+ },
+ {
+  "name": "AULA X5 Mouse Base",
+  "pName": [
+   "AULA X5 Mouse Base"
+  ],
+  "uuid": null,
+  "vid": "0x38A6",
+  "pid": "0x2915",
+  "usagePage": "0xFF02",
+  "usage": "0x08",
+  "wireless": 0,
+  "deviceType": 2,
+  "vendor": "X5MouseBase",
+  "family": "Accesorio lightingSync",
+  "table": "tE",
+  "layoutClass": null,
+  "infoChunk": null,
+  "protocol": "solo sincronización de iluminación; pa() lo excluye de addDevice (no se gestiona como dispositivo)",
+  "hasBattery": null,
+  "nameSource": "pName",
+  "extra": {
+   "lightingSync": true
+  }
+ },
+ {
+  "name": "SI-2986",
+  "pName": [
+   "SI-2986",
+   "AULA SI-2986"
+  ],
+  "uuid": null,
+  "vid": "0x38A6",
+  "pid": "0x251D",
+  "usagePage": "0xFF02",
+  "usage": "0x08",
+  "wireless": 0,
+  "deviceType": 2,
+  "vendor": "X5MouseBase",
+  "family": "Accesorio lightingSync",
+  "table": "sE",
+  "layoutClass": null,
+  "infoChunk": null,
+  "protocol": "solo sincronización de iluminación; pa() lo excluye de addDevice (no se gestiona como dispositivo)",
+  "hasBattery": null,
+  "nameSource": "pName",
+  "extra": {
+   "lightingSync": true
+  }
+ },
+ {
+  "name": "V3 Ultra B",
+  "pName": [
+   "V3 Ultra B"
+  ],
+  "uuid": null,
+  "vid": "0x384C",
+  "pid": "0x1258",
+  "usagePage": "0xFFA8",
+  "usage": "0x02",
+  "wireless": 1,
+  "deviceType": 2,
+  "vendor": "HX",
+  "family": "HX (ratones)",
+  "table": "Ww",
+  "layoutClass": "ee",
+  "infoChunk": "CbMpz2XK.js",
+  "protocol": "SDK de ratón HX (setMouseInf/getMouseExtraInfo); driver en Info_Class no descargado",
+  "hasBattery": true,
+  "nameSource": "pName",
+  "extra": {
+   "supportAcc": 1
+  }
+ },
+ {
+  "name": "V3 Ultra B",
+  "pName": [
+   "V3 Ultra B"
+  ],
+  "uuid": null,
+  "vid": "0x384C",
+  "pid": "0x2262",
+  "usagePage": "0xFFA8",
+  "usage": "0x02",
+  "wireless": 0,
+  "deviceType": 2,
+  "vendor": "HX",
+  "family": "HX (ratones)",
+  "table": "Ww",
+  "layoutClass": "ee",
+  "infoChunk": "CbMpz2XK.js",
+  "protocol": "SDK de ratón HX (setMouseInf/getMouseExtraInfo); driver en Info_Class no descargado",
+  "hasBattery": null,
+  "nameSource": "pName",
+  "extra": {
+   "supportAcc": 1
+  }
+ },
+ {
+  "name": "AULA-L9 Mouse",
+  "pName": [
+   "AULA-L9 Mouse"
+  ],
+  "uuid": null,
+  "vid": "0x38A6",
+  "pid": "0x28F7",
+  "usagePage": "0xFFA8",
+  "usage": "0x02",
+  "wireless": 0,
+  "deviceType": 2,
+  "vendor": "HX",
+  "family": "HX (ratones)",
+  "table": "Ww",
+  "layoutClass": "ee",
+  "infoChunk": "CbMpz2XK.js",
+  "protocol": "SDK de ratón HX (setMouseInf/getMouseExtraInfo); driver en Info_Class no descargado",
+  "hasBattery": null,
+  "nameSource": "pName",
+  "extra": {
+   "supportAcc": 1
+  }
+ },
+ {
+  "name": "AULA Receiver",
+  "pName": [
+   "AULA Receiver"
+  ],
+  "uuid": null,
+  "vid": "0x38A6",
+  "pid": "0x28F9",
+  "usagePage": "0xFFA8",
+  "usage": "0x02",
+  "wireless": 1,
+  "deviceType": 2,
+  "vendor": "HX",
+  "family": "HX (ratones)",
+  "table": "Ww",
+  "layoutClass": "Ht",
+  "infoChunk": "CbMpz2XK.js",
+  "protocol": "SDK de ratón HX (setMouseInf/getMouseExtraInfo); driver en Info_Class no descargado",
+  "hasBattery": true,
+  "customDevice": {
+   "handler": "Qn",
+   "note": "abre el SDK HX y usa getMouseExtraInfo().mousePid"
+  },
+  "nameSource": "customDevice Qn (dinámico; puede cambiar tras consultar el dispositivo)",
+  "extra": {
+   "supportAcc": 1
+  }
+ },
+ {
+  "name": "AULA Receiver",
+  "pName": [
+   "AULA Receiver"
+  ],
+  "uuid": null,
+  "vid": "0x38A6",
+  "pid": "0x2F1A",
+  "usagePage": "0xFFA8",
+  "usage": "0x02",
+  "wireless": 1,
+  "deviceType": 2,
+  "vendor": "HX",
+  "family": "HX (ratones)",
+  "table": "Ww",
+  "layoutClass": "Ht",
+  "infoChunk": "CbMpz2XK.js",
+  "protocol": "SDK de ratón HX (setMouseInf/getMouseExtraInfo); driver en Info_Class no descargado",
+  "hasBattery": true,
+  "customDevice": {
+   "handler": "Qn",
+   "note": "abre el SDK HX y usa getMouseExtraInfo().mousePid"
+  },
+  "nameSource": "customDevice Qn (dinámico; puede cambiar tras consultar el dispositivo)",
+  "extra": {
+   "supportAcc": 1
+  }
+ },
+ {
+  "name": "AULA-L9 Ultra Mouse",
+  "pName": [
+   "AULA Receiver"
+  ],
+  "uuid": null,
+  "vid": "0x38A6",
+  "pid": "0x28FD",
+  "usagePage": "0xFFA8",
+  "usage": "0x02",
+  "wireless": 1,
+  "deviceType": 2,
+  "vendor": "HX",
+  "family": "HX (ratones)",
+  "table": "Ww",
+  "layoutClass": "ee",
+  "infoChunk": "CbMpz2XK.js",
+  "protocol": "SDK de ratón HX (setMouseInf/getMouseExtraInfo); driver en Info_Class no descargado",
+  "hasBattery": true,
+  "customDevice": {
+   "handler": "inline",
+   "renameTo": "AULA-L9 Ultra Mouse"
+  },
+  "nameSource": "customDevice inline",
+  "extra": {
+   "supportAcc": 1
+  }
+ },
+ {
+  "name": "AULA-L9 Ultra Mouse",
+  "pName": [
+   "AULA-L9 Ultra Mouse"
+  ],
+  "uuid": null,
+  "vid": "0x38A6",
+  "pid": "0x28FB",
+  "usagePage": "0xFFA8",
+  "usage": "0x02",
+  "wireless": 0,
+  "deviceType": 2,
+  "vendor": "HX",
+  "family": "HX (ratones)",
+  "table": "Ww",
+  "layoutClass": "ee",
+  "infoChunk": "CbMpz2XK.js",
+  "protocol": "SDK de ratón HX (setMouseInf/getMouseExtraInfo); driver en Info_Class no descargado",
+  "hasBattery": null,
+  "nameSource": "pName",
+  "extra": {
+   "supportAcc": 1
+  }
+ },
+ {
+  "name": "AULA-SC800 Max Mouse",
+  "pName": [
+   "AULA-SC800 Max Mouse"
+  ],
+  "uuid": null,
+  "vid": "0x38A6",
+  "pid": "0x2EE0",
+  "usagePage": "0xFFA8",
+  "usage": "0x02",
+  "wireless": 0,
+  "deviceType": 2,
+  "vendor": "HX",
+  "family": "HX (ratones)",
+  "table": "Ww",
+  "layoutClass": "ee",
+  "infoChunk": "CbMpz2XK.js",
+  "protocol": "SDK de ratón HX (setMouseInf/getMouseExtraInfo); driver en Info_Class no descargado",
+  "hasBattery": null,
+  "nameSource": "pName",
+  "extra": {
+   "supportAcc": 1
+  }
+ },
+ {
+  "name": "AULA-SC800 Max Mouse",
+  "pName": [
+   "AULA Receiver"
+  ],
+  "uuid": null,
+  "vid": "0x38A6",
+  "pid": "0x28E9",
+  "usagePage": "0xFFA8",
+  "usage": "0x02",
+  "wireless": 1,
+  "deviceType": 2,
+  "vendor": "HX",
+  "family": "HX (ratones)",
+  "table": "Ww",
+  "layoutClass": "ee",
+  "infoChunk": "CbMpz2XK.js",
+  "protocol": "SDK de ratón HX (setMouseInf/getMouseExtraInfo); driver en Info_Class no descargado",
+  "hasBattery": true,
+  "customDevice": {
+   "handler": "inline",
+   "renameTo": "AULA-SC800 Max Mouse"
+  },
+  "nameSource": "customDevice inline",
+  "extra": {
+   "supportAcc": 1
+  }
+ },
+ {
+  "name": "AULA-SC880Ultra",
+  "pName": [
+   "AULA-SC880Ultra"
+  ],
+  "uuid": null,
+  "vid": "0x38A6",
+  "pid": "0x28FF",
+  "usagePage": "0xFFA8",
+  "usage": "0x02",
+  "wireless": 0,
+  "deviceType": 2,
+  "vendor": "HX",
+  "family": "HX (ratones)",
+  "table": "Ww",
+  "layoutClass": "ee",
+  "infoChunk": "CbMpz2XK.js",
+  "protocol": "SDK de ratón HX (setMouseInf/getMouseExtraInfo); driver en Info_Class no descargado",
+  "hasBattery": null,
+  "nameSource": "pName",
+  "extra": {
+   "supportAcc": 1
+  }
+ },
+ {
+  "name": "AULA-SC880MAX",
+  "pName": [
+   "AULA-SC880MAX"
+  ],
+  "uuid": null,
+  "vid": "0x38A6",
+  "pid": "0x28E7",
+  "usagePage": "0xFFA8",
+  "usage": "0x02",
+  "wireless": 0,
+  "deviceType": 2,
+  "vendor": "HX",
+  "family": "HX (ratones)",
+  "table": "Ww",
+  "layoutClass": "ee",
+  "infoChunk": "CbMpz2XK.js",
+  "protocol": "SDK de ratón HX (setMouseInf/getMouseExtraInfo); driver en Info_Class no descargado",
+  "hasBattery": null,
+  "nameSource": "pName",
+  "extra": {
+   "supportAcc": 1
+  }
+ },
+ {
+  "name": "SC900 V2 Ultra",
+  "pName": [
+   "AULA-SC900V2 Ultra Mouse",
+   "AULA-SC900V2Ultra"
+  ],
+  "uuid": null,
+  "vid": "0x38A6",
+  "pid": "0x2EF4",
+  "usagePage": "0xFFA8",
+  "usage": "0x02",
+  "wireless": 0,
+  "deviceType": 2,
+  "vendor": "HX",
+  "family": "HX (ratones)",
+  "table": "Ww",
+  "layoutClass": "ee",
+  "infoChunk": "CbMpz2XK.js",
+  "protocol": "SDK de ratón HX (setMouseInf/getMouseExtraInfo); driver en Info_Class no descargado",
+  "hasBattery": null,
+  "customDevice": {
+   "handler": "inline",
+   "renameTo": "SC900 V2 Ultra"
+  },
+  "nameSource": "customDevice inline",
+  "extra": {
+   "supportAcc": 1
+  }
+ },
+ {
+  "name": "AULA-SC900V2 Pro",
+  "pName": [
+   "AULA-SC900V2 Pro"
+  ],
+  "uuid": null,
+  "vid": "0x38A6",
+  "pid": "0x2EFE",
+  "usagePage": "0xFFA8",
+  "usage": "0x02",
+  "wireless": 0,
+  "deviceType": 2,
+  "vendor": "HX",
+  "family": "HX (ratones)",
+  "table": "Ww",
+  "layoutClass": "ee",
+  "infoChunk": "CbMpz2XK.js",
+  "protocol": "SDK de ratón HX (setMouseInf/getMouseExtraInfo); driver en Info_Class no descargado",
+  "hasBattery": null,
+  "nameSource": "pName",
+  "extra": {
+   "supportAcc": 1
+  }
+ },
+ {
+  "name": "SC900 V2 Master",
+  "pName": [
+   "AULA-SC900V2 MAX"
+  ],
+  "uuid": null,
+  "vid": "0x38A6",
+  "pid": "0x2EF6",
+  "usagePage": "0xFFA8",
+  "usage": "0x02",
+  "wireless": 0,
+  "deviceType": 2,
+  "vendor": "HX",
+  "family": "HX (ratones)",
+  "table": "Ww",
+  "layoutClass": "ee",
+  "infoChunk": "CbMpz2XK.js",
+  "protocol": "SDK de ratón HX (setMouseInf/getMouseExtraInfo); driver en Info_Class no descargado",
+  "hasBattery": null,
+  "customDevice": {
+   "handler": "inline",
+   "renameTo": "SC900 V2 Master"
+  },
+  "nameSource": "customDevice inline",
+  "extra": {
+   "supportAcc": 1
+  }
+ },
+ {
+  "name": "AULA-V3 MAX",
+  "pName": [
+   "AULA-V3 MAX"
+  ],
+  "uuid": null,
+  "vid": "0x38A6",
+  "pid": "0x2F18",
+  "usagePage": "0xFFA8",
+  "usage": "0x02",
+  "wireless": 0,
+  "deviceType": 2,
+  "vendor": "HX",
+  "family": "HX (ratones)",
+  "table": "Ww",
+  "layoutClass": "ee",
+  "infoChunk": "CbMpz2XK.js",
+  "protocol": "SDK de ratón HX (setMouseInf/getMouseExtraInfo); driver en Info_Class no descargado",
+  "hasBattery": null,
+  "nameSource": "pName",
+  "extra": {
+   "supportAcc": 1
+  }
+ },
+ {
+  "name": "ZG-169",
+  "pName": [
+   "ZG-169"
+  ],
+  "uuid": null,
+  "vid": "0x38A6",
+  "pid": "0x2F2E",
+  "usagePage": "0xFFA8",
+  "usage": "0x02",
+  "wireless": 0,
+  "deviceType": 2,
+  "vendor": "HX",
+  "family": "HX (ratones)",
+  "table": "Ww",
+  "layoutClass": "ee",
+  "infoChunk": "CbMpz2XK.js",
+  "protocol": "SDK de ratón HX (setMouseInf/getMouseExtraInfo); driver en Info_Class no descargado",
+  "hasBattery": null,
+  "nameSource": "pName",
+  "extra": {
+   "supportAcc": 1
+  }
+ },
+ {
+  "name": "6011 Mouse",
+  "pName": [
+   "6011 Mouse",
+   "AULA-UB5"
+  ],
+  "uuid": null,
+  "vid": "0x38A6",
+  "pid": "0x2EE2",
+  "usagePage": "0xFFA8",
+  "usage": "0x02",
+  "wireless": 0,
+  "deviceType": 2,
+  "vendor": "HX",
+  "family": "HX (ratones)",
+  "table": "Ww",
+  "layoutClass": "ee",
+  "infoChunk": "CbMpz2XK.js",
+  "protocol": "SDK de ratón HX (setMouseInf/getMouseExtraInfo); driver en Info_Class no descargado",
+  "hasBattery": null,
+  "nameSource": "pName",
+  "extra": {
+   "supportAcc": 1
+  }
+ },
+ {
+  "name": "6011 Receiver",
+  "pName": [
+   "6011 Receiver",
+   "AULA UB Receiver"
+  ],
+  "uuid": null,
+  "vid": "0x38A6",
+  "pid": "0x2EE8",
+  "usagePage": "0xFFA8",
+  "usage": "0x02",
+  "wireless": 1,
+  "deviceType": 2,
+  "vendor": "HX",
+  "family": "HX (ratones)",
+  "table": "Ww",
+  "layoutClass": "ee",
+  "infoChunk": "CbMpz2XK.js",
+  "protocol": "SDK de ratón HX (setMouseInf/getMouseExtraInfo); driver en Info_Class no descargado",
+  "hasBattery": true,
+  "customDevice": {
+   "handler": "Qn",
+   "note": "abre el SDK HX y usa getMouseExtraInfo().mousePid"
+  },
+  "nameSource": "customDevice Qn (dinámico; puede cambiar tras consultar el dispositivo)",
+  "extra": {
+   "supportAcc": 1
+  }
+ },
+ {
+  "name": "AULA-V9Ultra+",
+  "pName": [
+   "AULA-V9Ultra+"
+  ],
+  "uuid": null,
+  "vid": "0x38A6",
+  "pid": "0x2EEE",
+  "usagePage": "0xFFA8",
+  "usage": "0x02",
+  "wireless": 0,
+  "deviceType": 2,
+  "vendor": "HX",
+  "family": "HX (ratones)",
+  "table": "Ww",
+  "layoutClass": "ee",
+  "infoChunk": "CbMpz2XK.js",
+  "protocol": "SDK de ratón HX (setMouseInf/getMouseExtraInfo); driver en Info_Class no descargado",
+  "hasBattery": null,
+  "nameSource": "pName",
+  "extra": {
+   "supportAcc": 1
+  }
+ },
+ {
+  "name": "AULA-V9Ultra",
+  "pName": [
+   "AULA-V9Ultra"
+  ],
+  "uuid": null,
+  "vid": "0x38A6",
+  "pid": "0x2EF2",
+  "usagePage": "0xFFA8",
+  "usage": "0x02",
+  "wireless": 0,
+  "deviceType": 2,
+  "vendor": "HX",
+  "family": "HX (ratones)",
+  "table": "Ww",
+  "layoutClass": "ee",
+  "infoChunk": "CbMpz2XK.js",
+  "protocol": "SDK de ratón HX (setMouseInf/getMouseExtraInfo); driver en Info_Class no descargado",
+  "hasBattery": null,
+  "nameSource": "pName",
+  "extra": {
+   "supportAcc": 1
+  }
+ },
+ {
+  "name": "AULA-X9Ultra",
+  "pName": [
+   "AULA-X9Ultra"
+  ],
+  "uuid": null,
+  "vid": "0x38A6",
+  "pid": "0x2F14",
+  "usagePage": "0xFFA8",
+  "usage": "0x02",
+  "wireless": 0,
+  "deviceType": 2,
+  "vendor": "HX",
+  "family": "HX (ratones)",
+  "table": "Ww",
+  "layoutClass": "ee",
+  "infoChunk": "CbMpz2XK.js",
+  "protocol": "SDK de ratón HX (setMouseInf/getMouseExtraInfo); driver en Info_Class no descargado",
+  "hasBattery": null,
+  "nameSource": "pName",
+  "extra": {
+   "supportAcc": 1
+  }
+ },
+ {
+  "name": "AULA-X5 MAX",
+  "pName": [
+   "AULA-X5 MAX"
+  ],
+  "uuid": null,
+  "vid": "0x38A6",
+  "pid": "0x28E8",
+  "usagePage": "0xFFA8",
+  "usage": "0x02",
+  "wireless": 0,
+  "deviceType": 2,
+  "vendor": "HX",
+  "family": "HX (ratones)",
+  "table": "Ww",
+  "layoutClass": "Ht",
+  "infoChunk": "CbMpz2XK.js",
+  "protocol": "SDK de ratón HX (setMouseInf/getMouseExtraInfo); driver en Info_Class no descargado",
+  "hasBattery": null,
+  "nameSource": "pName",
+  "extra": {
+   "supportAcc": 1
+  }
+ },
+ {
+  "name": "AULA-X5 Ultra",
+  "pName": [
+   "AULA-X5 Ultra"
+  ],
+  "uuid": null,
+  "vid": "0x38A6",
+  "pid": "0x2F08",
+  "usagePage": "0xFFA8",
+  "usage": "0x02",
+  "wireless": 0,
+  "deviceType": 2,
+  "vendor": "HX",
+  "family": "HX (ratones)",
+  "table": "Ww",
+  "layoutClass": "Ht",
+  "infoChunk": "CbMpz2XK.js",
+  "protocol": "SDK de ratón HX (setMouseInf/getMouseExtraInfo); driver en Info_Class no descargado",
+  "hasBattery": null,
+  "nameSource": "pName",
+  "extra": {
+   "supportAcc": 1
+  }
+ },
+ {
+  "name": "AULA-L5 Ultra",
+  "pName": [
+   "AULA-L5 Ultra"
+  ],
+  "uuid": null,
+  "vid": "0x38A6",
+  "pid": "0x2F0C",
+  "usagePage": "0xFFA8",
+  "usage": "0x02",
+  "wireless": 0,
+  "deviceType": 2,
+  "vendor": "HX",
+  "family": "HX (ratones)",
+  "table": "Ww",
+  "layoutClass": "Ht",
+  "infoChunk": "CbMpz2XK.js",
+  "protocol": "SDK de ratón HX (setMouseInf/getMouseExtraInfo); driver en Info_Class no descargado",
+  "hasBattery": null,
+  "nameSource": "pName",
+  "extra": {
+   "supportAcc": 1
+  }
+ },
+ {
+  "name": "AULA-X5 MINI",
+  "pName": [
+   "AULA-X5 MINI",
+   "AULA-X5 mini"
+  ],
+  "uuid": null,
+  "vid": "0x38A6",
+  "pid": "0x2F10",
+  "usagePage": "0xFFA8",
+  "usage": "0x02",
+  "wireless": 0,
+  "deviceType": 2,
+  "vendor": "HX",
+  "family": "HX (ratones)",
+  "table": "Ww",
+  "layoutClass": "Ht",
+  "infoChunk": "CbMpz2XK.js",
+  "protocol": "SDK de ratón HX (setMouseInf/getMouseExtraInfo); driver en Info_Class no descargado",
+  "hasBattery": null,
+  "nameSource": "pName",
+  "extra": {
+   "supportAcc": 1
+  }
+ },
+ {
+  "name": "AULA-V9+",
+  "pName": [
+   "AULA-V9+"
+  ],
+  "uuid": null,
+  "vid": "0x320F",
+  "pid": "0x22B7",
+  "usagePage": "0xFF1C",
+  "usage": "0x92",
+  "wireless": 0,
+  "deviceType": 2,
+  "vendor": "Vision",
+  "family": "Vision (ratones)",
+  "table": "oE",
+  "layoutClass": "oe",
+  "infoChunk": "DWRvFgKL.js",
+  "protocol": "driver en Info_Class no descargado",
+  "hasBattery": null,
+  "nameSource": "pName"
+ },
+ {
+  "name": "AULA-V9+",
+  "pName": [
+   "AULA-V9+"
+  ],
+  "uuid": null,
+  "vid": "0x320F",
+  "pid": "0x22BA",
+  "usagePage": "0xFF1C",
+  "usage": "0x92",
+  "wireless": 1,
+  "deviceType": 2,
+  "vendor": "Vision",
+  "family": "Vision (ratones)",
+  "table": "oE",
+  "layoutClass": "oe",
+  "infoChunk": "DWRvFgKL.js",
+  "protocol": "driver en Info_Class no descargado",
+  "hasBattery": true,
+  "nameSource": "pName"
+ },
+ {
+  "name": "AULA-V9",
+  "pName": [
+   "AULA-V9"
+  ],
+  "uuid": null,
+  "vid": "0x320F",
+  "pid": "0x22B8",
+  "usagePage": "0xFF1C",
+  "usage": "0x92",
+  "wireless": 0,
+  "deviceType": 2,
+  "vendor": "Vision",
+  "family": "Vision (ratones)",
+  "table": "oE",
+  "layoutClass": "oe",
+  "infoChunk": "DWRvFgKL.js",
+  "protocol": "driver en Info_Class no descargado",
+  "hasBattery": null,
+  "nameSource": "pName"
+ },
+ {
+  "name": "AULA-V9",
+  "pName": [
+   "AULA-V9"
+  ],
+  "uuid": null,
+  "vid": "0x320F",
+  "pid": "0x22BA",
+  "usagePage": "0xFF1C",
+  "usage": "0x92",
+  "wireless": 1,
+  "deviceType": 2,
+  "vendor": "Vision",
+  "family": "Vision (ratones)",
+  "table": "oE",
+  "layoutClass": "oe",
+  "infoChunk": "DWRvFgKL.js",
+  "protocol": "driver en Info_Class no descargado",
+  "hasBattery": true,
+  "nameSource": "pName"
+ },
+ {
+  "name": "AULA-V9Pro+",
+  "pName": [
+   "AULA-V9Pro+"
+  ],
+  "uuid": null,
+  "vid": "0x320F",
+  "pid": "0x22B7",
+  "usagePage": "0xFF1C",
+  "usage": "0x92",
+  "wireless": 0,
+  "deviceType": 2,
+  "vendor": "Vision",
+  "family": "Vision (ratones)",
+  "table": "oE",
+  "layoutClass": "oe",
+  "infoChunk": "DWRvFgKL.js",
+  "protocol": "driver en Info_Class no descargado",
+  "hasBattery": null,
+  "nameSource": "pName"
+ },
+ {
+  "name": "AULA-V9Pro+",
+  "pName": [
+   "AULA-V9Pro+"
+  ],
+  "uuid": null,
+  "vid": "0x320F",
+  "pid": "0x22BA",
+  "usagePage": "0xFF1C",
+  "usage": "0x92",
+  "wireless": 1,
+  "deviceType": 2,
+  "vendor": "Vision",
+  "family": "Vision (ratones)",
+  "table": "oE",
+  "layoutClass": "oe",
+  "infoChunk": "DWRvFgKL.js",
+  "protocol": "driver en Info_Class no descargado",
+  "hasBattery": true,
+  "nameSource": "pName"
+ },
+ {
+  "name": "AULA-V9Pro",
+  "pName": [
+   "AULA-V9Pro"
+  ],
+  "uuid": null,
+  "vid": "0x320F",
+  "pid": "0x22B8",
+  "usagePage": "0xFF1C",
+  "usage": "0x92",
+  "wireless": 0,
+  "deviceType": 2,
+  "vendor": "Vision",
+  "family": "Vision (ratones)",
+  "table": "oE",
+  "layoutClass": "oe",
+  "infoChunk": "DWRvFgKL.js",
+  "protocol": "driver en Info_Class no descargado",
+  "hasBattery": null,
+  "nameSource": "pName"
+ },
+ {
+  "name": "AULA-V9Pro",
+  "pName": [
+   "AULA-V9Pro"
+  ],
+  "uuid": null,
+  "vid": "0x320F",
+  "pid": "0x22BA",
+  "usagePage": "0xFF1C",
+  "usage": "0x92",
+  "wireless": 1,
+  "deviceType": 2,
+  "vendor": "Vision",
+  "family": "Vision (ratones)",
+  "table": "oE",
+  "layoutClass": "oe",
+  "infoChunk": "DWRvFgKL.js",
+  "protocol": "driver en Info_Class no descargado",
+  "hasBattery": true,
+  "nameSource": "pName"
+ },
+ {
+  "name": "AULA-V9Ultra",
+  "pName": [
+   "AULA-V9Ultra"
+  ],
+  "uuid": null,
+  "vid": "0x320F",
+  "pid": "0x22B8",
+  "usagePage": "0xFF1C",
+  "usage": "0x92",
+  "wireless": 0,
+  "deviceType": 2,
+  "vendor": "Vision",
+  "family": "Vision (ratones)",
+  "table": "oE",
+  "layoutClass": "oe",
+  "infoChunk": "DWRvFgKL.js",
+  "protocol": "driver en Info_Class no descargado",
+  "hasBattery": null,
+  "nameSource": "pName"
+ },
+ {
+  "name": "AULA-V9Ultra+",
+  "pName": [
+   "AULA-V9Ultra+"
+  ],
+  "uuid": null,
+  "vid": "0x320F",
+  "pid": "0x22B7",
+  "usagePage": "0xFF1C",
+  "usage": "0x92",
+  "wireless": 0,
+  "deviceType": 2,
+  "vendor": "Vision",
+  "family": "Vision (ratones)",
+  "table": "oE",
+  "layoutClass": "oe",
+  "infoChunk": "DWRvFgKL.js",
+  "protocol": "driver en Info_Class no descargado",
+  "hasBattery": null,
+  "nameSource": "pName"
+ },
+ {
+  "name": "AULA-V9Ultra+",
+  "pName": [
+   "AULA-V9Ultra+"
+  ],
+  "uuid": null,
+  "vid": "0x320F",
+  "pid": "0x22BA",
+  "usagePage": "0xFF1C",
+  "usage": "0x92",
+  "wireless": 1,
+  "deviceType": 2,
+  "vendor": "Vision",
+  "family": "Vision (ratones)",
+  "table": "oE",
+  "layoutClass": "oe",
+  "infoChunk": "DWRvFgKL.js",
+  "protocol": "driver en Info_Class no descargado",
+  "hasBattery": true,
+  "nameSource": "pName"
+ },
+ {
+  "name": "AULA-V9Max",
+  "pName": [
+   "AULA-V9Max"
+  ],
+  "uuid": null,
+  "vid": "0x320F",
+  "pid": "0x22B8",
+  "usagePage": "0xFF1C",
+  "usage": "0x92",
+  "wireless": 0,
+  "deviceType": 2,
+  "vendor": "Vision",
+  "family": "Vision (ratones)",
+  "table": "oE",
+  "layoutClass": "oe",
+  "infoChunk": "DWRvFgKL.js",
+  "protocol": "driver en Info_Class no descargado",
+  "hasBattery": null,
+  "nameSource": "pName"
+ },
+ {
+  "name": "AULA-V9Max+",
+  "pName": [
+   "AULA-V9Max+"
+  ],
+  "uuid": null,
+  "vid": "0x320F",
+  "pid": "0x22B7",
+  "usagePage": "0xFF1C",
+  "usage": "0x92",
+  "wireless": 0,
+  "deviceType": 2,
+  "vendor": "Vision",
+  "family": "Vision (ratones)",
+  "table": "oE",
+  "layoutClass": "oe",
+  "infoChunk": "DWRvFgKL.js",
+  "protocol": "driver en Info_Class no descargado",
+  "hasBattery": null,
+  "nameSource": "pName"
+ },
+ {
+  "name": "AULA-X9Ultra",
+  "pName": [
+   "AULA-X9Ultra"
+  ],
+  "uuid": null,
+  "vid": "0x320F",
+  "pid": "0x22B6",
+  "usagePage": "0xFF1C",
+  "usage": "0x92",
+  "wireless": 0,
+  "deviceType": 2,
+  "vendor": "Vision",
+  "family": "Vision (ratones)",
+  "table": "oE",
+  "layoutClass": "oe",
+  "infoChunk": "DWRvFgKL.js",
+  "protocol": "driver en Info_Class no descargado",
+  "hasBattery": null,
+  "nameSource": "pName"
+ },
+ {
+  "name": "AULA-8K Dongle",
+  "pName": [
+   "AULA-8K Dongle"
+  ],
+  "uuid": null,
+  "vid": "0x320F",
+  "pid": "0x22A0",
+  "usagePage": "0xFF1C",
+  "usage": "0x92",
+  "wireless": 1,
+  "deviceType": 2,
+  "vendor": "Vision",
+  "family": "Vision (ratones)",
+  "table": "oE",
+  "layoutClass": "oe",
+  "infoChunk": "DWRvFgKL.js",
+  "protocol": "driver en Info_Class no descargado",
+  "hasBattery": true,
+  "nameSource": "pName"
+ },
+ {
+  "name": "AULA-X9Pro",
+  "pName": [
+   "AULA-X9Pro"
+  ],
+  "uuid": null,
+  "vid": "0x320F",
+  "pid": "0x22B6",
+  "usagePage": "0xFF1C",
+  "usage": "0x92",
+  "wireless": 0,
+  "deviceType": 2,
+  "vendor": "Vision",
+  "family": "Vision (ratones)",
+  "table": "oE",
+  "layoutClass": "oe",
+  "infoChunk": "DWRvFgKL.js",
+  "protocol": "driver en Info_Class no descargado",
+  "hasBattery": null,
+  "nameSource": "pName"
+ },
+ {
+  "name": "AULA-X9Pro",
+  "pName": [
+   "AULA-X9Pro"
+  ],
+  "uuid": null,
+  "vid": "0x320F",
+  "pid": "0x22BA",
+  "usagePage": "0xFF1C",
+  "usage": "0x92",
+  "wireless": 1,
+  "deviceType": 2,
+  "vendor": "Vision",
+  "family": "Vision (ratones)",
+  "table": "oE",
+  "layoutClass": "oe",
+  "infoChunk": "DWRvFgKL.js",
+  "protocol": "driver en Info_Class no descargado",
+  "hasBattery": true,
+  "nameSource": "pName"
+ },
+ {
+  "name": "AULA-X9",
+  "pName": [
+   "AULA-X9"
+  ],
+  "uuid": null,
+  "vid": "0x320F",
+  "pid": "0x22B6",
+  "usagePage": "0xFF1C",
+  "usage": "0x92",
+  "wireless": 0,
+  "deviceType": 2,
+  "vendor": "Vision",
+  "family": "Vision (ratones)",
+  "table": "oE",
+  "layoutClass": "oe",
+  "infoChunk": "DWRvFgKL.js",
+  "protocol": "driver en Info_Class no descargado",
+  "hasBattery": null,
+  "nameSource": "pName"
+ },
+ {
+  "name": "AULA-X9",
+  "pName": [
+   "AULA-X9"
+  ],
+  "uuid": null,
+  "vid": "0x320F",
+  "pid": "0x22BA",
+  "usagePage": "0xFF1C",
+  "usage": "0x92",
+  "wireless": 1,
+  "deviceType": 2,
+  "vendor": "Vision",
+  "family": "Vision (ratones)",
+  "table": "oE",
+  "layoutClass": "oe",
+  "infoChunk": "DWRvFgKL.js",
+  "protocol": "driver en Info_Class no descargado",
+  "hasBattery": true,
+  "nameSource": "pName"
+ },
+ {
+  "name": "AULA-X9Max",
+  "pName": [
+   "AULA-X9Max"
+  ],
+  "uuid": null,
+  "vid": "0x320F",
+  "pid": "0x22B6",
+  "usagePage": "0xFF1C",
+  "usage": "0x92",
+  "wireless": 0,
+  "deviceType": 2,
+  "vendor": "Vision",
+  "family": "Vision (ratones)",
+  "table": "oE",
+  "layoutClass": "oe",
+  "infoChunk": "DWRvFgKL.js",
+  "protocol": "driver en Info_Class no descargado",
+  "hasBattery": null,
+  "nameSource": "pName"
+ },
+ {
+  "name": "Gaming Mouse",
+  "pName": [
+   "Gaming Mouse"
+  ],
+  "uuid": null,
+  "vid": "0x3554",
+  "pid": "0xF511",
+  "usagePage": "0xFF02",
+  "usage": "0x02",
+  "wireless": 0,
+  "deviceType": 2,
+  "vendor": "JM",
+  "family": "JM (ratones)",
+  "table": "AE",
+  "layoutClass": "Vt",
+  "infoChunk": "BbsQcMq6.js",
+  "protocol": "driver en Info_Class no descargado; identificación por input report (customDevice Aa)",
+  "hasBattery": null,
+  "customDevice": {
+   "handler": "Aa",
+   "note": "envía output report [01 00 00 00 08 D3 31 5E 70 .. 72] y lee el input report"
+  },
+  "nameSource": "customDevice Aa (dinámico; puede cambiar tras consultar el dispositivo)",
+  "extra": {
+   "supportAcc": 1
+  }
+ },
+ {
+  "name": "2.4G Wireless Receiver",
+  "pName": [
+   "2.4G Wireless Receiver"
+  ],
+  "uuid": null,
+  "vid": "0x3554",
+  "pid": "0xF5D5",
+  "usagePage": "0xFF02",
+  "usage": "0x02",
+  "wireless": 1,
+  "deviceType": 2,
+  "vendor": "JM",
+  "family": "JM (ratones)",
+  "table": "AE",
+  "layoutClass": "Vt",
+  "infoChunk": "BbsQcMq6.js",
+  "protocol": "driver en Info_Class no descargado; identificación por input report (customDevice Aa)",
+  "hasBattery": true,
+  "customDevice": {
+   "handler": "Aa",
+   "note": "envía output report [01 00 00 00 08 D3 31 5E 70 .. 72] y lee el input report"
+  },
+  "nameSource": "customDevice Aa (dinámico; puede cambiar tras consultar el dispositivo)",
+  "extra": {
+   "supportAcc": 1
+  }
+ },
+ {
+  "name": "Gaming Mouse",
+  "pName": [
+   "Gaming Mouse",
+   "2.4G Dual Mode Mouse"
+  ],
+  "uuid": null,
+  "vid": "0x3554",
+  "pid": "0xFB36",
+  "usagePage": "0xFF02",
+  "usage": "0x02",
+  "wireless": 0,
+  "deviceType": 2,
+  "vendor": "JM",
+  "family": "JM (ratones)",
+  "table": "AE",
+  "layoutClass": "Vt",
+  "infoChunk": "BbsQcMq6.js",
+  "protocol": "driver en Info_Class no descargado; identificación por input report (customDevice Aa)",
+  "hasBattery": null,
+  "customDevice": {
+   "handler": "Aa",
+   "note": "envía output report [01 00 00 00 08 D3 31 5E 70 .. 72] y lee el input report"
+  },
+  "nameSource": "customDevice Aa (dinámico; puede cambiar tras consultar el dispositivo)",
+  "extra": {
+   "supportAcc": 1
+  }
+ },
+ {
+  "name": "Lang Tu Dongle",
+  "pName": [
+   "Lang Tu Dongle",
+   "2.4G Wireless 8K Receiver"
+  ],
+  "uuid": null,
+  "vid": "0x3554",
+  "pid": "0xFB35",
+  "usagePage": "0xFF02",
+  "usage": "0x02",
+  "wireless": 1,
+  "deviceType": 2,
+  "vendor": "JM",
+  "family": "JM (ratones)",
+  "table": "AE",
+  "layoutClass": "Vt",
+  "infoChunk": "BbsQcMq6.js",
+  "protocol": "driver en Info_Class no descargado; identificación por input report (customDevice Aa)",
+  "hasBattery": true,
+  "customDevice": {
+   "handler": "Aa",
+   "note": "envía output report [01 00 00 00 08 D3 31 5E 70 .. 72] y lee el input report"
+  },
+  "nameSource": "customDevice Aa (dinámico; puede cambiar tras consultar el dispositivo)",
+  "extra": {
+   "supportAcc": 1
+  }
+ },
+ {
+  "name": "Axis",
+  "pName": [
+   "Axis",
+   "SAREPO"
+  ],
+  "uuid": null,
+  "vid": "0x3554",
+  "pid": "0xF515",
+  "usagePage": "0xFF02",
+  "usage": "0x02",
+  "wireless": 0,
+  "deviceType": 2,
+  "vendor": "JM",
+  "family": "JM (ratones)",
+  "table": "AE",
+  "layoutClass": "Vt",
+  "infoChunk": "BbsQcMq6.js",
+  "protocol": "driver en Info_Class no descargado; identificación por input report (customDevice Aa)",
+  "hasBattery": null,
+  "nameSource": "pName",
+  "extra": {
+   "supportAcc": 1
+  }
+ },
+ {
+  "name": "Axis",
+  "pName": [
+   "Axis",
+   "SAREPO"
+  ],
+  "uuid": null,
+  "vid": "0x3554",
+  "pid": "0xF517",
+  "usagePage": "0xFF02",
+  "usage": "0x02",
+  "wireless": 1,
+  "deviceType": 2,
+  "vendor": "JM",
+  "family": "JM (ratones)",
+  "table": "AE",
+  "layoutClass": "Vt",
+  "infoChunk": "BbsQcMq6.js",
+  "protocol": "driver en Info_Class no descargado; identificación por input report (customDevice Aa)",
+  "hasBattery": true,
+  "nameSource": "pName",
+  "extra": {
+   "supportAcc": 1
+  }
+ },
+ {
+  "name": "SC580EVO",
+  "pName": [
+   "AULA-SC580EVO_USB"
+  ],
+  "uuid": null,
+  "vid": "0xB6A4",
+  "pid": "0x40C0",
+  "usagePage": "0xFF01",
+  "usage": "0x01",
+  "wireless": 0,
+  "deviceType": 2,
+  "vendor": "YXT",
+  "family": "YXT",
+  "table": "dE",
+  "layoutClass": "Vo",
+  "infoChunk": "ulpzGVCz.js",
+  "protocol": "driver en Info_Class no descargado",
+  "hasBattery": null,
+  "nameSource": "customName"
+ },
+ {
+  "name": "SC580EVO Wireless",
+  "pName": [
+   "AULA-SC580EVO_2.4G"
+  ],
+  "uuid": null,
+  "vid": "0xB6A4",
+  "pid": "0x40C1",
+  "usagePage": "0xFF01",
+  "usage": "0x01",
+  "wireless": 1,
+  "deviceType": 2,
+  "vendor": "YXT",
+  "family": "YXT",
+  "table": "dE",
+  "layoutClass": "Vo",
+  "infoChunk": "ulpzGVCz.js",
+  "protocol": "driver en Info_Class no descargado",
+  "hasBattery": true,
+  "nameSource": "customName"
+ },
+ {
+  "name": "USB MOUSE",
+  "pName": [
+   "USB MOUSE"
+  ],
+  "uuid": null,
+  "vid": "0xA8A4",
+  "pid": "0x2255",
+  "usagePage": "0xFF01",
+  "usage": "0x10",
+  "wireless": 0,
+  "deviceType": 2,
+  "vendor": "XXWD",
+  "family": "XXWD",
+  "table": "RE",
+  "layoutClass": "Go",
+  "infoChunk": "dVjL9rl5.js",
+  "protocol": "driver en Info_Class no descargado; identificación por código (customDevice Oo)",
+  "hasBattery": null,
+  "customDevice": {
+   "handler": "Oo",
+   "note": "consulta un código y lo busca en la tabla bE"
+  },
+  "nameSource": "customDevice Oo (dinámico; puede cambiar tras consultar el dispositivo)"
+ },
+ {
+  "name": "USB Receiver",
+  "pName": [
+   "USB Receiver"
+  ],
+  "uuid": null,
+  "vid": "0xA8A5",
+  "pid": "0x2255",
+  "usagePage": "0xFF01",
+  "usage": "0x10",
+  "wireless": 1,
+  "deviceType": 2,
+  "vendor": "XXWD",
+  "family": "XXWD",
+  "table": "RE",
+  "layoutClass": "Go",
+  "infoChunk": "dVjL9rl5.js",
+  "protocol": "driver en Info_Class no descargado; identificación por código (customDevice Oo)",
+  "hasBattery": true,
+  "customDevice": {
+   "handler": "Oo",
+   "note": "consulta un código y lo busca en la tabla bE"
+  },
+  "nameSource": "customDevice Oo (dinámico; puede cambiar tras consultar el dispositivo)"
+ },
+ {
+  "name": "CONTROL-HUB",
+  "pName": [
+   "USB Composite Device",
+   "Control-Hub"
+  ],
+  "uuid": null,
+  "vid": "0x1A2C",
+  "pid": "0x9902",
+  "usagePage": "0xFF02",
+  "usage": "0x02",
+  "wireless": 0,
+  "deviceType": 5,
+  "vendor": "ControlHub",
+  "family": "ControlHub",
+  "table": "YE",
+  "layoutClass": "WE",
+  "infoChunk": "BEZrQqLV.js",
+  "protocol": "driver en Info_Class no descargado",
+  "hasBattery": null,
+  "customDevice": {
+   "handler": "inline",
+   "renameTo": "CONTROL-HUB"
+  },
+  "nameSource": "customDevice inline",
+  "extra": {
+   "supportAcc": 0,
+   "deferOpen": true
+  }
+ }
+]
