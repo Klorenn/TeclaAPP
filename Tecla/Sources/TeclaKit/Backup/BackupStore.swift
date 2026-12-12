@@ -1,0 +1,108 @@
+import Foundation
+
+public struct BackupManifest: Codable, Equatable, Sendable {
+    public let date: Date
+    public let model: String?
+    public let code: String
+    public let firmware: String
+    public let channel: String
+    public let blocks: [String]
+
+    public init(date: Date, model: String?, code: String, firmware: String, channel: String, blocks: [String]) {
+        self.date = date
+        self.model = model
+        self.code = code
+        self.firmware = firmware
+        self.channel = channel
+        self.blocks = blocks
+    }
+}
+
+/// On-disk backups of the blocks read from the keyboard. Backups are only ever added, never deleted.
+public struct BackupStore: Sendable {
+    public let root: URL
+
+    public init(root: URL) {
+        self.root = root
+    }
+
+    public static var defaultRoot: URL {
+        FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent("Library/Application Support/Tecla/Backups", isDirectory: true)
+    }
+
+    private struct Settings: Codable {
+        let effect: Int
+        let effectName: String
+        let brightness: Int
+        let speed: Int
+    }
+
+    private static func makeEncoder() -> JSONEncoder {
+        let e = JSONEncoder()
+        e.dateEncodingStrategy = .iso8601
+        e.outputFormatting = [.prettyPrinted, .sortedKeys]
+        return e
+    }
+
+    private static func makeDecoder() -> JSONDecoder {
+        let d = JSONDecoder()
+        d.dateDecodingStrategy = .iso8601
+        return d
+    }
+
+    public func save(identity: Identity, model: KeyboardModel?, blocks: [String: [UInt8]],
+                     lighting: LightingSummary?, date: Date) throws -> URL {
+        let fm = FileManager.default
+        try fm.createDirectory(at: root, withIntermediateDirectories: true)
+
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = .current
+        formatter.dateFormat = "yyyy-MM-dd_HHmmss"
+        let base = "\(formatter.string(from: date))-\(model?.rawValue ?? "desconocido")-receptor"
+
+        var dir = root.appendingPathComponent(base, isDirectory: true)
+        var n = 2
+        while true {
+            do {
+                try fm.createDirectory(at: dir, withIntermediateDirectories: false)
+                break
+            } catch CocoaError.fileWriteFileExists {
+                dir = root.appendingPathComponent("\(base)-\(n)", isDirectory: true)
+                n += 1
+            }
+        }
+
+        let keys = blocks.keys.sorted()
+        for key in keys {
+            try Data(blocks[key]!).write(to: dir.appendingPathComponent("\(key).bin"), options: .atomic)
+        }
+        let encoder = Self.makeEncoder()
+        if let l = lighting {
+            let settings = Settings(effect: l.effect, effectName: l.effectName, brightness: l.brightness, speed: l.speed)
+            try encoder.encode(settings).write(to: dir.appendingPathComponent("settings.json"), options: .atomic)
+        }
+        let manifest = BackupManifest(
+            date: date, model: model?.displayName, code: identity.code.hex,
+            firmware: ModelCode(bytes: identity.firmware).hex, channel: "receptor", blocks: keys)
+        try encoder.encode(manifest).write(to: dir.appendingPathComponent("manifest.json"), options: .atomic)
+        return dir
+    }
+
+    /// Newest first. Folders without a readable manifest are skipped.
+    public func list() throws -> [BackupManifest] {
+        let fm = FileManager.default
+        guard fm.fileExists(atPath: root.path) else { return [] }
+        let dirs = try fm.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)
+        let decoder = Self.makeDecoder()
+        return dirs.compactMap { dir -> BackupManifest? in
+            guard let data = try? Data(contentsOf: dir.appendingPathComponent("manifest.json")) else { return nil }
+            return try? decoder.decode(BackupManifest.self, from: data)
+        }.sorted { $0.date > $1.date }
+    }
+
+    public func latestDate() -> Date? {
+        (try? list())?.first?.date
+    }
+}
