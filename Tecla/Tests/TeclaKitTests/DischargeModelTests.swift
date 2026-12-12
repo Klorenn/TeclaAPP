@@ -124,3 +124,9 @@ private func approxHours(_ estimate: BatteryEstimate?) -> Double? {
     #expect(history.estimate(for: "k", model: .f99Pro, now: start, lighting: off)
             == .chargingUntil(start.addingTimeInterval(300 * minute)))
 }
+
+/// A percent above 100 from a misread frame never promises more than a full charge.
+@Test func aPercentAboveHundredCountsAsAFullCharge() {
+    #expect(ChargeEstimator.estimate([sample(0, 150)], now: start, hoursOnFullCharge: 400)
+            == .timeLeftApprox(400 * hour))
+}

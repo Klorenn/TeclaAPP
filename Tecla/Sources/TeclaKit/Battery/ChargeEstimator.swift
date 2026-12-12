@@ -81,7 +81,7 @@ public enum ChargeEstimator {
                   let slope = slope(stretch.filter { $0.date >= now.addingTimeInterval(-dischargeWindow) }), slope < 0
             else {
                 guard let hoursOnFullCharge else { return nil }
-                return .timeLeftApprox(hoursOnFullCharge * 3600 * Double(max(last.percent, 0)) / 100)
+                return .timeLeftApprox(hoursOnFullCharge * 3600 * Double(min(max(last.percent, 0), 100)) / 100)
             }
             return .timeLeft(Double(last.percent) / -slope)
         }
