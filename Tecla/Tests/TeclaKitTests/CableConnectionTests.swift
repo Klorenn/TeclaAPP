@@ -24,6 +24,8 @@ actor FakeCableLink: CableLink {
     private(set) var restores: [(keymap: KeymapBlock?, macros: [UInt8]?, restoresMacros: Bool)] = []
     /// The reference given to each macro save.
     private(set) var macroReferences: [KeymapBlock?] = []
+    /// Runs as each keymap or macro page read starts, before it answers.
+    private var onRead: (@Sendable (Call) async -> Void)?
 
     func fail(_ call: Call, with error: CableError, times: Int = 1) {
         failures[call, default: []] += Array(repeating: error, count: times)
@@ -36,6 +38,7 @@ actor FakeCableLink: CableLink {
     func setKeymap(_ keymap: [UInt8]) { self.keymap = keymap }
     func failKeymapSave(with error: any Error) { keymapFailures.append(error) }
     func setMacros(_ macros: [UInt8]) { self.macros = macros }
+    func setOnRead(_ hook: @escaping @Sendable (Call) async -> Void) { onRead = hook }
     /// The next macro save or restore throws `error`.
     func failMacroSave(with error: any Error) { macroFailures.append(error) }
 
@@ -75,6 +78,7 @@ actor FakeCableLink: CableLink {
     }
 
     func readKeymap() async throws -> [UInt8] {
+        if let onRead { await onRead(.keymap) }
         try next(.keymap)
         return keymap
     }
@@ -111,6 +115,7 @@ actor FakeCableLink: CableLink {
     }
 
     func readMacros() async throws -> [UInt8] {
+        if let onRead { await onRead(.macros) }
         try next(.macros)
         return macros
     }
@@ -626,12 +631,12 @@ private func macroPage(_ names: [String]) throws -> MacroPage {
     let connection = CableConnection(link: link, clock: clock)
     await connection.round()
     #expect(connection.macroPage == .unknown && connection.macroSaveAvailability == .reading)
-    #expect(connection.message == ErrorText.message(for: CableError.noResponse))
+    #expect(connection.macroReadError == ErrorText.message(for: CableError.noResponse) && connection.message == nil)
     _ = await link.takeCalls()
     clock.advance(by: .seconds(30))
     await connection.round()
     #expect(await link.takeCalls() == [.macros])
-    #expect(connection.macroPage == .empty && connection.macroSaveAvailability == .ready)
+    #expect(connection.macroPage == .empty && connection.macroSaveAvailability == .ready && connection.macroReadError == nil)
 }
 
 /// A macro save: busy while it runs, the page the reread confirms, the texts; any failure or
@@ -772,4 +777,142 @@ private func macroPage(_ names: [String]) throws -> MacroPage {
     zeros[126] = 0x5A
     zeros[127] = 0xA5
     #expect(MacroPageState(zeros) == .empty)
+}
+
+// MARK: - A save that does not go through keeps what was read
+
+/// What the connection published as each keymap or macro page read started.
+@MainActor private final class Seen {
+    var keymaps: [KeymapBlock?] = []
+    var keymapAvailability: [CableSaveAvailability] = []
+    var pages: [MacroPageState] = []
+    var macroAvailability: [CableSaveAvailability] = []
+}
+
+@MainActor private func watch(_ connection: CableConnection, through link: FakeCableLink) async -> Seen {
+    let seen = Seen()
+    await link.setOnRead { call in
+        await MainActor.run {
+            switch call {
+            case .keymap:
+                seen.keymaps.append(connection.keymapBlock)
+                seen.keymapAvailability.append(connection.keymapSaveAvailability)
+            case .macros:
+                seen.pages.append(connection.macroPage)
+                seen.macroAvailability.append(connection.macroSaveAvailability)
+            default:
+                break
+            }
+        }
+    }
+    return seen
+}
+
+/// A keymap save that is refused, fails or is not confirmed keeps publishing the map read while
+/// it is read again (no save can start meanwhile), so «Teclas» keeps its draft; the reread
+/// replaces it. Only when that read fails too is the map unknown, with why.
+@MainActor @Test func cableFailedKeymapSaveKeepsTheMapWhileItIsReadAgain() async throws {
+    let root = temporaryBackupRoot()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let link = FakeCableLink()
+    let connection = CableConnection(link: link, clock: VirtualClock(), reference: KeymapReference(root: root))
+    await connection.round()
+    _ = await link.takeCalls()
+    let before = try #require(connection.keymapBlock)
+    let seen = await watch(connection, through: link)
+    for error: any Error in [CableError.notSavedWhileTyping, CableError.noResponse, notConfirmed,
+                             KeymapError.implausibleBlock(indices: [59])] {
+        await link.failKeymapSave(with: error)
+        let failed = await connection.applyKeymap([KeymapChange(index: 3, action: .key(usage: 0x04), expected: before[3])]) {}
+        #expect(failed?.isError == true)
+        #expect(await link.takeCalls() == [.applyKeymap, .keymap], "\(error)")
+        #expect(seen.keymaps.last == before && seen.keymapAvailability.last == .reading, "\(error)")
+        #expect(connection.keymapBlock == before && connection.keymapSaveAvailability == .ready, "\(error)")
+    }
+    await link.failKeymapSave(with: CableError.noResponse)
+    await link.fail(.keymap, with: .unexpectedReply(command: 0x83))
+    _ = await connection.applyKeymap([KeymapChange(index: 3, action: .key(usage: 0x04), expected: before[3])]) {}
+    #expect(seen.keymaps.last == before)
+    #expect(connection.keymapBlock == nil && connection.keymapSaveAvailability == .reading)
+    #expect(connection.perKeyReadError == ErrorText.message(for: CableError.unexpectedReply(command: 0x83)))
+}
+
+/// The same for the macro page: a save given up while the user types, one refused by the keys,
+/// or one not confirmed keeps the page read until the reread replaces it.
+@MainActor @Test func cableFailedMacroSaveKeepsThePageWhileItIsReadAgain() async throws {
+    let link = FakeCableLink()
+    await link.setMacros(try macroPage(["M1"]).bytes)
+    let connection = await connected(link, VirtualClock())
+    let before = MacroPageState.page(try macroPage(["M1"]))
+    #expect(connection.macroPage == before)
+    let seen = await watch(connection, through: link)
+    for error: any Error in [CableError.notSavedWhileTyping, CableError.noResponse, notConfirmed, MacroError.inUse(index: 0)] {
+        await link.failMacroSave(with: error)
+        let failed = await connection.applyMacros(try macroPage(["M1", "M2"])) {}
+        #expect(failed?.isError == true)
+        #expect(await link.takeCalls() == [.applyMacros, .macros], "\(error)")
+        #expect(seen.pages.last == before && seen.macroAvailability.last == .reading, "\(error)")
+        #expect(connection.macroPage == before && connection.macroSaveAvailability == .ready, "\(error)")
+    }
+    // Not confirmed, and the write did land: the reread shows it.
+    await link.setMacros(try macroPage(["M1", "M2"]).bytes)
+    await link.failMacroSave(with: notConfirmed)
+    _ = await connection.applyMacros(try macroPage(["M1", "M2"])) {}
+    #expect(seen.pages.last == before)
+    #expect(connection.macroPage == .page(try macroPage(["M1", "M2"])))
+    // The reread fails too: unknown, with why, in «Macros» only.
+    await link.failMacroSave(with: CableError.noResponse)
+    await link.fail(.macros, with: .noResponse)
+    _ = await connection.applyMacros(try macroPage(["M1"])) {}
+    #expect(connection.macroPage == .unknown && connection.macroSaveAvailability == .reading)
+    #expect(connection.macroReadError == ErrorText.message(for: CableError.noResponse) && connection.message == nil)
+}
+
+/// A restore that does not go through keeps both the map and the page until they are read again.
+@MainActor @Test func cableFailedRestoreKeepsTheMapAndThePageWhileTheyAreReadAgain() async throws {
+    let root = temporaryBackupRoot()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let link = FakeCableLink()
+    let connection = CableConnection(link: link, clock: VirtualClock(), reference: KeymapReference(root: root))
+    await connection.round()
+    _ = await link.takeCalls()
+    let keymapBefore = try #require(connection.keymapBlock)
+    let pageBefore = connection.macroPage
+    let blocks = ["keymap-0": keymap(realF99ProKeymap, setting: 3, to: 0x0001_0000), "macros": try macroPage(["M1"]).bytes]
+    let source = RestoreSource(manifest: BackupManifest(date: Date(), model: "F99 Pro", code: "03 00 00 00 01 58", firmware: "",
+                                                         channel: "cable", blocks: Array(blocks.keys),
+                                                         folder: URL(fileURLWithPath: "/copias/r")),
+                               blocks: blocks)
+    let seen = await watch(connection, through: link)
+    await link.failMacroSave(with: CableError.notSavedWhileTyping)
+    let failed = await connection.restore(source, keys: true, macros: true) {}
+    #expect(failed?.outcome.isError == true)
+    #expect(await link.takeCalls() == [.restore, .keymap, .macros])
+    #expect(seen.keymaps == [keymapBefore] && seen.pages == [pageBefore])
+    #expect(seen.keymapAvailability == [.reading] && seen.macroAvailability == [.reading])
+    #expect(connection.keymapBlock == keymapBefore && connection.macroPage == pageBefore)
+    #expect(connection.restoreAvailability == .ready)
+}
+
+/// A macro page that cannot be read says so in «Macros» only (not in the menu or the header), and
+/// is tried at most `macroReadAttempts` times on one connection; a new connection starts again.
+@MainActor @Test func cableMacroPageReadFailuresStayInMacrosAndStop() async throws {
+    let link = FakeCableLink()
+    await link.fail(.macros, with: .noResponse, times: CableConnection.macroReadAttempts)
+    let clock = VirtualClock()
+    let connection = CableConnection(link: link, clock: clock)
+    await connection.round()
+    #expect(connection.message == nil)
+    #expect(connection.macroReadError == ErrorText.message(for: CableError.noResponse) && !connection.macroReadStopped)
+    #expect(connection.lighting != nil && connection.saveAvailability == .ready)
+    for _ in 0 ..< CableConnection.macroReadAttempts + 2 {
+        clock.advance(by: .seconds(30))
+        await connection.round()
+    }
+    #expect(await link.takeCalls().filter { $0 == .macros }.count == CableConnection.macroReadAttempts)
+    #expect(connection.macroPage == .unknown && connection.macroReadStopped && connection.message == nil)
+
+    let again = CableConnection(link: link, clock: clock)
+    await again.round()
+    #expect(again.macroPage == .empty && again.macroReadError == nil && !again.macroReadStopped)
 }

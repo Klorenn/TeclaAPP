@@ -260,11 +260,47 @@ struct MacroDraft: Equatable {
         if let selection, selection >= items.count { self.selection = items.isEmpty ? nil : items.count - 1 }
     }
 
-    /// A new read of the keyboard: a different page starts the draft again from it; the same
-    /// one changes nothing.
-    mutating func follow(base: MacroPage) {
-        guard base != self.base else { return }
-        let selection = selection.map { min($0, base.macros.count - 1) }.flatMap { $0 >= 0 ? $0 : nil }
-        self = MacroDraft(base: base, selection: selection)
+    /// There is something to save and the library would take it (with «Aplicar» ready).
+    func canSave(keymap: KeymapBlock?) -> Bool { hasChanges && problem(keymap: keymap) == nil }
+
+    /// What «Macros» holds once the keyboard's page is `state`: the draft moved onto it
+    /// (`follow`), or a new one. While the page is not known or not readable the draft waits as
+    /// it is («Aplicar» is off meanwhile); it is dropped only when the user discards it, a save is
+    /// confirmed, or the keyboard goes away (the view's `connection`).
+    static func following(_ draft: MacroDraft?, state: MacroPageState) -> MacroDraft? {
+        guard let page = state.page else { return draft }
+        guard var draft else { return MacroDraft(base: page) }
+        draft.follow(base: page)
+        return draft
+    }
+
+    /// A new read of the keyboard; the same page changes nothing. Without edits the draft is the
+    /// new page. With edits it moves onto it: each macro the user did not touch takes the
+    /// keyboard's (and one the keyboard no longer has at the end goes), macros the keyboard
+    /// gained are added while the draft added or removed none, and what the user renamed,
+    /// changed, added or removed stays as edited. `problem` checks the result against the new
+    /// page before «Aplicar»; whatever the keyboard already holds as edited is no longer a change.
+    mutating func follow(base newBase: MacroPage) {
+        guard newBase != base else { return }
+        let selection = self.selection
+        guard hasChanges else {
+            self = MacroDraft(base: newBase, selection: Self.clamp(selection, count: newBase.macros.count))
+            return
+        }
+        let old = Self.items(of: base), new = Self.items(of: newBase)
+        let edited = items, typedIn = Set(badDelays.keys.map(\.macro))
+        let untouched = { (index: Int) in index < old.count && edited[index] == old[index] && !typedIn.contains(index) }
+        var merged = items
+        for index in merged.indices where untouched(index) && index < new.count { merged[index] = new[index] }
+        while let last = merged.indices.last, last >= new.count, untouched(last) { merged.removeLast() }
+        if items.count == old.count, new.count > old.count { merged += new[old.count...] }
+        base = newBase
+        items = merged
+        badDelays = badDelays.filter { items.indices.contains($0.key.macro) }
+        self.selection = Self.clamp(selection, count: items.count)
+    }
+
+    private static func clamp(_ selection: Int?, count: Int) -> Int? {
+        selection.map { min($0, count - 1) }.flatMap { $0 >= 0 ? $0 : nil }
     }
 }

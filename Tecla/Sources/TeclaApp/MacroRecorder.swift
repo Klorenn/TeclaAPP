@@ -7,7 +7,8 @@ import TeclaKit
 /// cannot write (`MacroEvent.keyCodes`, `modifierCodes`: the ISO key beside ⇧, Right ⌘, Fn…)
 /// are left out, press and release. A press is only taken if it and the release of everything
 /// held fit in `capacity`; otherwise recording is full. A key pressed again while held is
-/// released first. Whatever is still held at the end is
+/// released first (key events only: a flags change that reads as a modifier going down again is
+/// ignored). Whatever is still held at the end is
 /// released then, so every sequence is balanced.
 struct MacroRecorder {
     enum Outcome: Equatable {
@@ -91,6 +92,13 @@ struct MacroRecorder {
         guard let down = Self.modifierIsDown(keyCode, flags: flags) else {
             // Fn and other flag keys: they have no step.
             return key(keyCode, down: true, at: time) == .leftOut ? .leftOut : .ignored
+        }
+        // A "down" for a modifier already held: without the device bits the generic flag stays
+        // set while the other side is held, so this is that side's release, or nothing new.
+        // Not a second press (`key` would release and press it again).
+        if down, let (kind, code) = Self.code(forKeyCode: keyCode, physical: physical),
+           held.contains(Held(kind: kind, code: code)) {
+            return .ignored
         }
         return key(keyCode, down: down, at: time)
     }

@@ -83,7 +83,7 @@ public struct CableSaveOutcome: Equatable, Sendable {
 
 /// The macro page as last read by cable (or confirmed by the last macro save).
 public enum MacroPageState: Equatable, Sendable {
-    /// Not read yet, or read again after a save that did not go through.
+    /// Not read yet, or a save did not go through and the page could not be read again.
     case unknown
     /// 512 zeros (the firmware's marker aside): no macros.
     case empty
@@ -167,6 +167,14 @@ public final class CableConnection {
     public private(set) var perKeyReadError: String?
     /// A save is running.
     public private(set) var busy = false
+    /// Why the macro page could not be read (0x85), for «Macros» only: someone who only uses the
+    /// lighting is not told. `nil` once it is read.
+    public private(set) var macroReadError: String?
+    /// How many times the macro page is tried on one connection before giving up (a new
+    /// connection starts again).
+    public static let macroReadAttempts = 3
+    /// The macro page failed `macroReadAttempts` times on this connection: it is not tried again.
+    public var macroReadStopped: Bool { macroReadFailures >= Self.macroReadAttempts }
 
     /// Every battery reading: the status, the raw reply, and whether it is the first of this
     /// connection (the firmware measures the battery again at plug-in).
@@ -177,6 +185,12 @@ public final class CableConnection {
     @ObservationIgnored private let references: KeymapReference?
     @ObservationIgnored private var lastBattery: Duration?
     @ObservationIgnored private var closed = false
+    @ObservationIgnored private var macroReadFailures = 0
+    /// A save that did not go through: `keymap` / `macroPage` are still the last ones known and
+    /// stay published, so the editors keep their drafts, until the reread replaces them. No save
+    /// can start meanwhile (`.reading`).
+    private var keymapStale = false
+    private var macroPageStale = false
 
     /// `reference`: where the reference maps are kept; without it there is none, and no keymap save.
     public init(link: any CableLink, clock: any CableClock = ContinuousCableClock(), reference: KeymapReference? = nil) {
@@ -216,7 +230,7 @@ public final class CableConnection {
         guard identity != nil else { return .identifying }
         guard writable else { return .unsupported }
         if keymapReference == nil, keymapReferenceProblem != nil { return .referenceUnusable }
-        return keymapBlock == nil || keymapReference == nil ? .reading : .ready
+        return keymapBlock == nil || keymapReference == nil || keymapStale ? .reading : .ready
     }
 
     /// Whether «Aplicar» can save the macros now: once the page has been read, and only if it is
@@ -225,6 +239,7 @@ public final class CableConnection {
         if busy { return .saving }
         guard identity != nil else { return .identifying }
         guard writable else { return .unsupported }
+        if macroPageStale { return .reading }
         switch macroPage {
         case .unknown: return .reading
         case .unreadable: return .macrosUnreadable
@@ -237,7 +252,7 @@ public final class CableConnection {
     public var restoreAvailability: CableSaveAvailability {
         let keys = keymapSaveAvailability
         guard keys == .ready else { return keys }
-        return macroPage == .unknown ? .reading : .ready
+        return macroPage == .unknown || macroPageStale ? .reading : .ready
     }
 
     /// Rounds every 30 s until cancelled or closed.
@@ -256,7 +271,7 @@ public final class CableConnection {
         if batteryDue { await readBattery() }
         if writable, lighting == nil, !closed { await readLighting() }
         if writable, keymap == nil || perKey == nil, !closed { await readPerKey() }
-        if writable, macroPage == .unknown, !closed { await readMacros() }
+        if writable, macroPage == .unknown, !macroReadStopped, !closed { await readMacros() }
         if writable, keymapReference == nil, let keymap, !closed { adoptReference(keymap) }
     }
 
@@ -287,9 +302,10 @@ public final class CableConnection {
 
     /// Saves `changes` to layer 0 of the keymap (`CableLightingWriter.applyKeymap`), against the
     /// reference map; `nil`, sending nothing, unless `keymapSaveAvailability` is `.ready`. After
-    /// a save that fails or is refused the map is read again at once (0x83), so `keymapBlock` is
-    /// what the keyboard holds and the next save can start from it; if that read fails too, the
-    /// next round reads it.
+    /// a save that fails, is refused or is not confirmed the map is read again at once (0x83);
+    /// meanwhile `keymapBlock` stays the last one known (and no save can start), so a draft
+    /// built on it is not lost. The reread replaces it; if that read fails too, it is unknown,
+    /// with why (`perKeyReadError`), and the next round reads it.
     public func applyKeymap(_ changes: [KeymapChange],
                             beforeSending: @MainActor () async -> Void) async -> CableSaveOutcome? {
         guard keymapSaveAvailability == .ready, let reference = keymapReference else { return nil }
@@ -302,19 +318,20 @@ public final class CableConnection {
             if !closed { keymap = receipt.keymap.bytes }
             outcome = Self.saved(what, backup: receipt.backup)
         } catch {
-            if !closed { keymap = nil }
+            if !closed { keymapStale = true }
             outcome = Self.failed(what, error)
         }
         busy = false
-        if keymap == nil, !closed, !Task.isCancelled { await readKeymapAgain() }
+        if keymapStale { await readKeymapAgain() }
         return outcome
     }
 
     /// Saves `page` as the keyboard's macro page (`CableLightingWriter.applyMacros`, with the
     /// reference map when there is one, to check the 0x83 it reads); `nil`,
-    /// sending nothing, unless `macroSaveAvailability` is `.ready`. After a save that fails or is
-    /// refused the page is read again at once (0x85); if that read fails too, the next round
-    /// reads it.
+    /// sending nothing, unless `macroSaveAvailability` is `.ready`. After a save that fails, is
+    /// refused or is not confirmed the page is read again at once (0x85), keeping the last one
+    /// known meanwhile, as for the keymap; if that read fails too, it is unknown, with why
+    /// (`macroReadError`), and the next round reads it.
     public func applyMacros(_ page: MacroPage, beforeSending: @MainActor () async -> Void) async -> CableSaveOutcome? {
         guard macroSaveAvailability == .ready else { return nil }
         busy = true
@@ -326,11 +343,11 @@ public final class CableConnection {
             if !closed { macroPage = MacroPageState(receipt.page.bytes) }
             outcome = Self.saved(what, backup: receipt.backup)
         } catch {
-            if !closed { macroPage = .unknown }
+            if !closed { macroPageStale = true }
             outcome = Self.failed(what, error)
         }
         busy = false
-        if macroPage == .unknown, !closed, !Task.isCancelled { await readMacrosAgain() }
+        if macroPageStale { await readMacrosAgain() }
         return outcome
     }
 
@@ -339,7 +356,8 @@ public final class CableConnection {
     /// even for keys only, so macro keys are put back only over that same page); `nil`, sending nothing, unless
     /// `restoreAvailability` is `.ready` and there is something to restore. A backup of another
     /// model code is refused with nothing sent (`RestoreError.otherKeyboard`). After a restore
-    /// that fails or is refused, both are read again at once.
+    /// that fails, is refused or is not confirmed, both are read again at once, each kept as last
+    /// known until its reread replaces it.
     public func restore(_ source: RestoreSource, keys: Bool, macros: Bool,
                         beforeSending: @MainActor () async -> Void) async -> CableRestoreOutcome? {
         let keymap = keys ? source.keymap : nil
@@ -364,14 +382,14 @@ public final class CableConnection {
             result = CableRestoreOutcome(outcome: Self.saved(what, backup: receipt.backup), skips: receipt.skips)
         } catch {
             if !closed {
-                self.keymap = nil
-                macroPage = .unknown
+                keymapStale = true
+                macroPageStale = true
             }
             result = CableRestoreOutcome(outcome: Self.failed(what, error), skips: [])
         }
         busy = false
-        if self.keymap == nil, !closed, !Task.isCancelled { await readKeymapAgain() }
-        if macroPage == .unknown, !closed, !Task.isCancelled { await readMacrosAgain() }
+        if keymapStale { await readKeymapAgain() }
+        if macroPageStale { await readMacrosAgain() }
         return result
     }
 
@@ -449,34 +467,72 @@ public final class CableConnection {
         do {
             let bytes = try await link.readMacros()
             guard !closed, !busy else { return }
-            macroPage = MacroPageState(bytes)
+            macroRead(bytes)
         } catch CableError.userTyping {
             // Tried again on the next round.
         } catch {
-            fail(error)
+            macroReadFailed(error)
         }
     }
 
-    /// The macro page again, after a macro save or restore that did not go through.
+    /// The macro page again, after a macro save or restore that did not go through: it replaces
+    /// the one kept meanwhile; if it fails, the page is unknown.
     private func readMacrosAgain() async {
+        guard !closed else { return }
+        guard !Task.isCancelled else {
+            // Not read again now: unknown, so the next round reads it.
+            macroPageStale = false
+            macroPage = .unknown
+            return
+        }
         do {
             let bytes = try await link.readMacros()
-            guard !closed, macroPage == .unknown else { return }
-            macroPage = MacroPageState(bytes)
+            guard !closed, macroPageStale else { return }
+            macroPageStale = false
+            macroRead(bytes)
         } catch {
-            // `macroPage` stays unknown: the next round reads it.
+            guard !closed, macroPageStale else { return }
+            macroPageStale = false
+            macroPage = .unknown
+            macroReadFailed(error)
         }
     }
 
-    /// Layer 0 again, after a keymap save that did not go through.
+    private func macroRead(_ bytes: [UInt8]) {
+        macroPage = MacroPageState(bytes)
+        macroReadError = nil
+        macroReadFailures = 0
+    }
+
+    /// Kept to «Macros» (`macroReadError`), not the connection's `message`; counted towards
+    /// `macroReadAttempts`.
+    private func macroReadFailed(_ error: any Error) {
+        guard !closed, !(error is CancellationError) else { return }
+        macroReadFailures += 1
+        macroReadError = ErrorText.message(for: error)
+    }
+
+    /// Layer 0 again, after a keymap save or restore that did not go through: it replaces the one
+    /// kept meanwhile; if it fails, the map is unknown, with why (`perKeyReadError`).
     private func readKeymapAgain() async {
+        guard !closed else { return }
+        guard !Task.isCancelled else {
+            // Not read again now: unknown, so the next round reads it.
+            keymapStale = false
+            keymap = nil
+            return
+        }
         do {
             let keymap = try await link.readKeymap()
-            guard !closed, self.keymap == nil else { return }
+            guard !closed, keymapStale else { return }
+            keymapStale = false
             self.keymap = keymap
             if keymapReference == nil { paint(by: keymap) }
         } catch {
-            // `keymap` stays unknown: the next round reads it.
+            guard !closed, keymapStale else { return }
+            keymapStale = false
+            keymap = nil
+            if !(error is CancellationError) { perKeyReadError = ErrorText.message(for: error) }
         }
     }
 

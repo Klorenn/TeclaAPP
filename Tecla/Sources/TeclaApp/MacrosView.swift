@@ -20,8 +20,20 @@ struct MacroSave {
     var apply: @MainActor (MacroPage) -> Void = { _ in }
     /// Changes with each connection: another keyboard, or the same one again.
     var connection = ""
+    /// Why the macro page could not be read by cable (`CableConnection.macroReadError`), and
+    /// whether it is no longer tried on this connection (`macroReadStopped`).
+    var readError: String?
+    var readStopped = false
 
     static let unavailable = MacroSave(link: nil, availability: .needsCable)
+
+    /// While the page is awaited and its last read failed: why, and whether it is tried again.
+    var readNote: String? {
+        guard availability == .reading, let readError else { return nil }
+        return readStopped
+            ? tr("No se pudieron leer las macros: %@ Desconecta el cable y vuelve a conectarlo para intentarlo de nuevo.", readError)
+            : tr("No se pudieron leer las macros: %@ Se vuelve a intentar cada 30 s.", readError)
+    }
 
     var isByCable: Bool { link == .cable }
 }
@@ -78,18 +90,31 @@ struct MacrosView: View {
             draft = state.page.map { MacroDraft(base: $0, selection: draft?.selection) }
         }
         .onChange(of: canEdit) { if !canEdit { stopRecording() } }
+        // What the recording publishes (`MacroRecording`): it holds nothing of this view.
+        .onChange(of: recording?.events) { takeRecordedSteps() }
+        .onChange(of: recording?.leftOut) {
+            if recording?.leftOut == true, recordNote == nil {
+                recordNote = tr("Se dejó fuera una tecla que las macros no pueden guardar (por ejemplo, ⌘ derecho o la tecla junto a ⇧ izquierdo).")
+            }
+        }
+        .onChange(of: recording?.isFull) {
+            guard recording?.isFull == true else { return }
+            recordNote = tr("La grabación se detuvo: no caben más pasos en los %ld bytes.", MacroPage.safeCapacity)
+            stopRecording()
+        }
+        .onChange(of: recording?.ended) {
+            guard recording?.ended == true else { return }
+            takeRecordedSteps()
+            recording = nil
+        }
         .onDisappear { stopRecording() }
     }
 
+    /// A new value from the keyboard: the draft moves onto it, keeping the edits that still hold
+    /// (`MacroDraft.following`); it waits while the page is not known. A recording stops first.
     private func follow() {
-        guard let page = state.page else {
-            stopRecording()
-            draft = nil
-            return
-        }
-        if draft == nil { draft = MacroDraft(base: page) }
-        if draft?.base != page { stopRecording() }
-        draft?.follow(base: page)
+        if draft?.base != state.page { stopRecording() }
+        draft = MacroDraft.following(draft, state: state)
     }
 
     // MARK: - States without macros
@@ -103,7 +128,7 @@ struct MacrosView: View {
             ContentUnavailableView {
                 Label(tr("Sin macros"), systemImage: "record.circle")
             } description: {
-                Text(tr("Una macro repite unas pulsaciones de teclas al pulsar una sola tecla. Créala aquí y asígnala a una tecla en «Teclas»."))
+                Text(tr("Una macro repite unas pulsaciones de teclas al pulsar una sola tecla. Créala aquí, pulsa «Aplicar» y después asígnala a una tecla en «Teclas»."))
             } actions: {
                 Button(tr("Crear macro")) { draft?.add() }
                     .buttonStyle(.borderedProminent)
@@ -113,7 +138,7 @@ struct MacrosView: View {
             ContentUnavailableView {
                 Label(note.text, systemImage: note.symbol)
             } description: {
-                if save.isByCable, save.availability == .reading { ProgressView().controlSize(.small) }
+                if save.isByCable, save.availability == .reading, save.readNote == nil { ProgressView().controlSize(.small) }
             }
         }
     }
@@ -121,6 +146,7 @@ struct MacrosView: View {
     /// Why there is no page to show.
     private var unavailableNote: (text: String, symbol: String)? {
         if !save.isByCable { return (tr("Conecta el cable para cambiar macros"), "cable.connector") }
+        if let note = save.readNote { return (note, "exclamationmark.triangle") }
         return switch save.availability {
         case .unsupported: (tr("Este modelo no admite cambiar macros por cable"), "exclamationmark.triangle")
         case .needsCable, .needsKeyboard: (tr("Conecta el cable para cambiar macros"), "cable.connector")
@@ -428,24 +454,7 @@ struct MacrosView: View {
     private func startRecording(_ macro: Int, in draft: MacroDraft) {
         recordNote = nil
         let recorder = MacroRecorder(physical: physical, capacity: draft.eventCapacity(of: macro))
-        // Stopped before any key: the macro keeps its steps.
-        let previous = draft.items[macro].events
-        let session = MacroRecording(macro: macro, recorder: recorder) { events, outcome in
-            self.draft?.setEvents(events.isEmpty ? previous : events, in: macro)
-            switch outcome {
-            case .leftOut:
-                if recordNote == nil {
-                    recordNote = tr("Se dejó fuera una tecla que las macros no pueden guardar (por ejemplo, ⌘ derecho o la tecla junto a ⇧ izquierdo).")
-                }
-            case .full:
-                recordNote = tr("La grabación se detuvo: no caben más pasos en los %ld bytes.", MacroPage.safeCapacity)
-                stopRecording()
-            case .recorded, .ignored:
-                break
-            }
-        } ended: {
-            recording = nil
-        }
+        let session = MacroRecording(macro: macro, previous: draft.items[macro].events, recorder: recorder)
         // Only with a window to stop on when it stops being key: never a capture with no
         // automatic end.
         guard let window = NSApp.keyWindow else {
@@ -457,9 +466,17 @@ struct MacrosView: View {
         session.start(in: window)
     }
 
+    /// The steps recorded so far into the draft (the macro's own if stopped before any key).
+    private func takeRecordedSteps() {
+        guard let recording, let events = recording.events else { return }
+        draft?.setEvents(events.isEmpty ? recording.previous : events, in: recording.macro)
+    }
+
     private func stopRecording() {
-        recording?.stop()
-        recording = nil
+        guard let recording else { return }
+        recording.stop()
+        takeRecordedSteps()
+        self.recording = nil
     }
 
     // MARK: - Bytes
@@ -505,8 +522,8 @@ struct MacrosView: View {
                 if save.needsConfirmation { confirming = true } else { apply() }
             }
             .buttonStyle(.borderedProminent)
-            .disabled(!save.isByCable || save.availability != .ready || draft?.hasChanges != true
-                      || problem != nil || recording != nil)
+            .disabled(!save.isByCable || save.availability != .ready || draft?.canSave(keymap: keymap) != true
+                      || recording != nil)
             .help(tr("Guarda las macros en el teclado"))
         }
         .padding(.horizontal, 24)
@@ -587,14 +604,14 @@ struct MacrosView: View {
         return switch save.availability {
         case .ready: nil
         case .needsCable, .needsKeyboard: tr("Conecta el cable para cambiar macros")
-        case .reading: tr("Leyendo las macros del teclado por el cable…")
+        case .reading: save.readNote ?? tr("Leyendo las macros del teclado por el cable…")
         case .unsupported: tr("Este modelo no admite cambiar macros por cable")
         case .saving, .identifying, .referenceUnusable, .macrosUnreadable: save.availability.note(via: .cable)
         }
     }
 
     private func apply() {
-        guard let draft, draft.hasChanges, draft.problem(keymap: keymap) == nil, let page = try? draft.page() else { return }
+        guard let draft, draft.canSave(keymap: keymap), let page = try? draft.page() else { return }
         save.apply(page)
     }
 }
@@ -603,23 +620,33 @@ struct MacrosView: View {
 /// changes go to `MacroRecorder` and are kept from the window (no ⌘W, no space on a button). It
 /// never uses a global monitor, so it needs no permission and hears nothing outside Tecla. It
 /// stops when told, when the window it started in stops being key, or when the recording is full.
-@MainActor
+///
+/// It publishes what it recorded (`events`, `leftOut`, `isFull`, `ended`) for the view to take,
+/// and holds no closure of the view: the view keeps it in its state, so a closure back to the
+/// view would be a cycle and this `deinit` (the monitor's last backstop) would never run. The
+/// monitor and the observer capture it weakly.
+@MainActor @Observable
 final class MacroRecording {
     let macro: Int
-    private var recorder: MacroRecorder
-    private let update: @MainActor ([MacroEvent], MacroRecorder.Outcome) -> Void
-    private let ended: @MainActor () -> Void
+    /// The macro's steps before recording: they stay if it stops before any key.
+    let previous: [MacroEvent]
+    /// The steps so far, with whatever is still held released at the end; `nil` before any key.
+    private(set) var events: [MacroEvent]?
+    /// A key the library cannot write was left out.
+    private(set) var leftOut = false
+    /// A press did not fit: nothing more is taken, and the view stops it.
+    private(set) var isFull = false
+    /// It stopped by itself: the window stopped being key.
+    private(set) var ended = false
+    @ObservationIgnored private var recorder: MacroRecorder
     // Also removed in `deinit`, which is not on the main actor: both calls may be made from any thread.
-    nonisolated(unsafe) private var monitor: Any?
-    nonisolated(unsafe) private var observer: (any NSObjectProtocol)?
+    @ObservationIgnored nonisolated(unsafe) private var monitor: Any?
+    @ObservationIgnored nonisolated(unsafe) private var observer: (any NSObjectProtocol)?
 
-    init(macro: Int, recorder: MacroRecorder,
-         update: @escaping @MainActor ([MacroEvent], MacroRecorder.Outcome) -> Void,
-         ended: @escaping @MainActor () -> Void) {
+    init(macro: Int, previous: [MacroEvent], recorder: MacroRecorder) {
         self.macro = macro
+        self.previous = previous
         self.recorder = recorder
-        self.update = update
-        self.ended = ended
     }
 
     deinit {
@@ -641,8 +668,9 @@ final class MacroRecording {
         observer = NotificationCenter.default.addObserver(forName: NSWindow.didResignKeyNotification, object: window,
                                                           queue: .main) { [weak self] _ in
             MainActor.assumeIsolated {
-                self?.stop()
-                self?.ended()
+                guard let self else { return }
+                self.stop()
+                self.ended = true
             }
         }
     }
@@ -661,7 +689,9 @@ final class MacroRecording {
             return
         }
         guard outcome != .ignored else { return }
-        update(recorder.events(endingAt: event.timestamp), outcome)
+        events = recorder.events(endingAt: event.timestamp)
+        if outcome == .leftOut { leftOut = true }
+        if outcome == .full { isFull = true }
     }
 
     /// Ends the recording: whatever is still held is released now.
@@ -671,6 +701,6 @@ final class MacroRecording {
         monitor = nil
         if let observer { NotificationCenter.default.removeObserver(observer) }
         observer = nil
-        update(recorder.events(endingAt: ProcessInfo.processInfo.systemUptime), .ignored)
+        events = recorder.events(endingAt: ProcessInfo.processInfo.systemUptime)
     }
 }

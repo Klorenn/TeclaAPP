@@ -121,6 +121,20 @@ private let capsLock = KeyAction.key(usage: 0x39)
     #expect(early.reference == base)
 }
 
+/// A new block that differs elsewhere keeps the edits of the keys it did not change; a key the
+/// keyboard changed starts from what it has now.
+@Test func aNewBlockKeepsTheEditsOfTheKeysItDidNotChange() throws {
+    let base = try realBlock()
+    var draft = KeymapDraft(base: base, reference: base)
+    draft.assign(control, to: 3)
+    draft.assign(capsLock, to: 2)   // Tab
+    #expect(draft.changes.count == 2)
+    let moved = try block(base, setting: 2, to: .key(usage: 0x05))
+    draft.follow(base: moved, reference: base)
+    #expect(draft.changes.map(\.index) == [3] && draft.action(at: 2) == .key(usage: 0x05))
+    #expect(draft.changes.first?.expected == capsLock)
+}
+
 @Test func fn1IsLockedLikeFn() throws {
     let base = try realBlock()
     let fn1 = KeyAction(raw: 0x0D01_0000)

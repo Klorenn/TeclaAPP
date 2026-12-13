@@ -25,7 +25,7 @@ struct KeymapDraft: Equatable {
     private(set) var reference: KeymapBlock?
     /// The keyboard's map looks like the reference (`KeymapPlan.implausibleIndices` is empty):
     /// otherwise `KeymapPlan` refuses any save. Worked out once: `base` and `reference` never
-    /// change (`follow` makes a new draft).
+    /// change in place (`follow` makes a new draft and puts the edits back).
     let isPlausible: Bool
     /// How many macros the keyboard has (its macro page): a key may point at those only.
     let macroCount: Int
@@ -119,18 +119,31 @@ struct KeymapDraft: Equatable {
         assigned = [:]
     }
 
-    /// A new read of the keyboard (or a reference known at last): a different block, reference
-    /// or number of macros starts the draft again from it, keeping the key selected. The same
-    /// one changes nothing.
+    /// A new read of the keyboard (or a reference known at last, or another number of macros):
+    /// the draft moves onto it, keeping the key selected and the edits that still hold. An edit
+    /// is kept only on a key the keyboard still has as the draft saw it, and only if it may still
+    /// be written there (`assign`); a key the keyboard changed starts from what it has now, so an
+    /// edit that has landed is no longer a change. The same one changes nothing.
     mutating func follow(base: KeymapBlock, reference: KeymapBlock?, macroCount: Int = 0) {
         guard base != self.base || reference != self.reference || macroCount != self.macroCount else { return }
         let kept = assigned
-        let sameMap = base == self.base && reference == self.reference
+        let seen = self.base
         self = KeymapDraft(base: base, reference: reference, macroCount: macroCount, selection: selection)
-        // Only the number of macros changed: keep the edits that still hold.
-        if sameMap {
-            for (index, action) in kept.sorted(by: { $0.key < $1.key }) { assign(action, to: index) }
+        for (index, action) in kept.sorted(by: { $0.key < $1.key }) where base[index].raw == seen[index].raw {
+            assign(action, to: index)
         }
+    }
+
+    /// What «Teclas» holds once the keyboard's layer 0 is `block`: the draft moved onto it
+    /// (`follow`), or a new one. While the map is not known (`nil`: not read yet, or a reread
+    /// that failed) the draft waits as it is; it is dropped only when the user discards it, a
+    /// save is confirmed, or the keyboard goes away (the view's `connection`).
+    static func following(_ draft: KeymapDraft?, block: KeymapBlock?, reference: KeymapBlock?,
+                          macroCount: Int) -> KeymapDraft? {
+        guard let block else { return draft }
+        guard var draft else { return KeymapDraft(base: block, reference: reference, macroCount: macroCount) }
+        draft.follow(base: block, reference: reference, macroCount: macroCount)
+        return draft
     }
 
     /// The change to send, by index.

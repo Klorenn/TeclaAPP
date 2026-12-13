@@ -102,6 +102,21 @@ private func modifier(_ code: UInt8, _ down: Bool, _ delay: UInt32) -> MacroEven
     _ = try Macro(name: "M1", events: events)
 }
 
+/// Without the device bits (synthetic or remote input) a modifier is judged by the generic flag,
+/// which stays set while the other side is held: a flags change that reads as a second "down" of
+/// a modifier already held is ignored, not taken as a release and a new press.
+@Test func aRepeatedDownOfAHeldModifierWithoutDeviceBitsIsIgnored() throws {
+    var recorder = MacroRecorder(physical: .ansi, capacity: 126)
+    #expect(recorder.flagsChanged(kShift, flags: shiftFlag, at: 0) == .recorded)
+    #expect(recorder.flagsChanged(kRightShift, flags: shiftFlag, at: 0.1) == .recorded)
+    // Right ⇧ goes up while left ⇧ is held: the generic flag is still set.
+    #expect(recorder.flagsChanged(kRightShift, flags: shiftFlag, at: 0.2) == .ignored)
+    #expect(recorder.flagsChanged(kShift, flags: 0, at: 0.3) == .recorded)
+    let events = recorder.events(endingAt: 0.4)
+    #expect(events.map { "\($0.code)\($0.down ? "↓" : "↑")" } == ["225↓", "229↓", "225↑", "229↑"])
+    _ = try Macro(name: "M1", events: events)
+}
+
 @Test func whatIsStillHeldIsReleasedAtTheEnd() throws {
     var recorder = MacroRecorder(physical: .ansi, capacity: 126)
     _ = recorder.flagsChanged(kCommand, flags: 0x08 | 1 << 20, at: 0)

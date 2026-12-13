@@ -105,13 +105,10 @@ struct KeysView: View {
         }
     }
 
+    /// A new value from the keyboard: the draft moves onto it, keeping the edits that still hold
+    /// (`KeymapDraft.following`); it waits while the map is not known.
     private func follow() {
-        guard let block else {
-            draft = nil
-            return
-        }
-        if draft == nil { draft = KeymapDraft(base: block, reference: reference, macroCount: macros.count) }
-        draft?.follow(base: block, reference: reference, macroCount: macros.count)
+        draft = KeymapDraft.following(draft, block: block, reference: reference, macroCount: macros.count)
     }
 
     // MARK: - Drawing

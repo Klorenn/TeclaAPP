@@ -78,13 +78,16 @@ public enum ErrorText {
 
     static func message(for error: MacroError) -> String {
         switch error {
+        // The limits come from the library's own constants, so a limit lifted later is said right.
         case .badName:
-            tr("El nombre de una macro lleva de 1 a 8 caracteres sin acentos y no se repite en otra macro. No se ha escrito nada.")
-        case .tooManyMacros: tr("Caben 4 macros como mucho. No se ha escrito nada.")
-        case .tooLong(let used): tr("Las macros ocupan %ld bytes y, por ahora, caben 126. No se ha escrito nada.", used)
+            tr("El nombre de una macro lleva de 1 a %ld caracteres sin acentos y no se repite en otra macro. No se ha escrito nada.",
+               Macro.maxNameLength)
+        case .tooManyMacros: tr("Caben %ld macros como mucho. No se ha escrito nada.", MacroPage.maxMacros)
+        case .tooLong(let used):
+            tr("Las macros ocupan %ld bytes y, por ahora, caben %ld. No se ha escrito nada.", used, MacroPage.safeCapacity)
         case .badEvent(let index):
-            tr("El paso %ld de la macro no se puede guardar (espera de 10 a 1048575 ms y una tecla conocida). No se ha escrito nada.",
-               index + 1)
+            tr("El paso %ld de la macro no se puede guardar (espera de %ld a %ld ms y una tecla conocida). No se ha escrito nada.",
+               index + 1, Int(MacroEvent.minDelay), Int(MacroEvent.maxDelay))
         case .unbalanced: tr("En una macro, cada tecla pulsada se suelta después, y solo una vez. No se ha escrito nada.")
         case .unreadablePage: tr("Este teclado tiene macros que Tecla no sabe leer. No las tocará. No se ha escrito nada.")
         case .inUse(let index): tr("Una tecla usa la macro %ld. Cambia esa tecla antes. No se ha escrito nada.", index + 1)

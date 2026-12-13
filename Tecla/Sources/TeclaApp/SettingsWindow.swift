@@ -138,7 +138,9 @@ struct SettingsWindow: View {
             apply: { [model, preview] page in
                 model.startMacroSave(page) { await preview.stopAndWait() }
             },
-            connection: model.saveConnection)
+            connection: model.saveConnection,
+            readError: model.saveLink == .cable ? model.cable?.macroReadError : nil,
+            readStopped: model.saveLink == .cable && model.cable?.macroReadStopped == true)
     }
 
     /// «Restaurar…» in «Copias»: by cable only; the receiver preview stops before the first send.

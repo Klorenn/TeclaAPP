@@ -227,7 +227,7 @@ final class AppModel {
     /// compare (`CableConnection.applyKeymap`). `beforeSending` as for the lighting.
     private func applyKeymap(_ changes: [KeymapChange], beforeSending: @MainActor () async -> Void) async {
         guard saveStillGoes(over: .cable, subject: .keys), keymapSaveAvailability == .ready, let cable else { return }
-        saveResults.start(.keys)
+        saveResults.start()
         guard let outcome = await cable.applyKeymap(changes, beforeSending: beforeSending) else { return }
         finishSave(outcome, via: .cable, current: cable === self.cable, subject: .keys)
     }
@@ -262,7 +262,7 @@ final class AppModel {
     /// keys that use macros, reread and compare (`CableConnection.applyMacros`).
     private func applyMacros(_ page: MacroPage, beforeSending: @MainActor () async -> Void) async {
         guard saveStillGoes(over: .cable, subject: .macros), macroSaveAvailability == .ready, let cable else { return }
-        saveResults.start(.macros)
+        saveResults.start()
         guard let outcome = await cable.applyMacros(page, beforeSending: beforeSending) else { return }
         finishSave(outcome, via: .cable, current: cable === self.cable, subject: .macros)
     }
@@ -291,7 +291,7 @@ final class AppModel {
     /// goes at once, so the sheet waits for this one's.
     func startRestore(_ source: RestoreSource, keys: Bool, macros: Bool,
                       beforeSending: @escaping @MainActor () async -> Void) {
-        saveResults.start(.restore)
+        saveResults.start()
         saves.start { [weak self] in
             await self?.restore(source, keys: keys, macros: macros, beforeSending: beforeSending)
         }
@@ -330,7 +330,9 @@ final class AppModel {
     /// sent and the result says so.
     private func saveStillGoes(over link: SaveLink, subject: SaveSubject) -> Bool {
         guard !link.isStill(saveLink) else { return true }
-        saveResults.refuse(tr("La conexión con el teclado cambió antes de guardar y no se ha enviado nada. Vuelve a pulsar «Aplicar»."),
+        saveResults.refuse(subject == .restore
+                           ? tr("La conexión con el teclado cambió antes de restaurar y no se ha enviado nada. Vuelve a pulsar «Restaurar».")
+                           : tr("La conexión con el teclado cambió antes de guardar y no se ha enviado nada. Vuelve a pulsar «Aplicar»."),
                            subject: subject)
         return false
     }
@@ -408,12 +410,12 @@ final class AppModel {
         switch link {
         case .cable:
             guard let cable else { return }
-            saveResults.start(.lighting)
+            saveResults.start()
             guard let outcome = await cable.applyPerKey(colors, beforeSending: beforeSending) else { return }
             finishSave(outcome, via: .cable, current: cable === self.cable, subject: .lighting)
         case .receiver:
             guard let receiverSave else { return }
-            saveResults.start(.lighting)
+            saveResults.start()
             // Counted as a request of this connection: no identify retry or poll meanwhile.
             guard let outcome = await tracked({
                 await receiverSave.applyPerKey(colors, beforeSending: beforeSending)
@@ -430,13 +432,13 @@ final class AppModel {
         switch link {
         case .cable:
             guard let cable else { return }
-            saveResults.start(.lighting)
+            saveResults.start()
             guard let outcome = await cable.applyLighting(change, color: color, beforeSending: beforeSending)
             else { return }
             finishSave(outcome, via: .cable, current: cable === self.cable, subject: .lighting)
         case .receiver:
             guard let receiverSave else { return }
-            saveResults.start(.lighting)
+            saveResults.start()
             // Counted as a request of this connection: no identify retry or poll meanwhile.
             guard let outcome = await tracked({
                 await receiverSave.applyLighting(change, color: color, beforeSending: beforeSending)
@@ -1017,8 +1019,9 @@ struct SaveResults: Equatable {
 
     private func result(of subject: SaveSubject) -> Shown? { shown?.subject == subject ? shown : nil }
 
-    /// A save of `subject` passed its checks and starts: the last result goes.
-    mutating func start(_ subject: SaveSubject) {
+    /// A save passed its checks and starts: the last result goes, whatever it was of (it shows
+    /// only in its own place, and one save runs at a time).
+    mutating func start() {
         shown = nil
     }
 

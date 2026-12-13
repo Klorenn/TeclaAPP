@@ -136,11 +136,38 @@ private func keymap(pointingAt index: UInt8) throws -> KeymapBlock {
 @Test func aNewReadStartsAgainOnlyWhenThePageChanged() throws {
     let first = try page([("M1", tap(0x04))])
     var draft = MacroDraft(base: first)
-    draft.rename(0, to: "X")
     draft.follow(base: first)
-    #expect(draft.items[0].name == "X")
+    #expect(!draft.hasChanges)
     draft.follow(base: try page([("M1", tap(0x04)), ("M2", tap(0x05))]))
     #expect(draft.items.map(\.name) == ["M1", "M2"] && !draft.hasChanges && draft.selection == 0)
+}
+
+/// A new read under a draft with edits moves the draft onto it: the macros the user did not
+/// touch take the keyboard's, the edited, added and removed ones stay as edited, and whatever
+/// the keyboard already holds as edited is no longer a change.
+@Test func aNewReadKeepsTheEditsAndFollowsTheRest() throws {
+    let first = try page([("M1", tap(0x04)), ("M2", tap(0x05))])
+    var draft = MacroDraft(base: first, selection: 1)
+    draft.rename(1, to: "X")
+    draft.follow(base: first)
+    #expect(draft.items[1].name == "X")
+    // The keyboard's M1 changed meanwhile: it is followed; the renamed M2 is kept.
+    draft.follow(base: try page([("M1", tap(0x06)), ("M2", tap(0x05))]))
+    #expect(draft.items.map(\.name) == ["M1", "X"] && draft.items[0].events == tap(0x06))
+    #expect(draft.hasChanges && draft.selection == 1)
+    // A macro added in the draft stays; macros the keyboard gained are followed while the
+    // draft added or removed none.
+    var other = MacroDraft(base: first)
+    other.rename(0, to: "Y")
+    other.follow(base: try page([("M1", tap(0x04)), ("M2", tap(0x05)), ("M3", tap(0x07))]))
+    #expect(other.items.map(\.name) == ["Y", "M2", "M3"])
+    other.add()
+    other.addPress(.key, code: 0x08, to: 3)
+    other.follow(base: try page([("M1", tap(0x04)), ("M2", tap(0x05)), ("M3", tap(0x09))]))
+    #expect(other.items.map(\.name) == ["Y", "M2", "M3", "M1"] && other.items[2].events == tap(0x09))
+    // The keyboard now holds the edit: nothing left to save.
+    draft.follow(base: try page([("M1", tap(0x06)), ("X", tap(0x05))]))
+    #expect(!draft.hasChanges)
 }
 
 @Test func delaysAreParsedOnlyWhenInRange() {

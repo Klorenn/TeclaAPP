@@ -7,7 +7,7 @@ private let failed = CableSaveOutcome(text: "No se pudo", isError: true, summary
 
 @Test func aKeySaveCountsForTheKeysTabOnly() {
     var results = SaveResults()
-    results.start(.keys)
+    results.start()
     results.finish(saved, subject: .keys, current: true)
     #expect(results.confirmedKeymapSaves == 1 && results.confirmedSaves == 0)
     #expect(results.keysResult?.text == "Guardado y comprobado")
@@ -16,7 +16,7 @@ private let failed = CableSaveOutcome(text: "No se pudo", isError: true, summary
 
 @Test func aLightingSaveCountsForTheLightingTabOnly() {
     var results = SaveResults()
-    results.start(.lighting)
+    results.start()
     results.finish(saved, subject: .lighting, current: true)
     #expect(results.confirmedSaves == 1 && results.confirmedKeymapSaves == 0)
     #expect(results.lightingResult?.text == "Guardado y comprobado")
@@ -36,8 +36,8 @@ private let failed = CableSaveOutcome(text: "No se pudo", isError: true, summary
 /// Each save carries its own subject: two that overlap count for their own tab.
 @Test func overlappingSavesKeepTheirSubjects() {
     var results = SaveResults()
-    results.start(.lighting)
-    results.start(.keys)
+    results.start()
+    results.start()
     results.finish(saved, subject: .lighting, current: true)
     #expect(results.confirmedSaves == 1 && results.confirmedKeymapSaves == 0)
     #expect(results.lightingResult != nil && results.keysResult == nil)
@@ -50,19 +50,19 @@ private let failed = CableSaveOutcome(text: "No se pudo", isError: true, summary
     results.refuse("La conexión cambió", subject: .keys)
     #expect(results.keysResult?.text == "La conexión cambió" && results.keysResult?.isError == true)
     #expect(results.lightingResult == nil)
-    results.start(.lighting)
+    results.start()
     #expect(results.lightingResult == nil && results.keysResult == nil)
 }
 
 /// Macro saves and restores show only in their own place.
 @Test func macroSavesAndRestoresHaveTheirOwnResults() {
     var results = SaveResults()
-    results.start(.macros)
+    results.start()
     results.finish(saved, subject: .macros, current: true)
     #expect(results.confirmedMacroSaves == 1 && results.confirmedKeymapSaves == 0 && results.confirmedSaves == 0)
     #expect(results.macrosResult?.text == "Guardado y comprobado")
     #expect(results.keysResult == nil && results.restoreResult == nil)
-    results.start(.restore)
+    results.start()
     let skips = [RestoreSkip(index: 6, reason: .locked), RestoreSkip(index: 59, reason: .macroMissing)]
     results.finish(CableRestoreOutcome(outcome: saved, skips: skips), current: true)
     #expect(results.restoreResult?.skips == skips)

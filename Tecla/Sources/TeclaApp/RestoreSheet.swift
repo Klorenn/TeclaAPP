@@ -144,7 +144,7 @@ struct RestoreSheet: View {
         }
         var lines = [tr("Teclas que cambiarían: %ld", preview.changes)]
         if preview.skipped > 0 {
-            lines.append(tr("Teclas que se quedarían como están (Fn, sin tecla, o una acción que Tecla no escribe): %ld",
+            lines.append(tr("Teclas que se quedarían como están (Fn, sin tecla, una acción que Tecla no escribe, o una macro que no estará): %ld",
                             preview.skipped))
         }
         return lines.joined(separator: "\n")
