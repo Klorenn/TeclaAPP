@@ -236,6 +236,7 @@ extension Strings {
         "Explorador de archivos": "Navegador de arquivos",
         "Inicio del navegador": "Página inicial do navegador",
         "Favoritos del navegador": "Favoritos do navegador",
+        "El mapa del teclado no coincide con el original en las teclas vacías o Fn, así que no se cambian teclas.": "O mapa do teclado não coincide com o original nas teclas vazias ou Fn, por isso as teclas não são alteradas.",
         "Te damos la bienvenida a Tecla": "Boas-vindas ao Tecla",
         "Tecla reconoce tu teclado y vigila su batería desde la barra de menús. En los teclados AULA también configura la iluminación.": "O Tecla reconhece o seu teclado e acompanha a bateria direto da barra de menus. Nos teclados AULA, também configura a iluminação.",
         "Continuar": "Continuar",

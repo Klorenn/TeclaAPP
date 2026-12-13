@@ -8,12 +8,15 @@ struct KeymapDraft: Equatable {
     /// Why a key cannot be changed. The rules are `KeymapPlan`'s, so «Aplicar» is never offered
     /// for something the save would refuse.
     enum Lock: Equatable {
-        /// Fn, now or in the reference: without it the keyboard loses its Fn layer.
+        /// Fn or Fn1 (any `0D……`), now or in the reference: without it the keyboard loses its Fn layer.
         case fn
         /// No key at this place in the reference map.
         case noKey
         /// The reference map is not known yet, so neither is the original.
         case noReference
+        /// The keyboard's map does not match the reference where keys are empty or Fn
+        /// (`KeymapPlan.implausibleIndices`): every save would be refused, so nothing changes.
+        case mapMismatch
     }
 
     /// Layer 0 as read from the keyboard (or confirmed by the last save).
@@ -39,10 +42,21 @@ struct KeymapDraft: Equatable {
 
     func lock(at index: Int) -> Lock? {
         guard let reference else { return .noReference }
-        if base[index] == .fn || reference[index] == .fn { return .fn }
+        if Self.isFnLayer(base[index]) || Self.isFnLayer(reference[index]) { return .fn }
         if reference[index] == .empty { return .noKey }
+        if !isPlausible { return .mapMismatch }
         return nil
     }
+
+    /// The keyboard's map looks like the reference (`KeymapPlan.implausibleIndices` is empty):
+    /// otherwise `KeymapPlan` refuses any save.
+    var isPlausible: Bool {
+        guard let reference else { return false }
+        return KeymapPlan.implausibleIndices(base, reference: reference)?.isEmpty == true
+    }
+
+    /// `0D……`, the type byte `KeymapPlan` locks (Fn, Fn1).
+    private static func isFnLayer(_ action: KeyAction) -> Bool { action.raw >> 24 == 0x0D }
 
     func isLocked(_ index: Int) -> Bool { lock(at: index) != nil }
 

@@ -120,3 +120,24 @@ private let capsLock = KeyAction.key(usage: 0x39)
     early.follow(base: base, reference: base)
     #expect(early.reference == base)
 }
+
+@Test func fn1IsLockedLikeFn() throws {
+    let base = try realBlock()
+    let fn1 = KeyAction(raw: 0x0D01_0000)
+    var draft = KeymapDraft(base: try block(base, setting: 3, to: fn1), reference: base)
+    #expect(draft.lock(at: 3) == .fn)
+    draft.assign(control, to: 3)
+    #expect(draft.changes.isEmpty)
+}
+
+@Test func aMapThatDoesNotMatchTheReferenceLocksEveryKey() throws {
+    let reference = try realBlock()
+    // A key emptied on the keyboard: `KeymapPlan` would refuse any save.
+    let emptied = try block(reference, setting: 9, to: .empty)
+    var draft = KeymapDraft(base: emptied, reference: reference)
+    #expect(!draft.isPlausible)
+    #expect(draft.lock(at: 3) == .mapMismatch)
+    draft.assign(control, to: 3)
+    #expect(draft.changes.isEmpty)
+    #expect(KeymapDraft(base: reference, reference: reference).isPlausible)
+}

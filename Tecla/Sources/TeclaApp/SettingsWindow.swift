@@ -123,6 +123,7 @@ struct SettingsWindow: View {
                 model.startKeymapSave(changes) { await preview.stopAndWait() }
             },
             readError: model.saveLink == .cable ? model.cablePerKeyReadError : nil,
+            referenceProblem: model.keymapReferenceProblem,
             connection: model.saveConnection)
     }
 

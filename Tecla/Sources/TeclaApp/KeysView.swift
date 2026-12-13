@@ -19,6 +19,9 @@ struct KeymapSave {
     var apply: @MainActor ([KeymapChange]) -> Void = { _ in }
     /// Why the keymap could not be read by cable yet (tried again every 30 s).
     var readError: String?
+    /// Why the reference map cannot be used (`CableConnection.keymapReferenceProblem`), shown
+    /// instead of «Leyendo…» while `availability` is `.referenceUnusable`.
+    var referenceProblem: String?
     /// Changes with each connection (by cable, also each identity): another keyboard, or the
     /// same one again.
     var connection = ""
@@ -133,6 +136,9 @@ struct KeysView: View {
         }
         if !save.isByCable {
             notes.append(StageNote(text: tr("Conecta el cable para cambiar teclas"), symbol: "cable.connector"))
+        } else if save.availability == .referenceUnusable {
+            notes.append(StageNote(text: save.referenceProblem ?? tr("No se puede usar el mapa original de este teclado; no se cambian teclas"),
+                                   symbol: "exclamationmark.triangle"))
         } else if draft == nil {
             notes.append(save.readError.map {
                 StageNote(text: tr("No se pudieron leer las teclas: %@ Se vuelve a intentar cada 30 s.", $0),
@@ -211,6 +217,7 @@ struct KeysView: View {
         case .fn: tr("Fn no se cambia: sin ella el teclado perdería su capa Fn.")
         case .noKey: tr("En este lugar el teclado no tiene tecla.")
         case .noReference: tr("Todavía no se conoce el mapa original de este teclado.")
+        case .mapMismatch: tr("El mapa del teclado no coincide con el original en las teclas vacías o Fn, así que no se cambian teclas.")
         }
     }
 
@@ -361,6 +368,7 @@ struct KeysView: View {
         case .needsCable, .needsKeyboard: tr("Conecta el cable para cambiar teclas")
         case .reading: tr("Leyendo las teclas del teclado por el cable…")
         case .unsupported: tr("Este modelo no admite cambiar teclas por cable")
+        case .referenceUnusable: save.referenceProblem ?? save.availability.note(via: .cable)
         case .saving, .identifying: save.availability.note(via: .cable)
         }
     }

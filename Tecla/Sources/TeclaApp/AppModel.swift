@@ -199,6 +199,8 @@ final class AppModel {
 
     /// The reference map (each key's original), by cable.
     var keymapReference: KeymapBlock? { saveLink == .cable ? cable?.keymapReference : nil }
+    /// Why the reference map cannot be used, by cable.
+    var keymapReferenceProblem: String? { saveLink == .cable ? cable?.keymapReferenceProblem : nil }
 
     /// Whether «Aplicar» in «Teclas» can save now: by cable only.
     var keymapSaveAvailability: CableSaveAvailability {

@@ -236,6 +236,7 @@ extension Strings {
         "Explorador de archivos": "文件浏览器",
         "Inicio del navegador": "浏览器主页",
         "Favoritos del navegador": "浏览器收藏夹",
+        "El mapa del teclado no coincide con el original en las teclas vacías o Fn, así que no se cambian teclas.": "键盘的按键映射在空键或Fn键处与原始映射不一致，因此不会更改按键。",
         "Te damos la bienvenida a Tecla": "欢迎使用Tecla",
         "Tecla reconoce tu teclado y vigila su batería desde la barra de menús. En los teclados AULA también configura la iluminación.": "Tecla可在菜单栏中识别你的键盘，并留意其电池电量。对于AULA键盘，还可以设置灯光。",
         "Continuar": "继续",
