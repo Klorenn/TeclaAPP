@@ -75,7 +75,7 @@ Es una alternativa al software oficial (AULA HUB): sin navegador, sin cuentas y 
    ```sh
    xattr -dr com.apple.quarantine /Applications/Tecla.app
    ```
-3. Concede **Monitorización de entrada** a Tecla en Ajustes del Sistema → Privacidad y seguridad → Monitorización de entrada. El menú tiene un botón que te lleva ahí.
+3. Concede **Monitorización de entrada** a Tecla en Ajustes del Sistema › Privacidad y seguridad › Monitorización de entrada. El menú tiene un botón que te lleva ahí.
 
 Necesita **macOS 15** o superior.
 

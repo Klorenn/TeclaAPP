@@ -42,7 +42,8 @@ struct WelcomeView: View {
             group(tr("Apariencia")) {
                 HStack(spacing: 12) {
                     ForEach(Appearance.allCases) { option in
-                        AppearanceTile(appearance: option, isSelected: option == prefs.appearance) {
+                        AppearanceTile(appearance: option, title: option.title,
+                                       isSelected: option == prefs.appearance) {
                             prefs.setAppearance(option)
                         }
                     }
@@ -51,7 +52,6 @@ struct WelcomeView: View {
             }
             .padding(.top, 16)
 
-            Spacer(minLength: 16)
             Button {
                 finish()
             } label: {
@@ -61,11 +61,14 @@ struct WelcomeView: View {
             .buttonStyle(.borderedProminent)
             .controlSize(.large)
             .keyboardShortcut(.defaultAction)
+            .padding(.top, 24)
         }
         .padding(.horizontal, 40)
         .padding(.top, 28)
         .padding(.bottom, 24)
-        .frame(width: 520, height: 560)
+        // As tall as its content in each language: the window (`.contentSize`) takes this size.
+        .frame(width: 520)
+        .fixedSize(horizontal: false, vertical: true)
         .onDisappear { prefs.saveCurrentChoices() }
     }
 
@@ -115,9 +118,11 @@ private struct LanguageRow: View {
     }
 }
 
-/// «Sistema», «Claro» or «Oscuro», over a small window drawn in it, like System Settings.
+/// «Sistema», «Claro» or «Oscuro», over a small window drawn in it, like System Settings. The
+/// title comes from `WelcomeView`, which follows the language.
 private struct AppearanceTile: View {
     let appearance: Appearance
+    let title: String
     let isSelected: Bool
     let action: () -> Void
 
@@ -133,14 +138,14 @@ private struct AppearanceTile: View {
                             .strokeBorder(isSelected ? Color.accentColor : Color(nsColor: .separatorColor),
                                           lineWidth: isSelected ? 2.5 : 1)
                     }
-                Text(appearance.title)
+                Text(title)
                     .font(.callout)
                     .foregroundStyle(isSelected ? .primary : .secondary)
             }
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(appearance.title)
+        .accessibilityLabel(title)
         .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 

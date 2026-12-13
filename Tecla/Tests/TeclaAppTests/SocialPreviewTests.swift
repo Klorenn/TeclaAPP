@@ -15,11 +15,14 @@ struct SocialPreview {
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
         .deletingLastPathComponent().appendingPathComponent("docs", isDirectory: true)
 
+    /// In English for this task only (`Localization.withLanguage`): the tests running beside it
+    /// keep Spanish.
     @Test func socialPreview() throws {
         _ = NSApplication.shared
-        let previous = Localization.current
-        Localization.current = .en
-        defer { Localization.current = previous }
+        try Localization.withLanguage(.en) { try render() }
+    }
+
+    private func render() throws {
         let size = CGSize(width: 1280, height: 640)
         let host = NSHostingView(rootView: SocialCard().frame(width: size.width, height: size.height))
         host.frame = CGRect(origin: .zero, size: size)

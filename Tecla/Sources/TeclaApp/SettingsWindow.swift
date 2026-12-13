@@ -189,7 +189,7 @@ struct StatusHeader: View {
         case .unknownModel(let code): tr("Receptor 2.4G · código %@ · solo lectura", code.hex)
         case .noReceiver: tr("Conecta el receptor 2.4G del teclado")
         case .cable(let model): model == nil ? tr("Cable USB · identificando el teclado…") : tr("Cable USB")
-        case .noPermission: tr("Ajustes del Sistema → Privacidad y seguridad → Monitorización de entrada")
+        case .noPermission: tr("Ajustes del Sistema › Privacidad y seguridad › Monitorización de entrada")
         case .recognized(_, let wireless):
             wireless ? tr("Receptor inalámbrico · reconocido · Tecla aún no puede configurarlo")
                      : tr("Cable USB · reconocido · Tecla aún no puede configurarlo")

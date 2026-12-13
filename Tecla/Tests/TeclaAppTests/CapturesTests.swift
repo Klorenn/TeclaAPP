@@ -8,7 +8,9 @@ import TeclaKit
 /// Renders the «Iluminación» pane with fake data into `docs/capturas/`, so the window can be
 /// shown without launching the app. Off by default: `TECLA_CAPTURAS=1 swift test --filter Captures`.
 /// In English unless `TECLA_CAPTURAS_IDIOMA` names another `AppLanguage` (`es`, `pt-BR`,
-/// `zh-Hans`, `ja`). Nothing here creates an `AppModel` or touches HID.
+/// `zh-Hans`, `ja`). The welcome, in every language, goes to `TECLA_CAPTURAS_BIENVENIDA` (else
+/// a temporary folder): it is for checking, not for the docs. Nothing here creates an `AppModel`
+/// or touches HID.
 @MainActor
 @Suite(.enabled(if: ProcessInfo.processInfo.environment["TECLA_CAPTURAS"] == "1"))
 struct Captures {
@@ -18,6 +20,10 @@ struct Captures {
 
     private static let language = ProcessInfo.processInfo.environment["TECLA_CAPTURAS_IDIOMA"]
         .flatMap(AppLanguage.init(rawValue:)) ?? .en
+
+    private static let welcomeFolder = ProcessInfo.processInfo.environment["TECLA_CAPTURAS_BIENVENIDA"]
+        .map { URL(fileURLWithPath: $0, isDirectory: true) }
+        ?? FileManager.default.temporaryDirectory.appendingPathComponent("tecla-bienvenida", isDirectory: true)
 
     @Test func lightingPane() throws {
         _ = NSApplication.shared
@@ -62,12 +68,46 @@ struct Captures {
         try discharging.write(to: Self.folder.appendingPathComponent("bateria-descargando.png"))
     }
 
-    /// In `language`: `Localization.current` is set for the render and restored afterwards.
+    /// The first run's window in each language, light, at the size its content asks for (the
+    /// window is `.contentSize`): nothing may be cut off, the longest language included.
+    @Test func welcome() throws {
+        _ = NSApplication.shared
+        try FileManager.default.createDirectory(at: Self.welcomeFolder, withIntermediateDirectories: true)
+        for language in AppLanguage.allCases {
+            // Unanswered, so it shows `language`; closing it changes nothing outside.
+            let suite = "local.tecla.captures.\(UUID().uuidString)"
+            let defaults = try #require(UserDefaults(suiteName: suite))
+            defer { defaults.removePersistentDomain(forName: suite) }
+            let prefs = AppPreferences(defaults: defaults, setCurrent: { _ in })
+            let (png, size) = try renderFitting(
+                WelcomeView(prefs: prefs).background(Color(nsColor: .windowBackgroundColor)),
+                appearance: .aqua, language: language)
+            #expect(size.width == 520 && size.height > 400, "\(language): \(size)")
+            try png.write(to: Self.welcomeFolder.appendingPathComponent("bienvenida-\(language.rawValue).png"))
+        }
+        print("Bienvenida: \(Self.welcomeFolder.path)")
+    }
+
+    /// In `Self.language`, for this task only (`Localization.withLanguage`): the tests running
+    /// beside it keep Spanish.
     private func render(_ view: some View, size: CGSize, appearance: NSAppearance.Name) throws -> Data {
-        let previous = Localization.current
-        Localization.current = Self.language
-        defer { Localization.current = previous }
-        let host = NSHostingView(rootView: view.frame(width: size.width, height: size.height))
+        try Localization.withLanguage(Self.language) {
+            try snapshot(NSHostingView(rootView: view.frame(width: size.width, height: size.height)), size: size,
+                         appearance: appearance)
+        }
+    }
+
+    /// At the size `view` asks for, in `language` for this task only; returns that size too.
+    private func renderFitting(_ view: some View, appearance: NSAppearance.Name,
+                               language: AppLanguage) throws -> (Data, CGSize) {
+        try Localization.withLanguage(language) {
+            let host = NSHostingView(rootView: view)
+            let size = host.fittingSize
+            return (try snapshot(host, size: size, appearance: appearance), size)
+        }
+    }
+
+    private func snapshot(_ host: NSView, size: CGSize, appearance: NSAppearance.Name) throws -> Data {
         host.frame = CGRect(origin: .zero, size: size)
         let window = NSWindow(contentRect: host.frame, styleMask: [.borderless], backing: .buffered, defer: false)
         window.appearance = NSAppearance(named: appearance)

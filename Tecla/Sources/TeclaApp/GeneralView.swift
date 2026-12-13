@@ -29,9 +29,9 @@ struct GeneralView: View {
                                                                     set: { loginItem.set($0) }))
                 if loginItem.needsApproval {
                     LabeledContent {
-                        Button(tr("Abrir Ítems de inicio…")) { loginItem.openSystemSettings() }
+                        Button(tr("Abrir Ítems de inicio y extensiones…")) { loginItem.openSystemSettings() }
                     } label: {
-                        Label(tr("Falta permitirlo en Ajustes del Sistema › General › Ítems de inicio"),
+                        Label(tr("Falta permitirlo en Ajustes del Sistema › General › Ítems de inicio y extensiones"),
                               systemImage: "exclamationmark.triangle.fill")
                             .foregroundStyle(.secondary)
                     }

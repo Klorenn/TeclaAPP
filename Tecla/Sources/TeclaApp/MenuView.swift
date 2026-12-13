@@ -42,8 +42,8 @@ struct MenuView: View {
         Toggle(tr("Abrir al iniciar sesión"), isOn: Binding(
             get: { loginItem.isEnabled }, set: { loginItem.set($0) }))
         if loginItem.needsApproval {
-            Text(tr("Falta permitirlo en Ajustes del Sistema › General › Ítems de inicio"))
-            Button(tr("Abrir Ítems de inicio…")) { loginItem.openSystemSettings() }
+            Text(tr("Falta permitirlo en Ajustes del Sistema › General › Ítems de inicio y extensiones"))
+            Button(tr("Abrir Ítems de inicio y extensiones…")) { loginItem.openSystemSettings() }
         }
         Divider()
         Button(tr("Salir")) { NSApplication.shared.terminate(nil) }

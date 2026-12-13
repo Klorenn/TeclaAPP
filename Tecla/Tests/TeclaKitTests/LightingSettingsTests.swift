@@ -61,6 +61,14 @@ func syntheticBlock(marker: Int = 56, second: Int? = nil, mode: Int = 5, entry: 
     #expect(summary.color == nil)
 }
 
+/// `effectName` goes into a backup's `settings.json`: Spanish whatever the language; the name
+/// shown comes from `name(for:)`.
+@Test func effectNameIsStoredInSpanish() throws {
+    let summary = try #require(Localization.withLanguage(.ja) { LightingSummary.parse(realF99ProBlock) })
+    #expect(summary.effectName == "Onda brillante")
+    #expect(Localization.withLanguage(.ja) { LightingSummary.name(for: summary.effect) } == "シャイニングウェーブ")
+}
+
 /// PCH §5.4: the first `FF FF` or `FF F0`; the table starts two bytes later.
 @Test func markerIsSearchedNotFixed() {
     #expect(LightingSettings.marker(in: syntheticBlock(marker: 56)) == 58)

@@ -46,7 +46,7 @@ enum CLIError: Error {
 
 enum CLI {
     static var permissionMessage: String {
-        tr("Falta permiso de Monitorización de entrada para la app desde la que ejecutas tecla (Terminal o Claude): Ajustes del Sistema → Privacidad y seguridad → Monitorización de entrada")
+        tr("Falta permiso de Monitorización de entrada para la app desde la que ejecutas tecla (Terminal o Claude): Ajustes del Sistema › Privacidad y seguridad › Monitorización de entrada")
     }
 
     static func run(_ command: Command) async throws {
@@ -126,8 +126,8 @@ enum CLI {
         }
         if block == .lighting {
             if let summary = LightingSummary.parse(data) {
-                output(tr("Efecto %1$ld (%2$@) · Brillo %3$ld · Velocidad %4$ld", summary.effect, summary.effectName,
-                          summary.brightness, summary.speed))
+                output(tr("Efecto %1$ld (%2$@) · Brillo %3$ld · Velocidad %4$ld", summary.effect,
+                          LightingSummary.name(for: summary.effect), summary.brightness, summary.speed))
             } else {
                 output(tr("El bloque no tiene el formato esperado (128 bytes con el marcador FF FF o FF F0)."))
             }

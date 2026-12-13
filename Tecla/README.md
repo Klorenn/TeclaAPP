@@ -14,7 +14,7 @@ open build/Tecla.app
 
 ## Permiso de Monitorización de entrada
 
-El receptor y la interfaz de control del cable comparten dispositivo con colecciones de teclado, así que macOS exige el permiso **Monitorización de entrada** para abrirlos. Al primer arranque la app lo pide; si no, concédelo en Ajustes del Sistema → Privacidad y seguridad → Monitorización de entrada (el menú tiene un botón «Abrir Ajustes de privacidad»). La app lo vuelve a comprobar al activarse y al abrir el menú, y entonces abre lo que antes no pudo.
+El receptor y la interfaz de control del cable comparten dispositivo con colecciones de teclado, así que macOS exige el permiso **Monitorización de entrada** para abrirlos. Al primer arranque la app lo pide; si no, concédelo en Ajustes del Sistema › Privacidad y seguridad › Monitorización de entrada (el menú tiene un botón «Abrir Ajustes de privacidad»). La app lo vuelve a comprobar al activarse y al abrir el menú, y entonces abre lo que antes no pudo.
 
 **Firma:** `scripts/bundle-app.sh` firma con el requisito designado estable `designated => identifier "local.tecla.Tecla"`, en vez del hash de cada compilación. Así el permiso sobrevive a las recompilaciones. La contrapartida: cualquier binario firmado con ese identificador hereda el permiso (y con él, la capacidad de leer el teclado), así que no firmes otros programas con `local.tecla.Tecla`.
 

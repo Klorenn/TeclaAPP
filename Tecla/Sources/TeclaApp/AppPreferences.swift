@@ -39,9 +39,13 @@ final class AppPreferences {
     private(set) var appearance: Appearance
 
     @ObservationIgnored private let defaults: UserDefaults
+    /// Sets `Localization.current`: the whole process, so tests pass their own.
+    @ObservationIgnored private let setCurrent: (AppLanguage) -> Void
 
-    init(defaults: UserDefaults = .standard) {
+    init(defaults: UserDefaults = .standard,
+         setCurrent: @escaping (AppLanguage) -> Void = { Localization.current = $0 }) {
         self.defaults = defaults
+        self.setCurrent = setCurrent
         language = defaults.string(forKey: Self.languageKey).flatMap(AppLanguage.init(rawValue:))
         appearance = defaults.string(forKey: Self.appearanceKey).flatMap(Appearance.init(rawValue:)) ?? .system
     }
@@ -57,7 +61,7 @@ final class AppPreferences {
         if let language {
             apply(language)
         } else {
-            Localization.current = .preferred(from: Locale.preferredLanguages)
+            setCurrent(.preferred(from: Locale.preferredLanguages))
         }
         appearance.apply()
     }
@@ -81,8 +85,14 @@ final class AppPreferences {
         setAppearance(appearance)
     }
 
+    /// On quitting («Salir») with the welcome still unanswered: what is in use, saved, as when
+    /// the welcome is closed.
+    func saveIfUnanswered() {
+        if isFirstRun { saveCurrentChoices() }
+    }
+
     private func apply(_ language: AppLanguage) {
-        Localization.current = language
+        setCurrent(language)
         defaults.set([language.rawValue], forKey: "AppleLanguages")
     }
 }

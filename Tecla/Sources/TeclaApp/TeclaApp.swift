@@ -68,6 +68,11 @@ struct TeclaApp: App {
         Self.leaveIfAlreadyRunning()
         let prefs = AppPreferences()
         prefs.applyAtLaunch()
+        // «Salir» with the welcome open quits without its `onDisappear`: save here, or it asks again.
+        NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification, object: nil,
+                                               queue: .main) { _ in
+            MainActor.assumeIsolated { prefs.saveIfUnanswered() }
+        }
         _prefs = State(initialValue: prefs)
         let model = AppModel()
         _model = State(initialValue: model)

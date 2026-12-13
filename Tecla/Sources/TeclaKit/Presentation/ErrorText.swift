@@ -30,7 +30,7 @@ public enum ErrorText {
 
     static func message(for error: IOKitError) -> String {
         if error == .notPermitted {
-            return tr("Falta permiso de Monitorización de entrada: Ajustes del Sistema → Privacidad y seguridad → Monitorización de entrada.")
+            return tr("Falta permiso de Monitorización de entrada: Ajustes del Sistema › Privacidad y seguridad › Monitorización de entrada.")
         }
         return tr("Error de IOKit %@ al hablar con el receptor.", error.hex)
     }

@@ -19,6 +19,8 @@ public struct EffectLevels: Equatable, Sendable {
 /// for display to 0…9 and 0…4.
 public struct LightingSummary: Equatable, Sendable {
     public let effect: Int
+    /// The name in Spanish, the same in every language: it goes into a backup's `settings.json`.
+    /// For display, `name(for: effect)`.
     public let effectName: String
     public let brightness: Int
     public let speed: Int
@@ -55,7 +57,7 @@ public struct LightingSummary: Equatable, Sendable {
                 color: multicolor ? nil : palette.flatMap { LightingSettings.storedColor(in: $0, mode: effect, slot: slot) })
         }
         return LightingSummary(
-            effect: settings.mode, effectName: name(for: settings.mode),
+            effect: settings.mode, effectName: Localization.withLanguage(.es) { name(for: settings.mode) },
             brightness: displayBrightness(settings.brightness), speed: displaySpeed(settings.speed),
             multicolor: settings.multicolor, color: settings.multicolor ? nil : levels[settings.mode]?.color,
             levels: levels)

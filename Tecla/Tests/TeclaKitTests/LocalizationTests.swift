@@ -104,6 +104,78 @@ private let translated: [AppLanguage] = [.en, .pt, .zhHans, .ja]
     #expect(unused.isEmpty, "keys no `tr` uses: \(unused)")
 }
 
+/// Spanish that is not text for the user, so it stays outside `tr(`: by file under `Sources/`,
+/// each literal as written. Comments are never read.
+private let notUIText: [String: Set<String>] = [
+    // `UserDefaults` keys.
+    "TeclaApp/AppPreferences.swift": ["idioma", "apariencia"],
+    // A backup's folder name ends in its channel, also its manifest's `channel`; and a model
+    // Tecla does not know.
+    "TeclaKit/Backup/BackupStore.swift": ["receptor", "desconocido"],
+    "TeclaApp/BackupsView.swift": ["receptor"],
+    // Files under ~/Library/Application Support/Tecla.
+    "TeclaApp/StatusFile.swift": ["estado.txt"],
+    "TeclaKit/Battery/BatteryHistory.swift": ["Library/Application Support/Tecla/bateria.json"],
+    // Tells one connection from the next (`.task(id:)`), never shown.
+    "TeclaApp/AppModel.swift": [#"receptor \(receiverSaveConnections)"#],
+    // Legends of the Spanish ISO keyboard, printed on the keys.
+    "TeclaKit/Presentation/KeyboardLayout.swift": ["¡", "Ñ"],
+    // Each language in its own name.
+    "TeclaKit/Localization/AppLanguage.swift": ["Español"],
+]
+
+/// Whole files: the tables, keyed by the Spanish text, and the HUB's catalog («Bytech mecánico»
+/// families, never shown), generated from its JSON.
+private let notUIFiles: Set<String> = [
+    "TeclaKit/Localization/Strings+en.swift", "TeclaKit/Localization/Strings+pt.swift",
+    "TeclaKit/Localization/Strings+zhHans.swift", "TeclaKit/Localization/Strings+ja.swift",
+    "TeclaKit/Catalog/AulaDevices.generated.swift",
+]
+
+/// No Spanish for the user outside `tr(`: every string literal in `Sources/` that `looksSpanish`
+/// (interpolations and comments aside) is the key of a `tr` call or named in `notUIText`, and
+/// every name there is still in its file.
+@Test func noSpanishOutsideTr() throws {
+    let source = try SourceFiles.read()
+    #expect(source.literals.count > 1000)
+    for path in notUIFiles {
+        #expect(FileManager.default.fileExists(atPath: SourceFiles.root.appendingPathComponent(path).path), "\(path)")
+    }
+    var found: [String: Set<String>] = [:]
+    for literal in source.literals where !literal.isKey && !notUIFiles.contains(literal.path) {
+        guard looksSpanish(literal.text) else { continue }
+        found[literal.path, default: []].insert(literal.body)
+        if notUIText[literal.path]?.contains(literal.body) != true {
+            Issue.record("\(literal.place): Spanish outside `tr(`: \"\(literal.body)\"")
+        }
+    }
+    for (path, bodies) in notUIText {
+        for body in bodies.subtracting(found[path] ?? []) {
+            Issue.record("notUIText: \(path) no longer has \"\(body)\"")
+        }
+    }
+}
+
+/// The test above would see any text of the tables left out of `tr(`: every key English
+/// translates looks Spanish, and the names, files and codes around them do not.
+@Test func spanishLooksSpanish() {
+    for key in Strings.allKeys where Strings.en[key] != key && !keyWithoutWords.contains(key) {
+        #expect(looksSpanish(key), "«\(key)»")
+    }
+    for text in ["Brillo", "Guardar", "receptor", "Sin copias", "unos  min", " de ", "Abrir ajustes…", "Conecta el cable"] {
+        #expect(looksSpanish(text), "«\(text)»")
+    }
+    for text in ["lighting", "perKeyRGB", "keymap-0", "AULA F99 Pro", "Tecla", "Firmware", "manifest.json",
+                 "local.tecla.hid-monitor", "en_US_POSIX", "yyyy-MM-dd_HHmmss", "one call at a time within a turn",
+                 "sub must fit in a nibble", "x-apple.systempreferences:com.apple.preference.security", "→ ", " · ",
+                 "en", "es", "es_ES"] {
+        #expect(!looksSpanish(text), "«\(text)»")
+    }
+}
+
+/// Keys English writes differently with no word to tell: only the spacing or the order changes.
+private let keyWithoutWords: Set<String> = ["%ld %%", "Cable USB"]
+
 @Test func placeholdersMatchTheKey() throws {
     for key in Strings.allKeys {
         let expected = try placeholders(key)
@@ -119,7 +191,7 @@ private let sameAsSpanish: [AppLanguage: Set<String>] = [
     .en: ["Tab", "Fn", "General", "Macros", "Color", "Multicolor", "Firmware", "Cable", "Cable: %@",
           "%@ · firmware %@", "Firmware: %@", "Error: %@", "%ld min", "%ld h %ld min"],
     .pt: ["Tab", "Fn", "Macros", "Teclas", "Teclado", "Diagnóstico", "Aplicar", "Cancelar", "Continuar",
-          "Personalizado", "Estático", "Verde", "Turquesa", "Azul", "Sistema", "Claro", "Idioma", "Modelo",
+          "Personalizado", "Estático", "Verde", "Turquesa", "Azul", "Sistema", "Idioma", "Modelo",
           "Código", "Firmware", "Modelo: %@", "Mapa de teclas: %@", "Código: %@", "Firmware: %@",
           "Receptor: %@", "Receptor 2.4G",
           "%@ · receptor 2.4G", "%@ · firmware %@", "Código %@ · firmware %@", "Tecla · diagnóstico",
@@ -179,7 +251,7 @@ private let sameAsSpanish: [AppLanguage: Set<String>] = [
     Localization.withLanguage(.zhHans) {
         #expect(StatusFormatter.batteryLine(charging, estimate: in74, now: now) == "正在充电 · 约1小时14分钟后充满（估计）")
         #expect(StatusFormatter.batteryLine(discharging, estimate: .timeLeft(4 * 86_400)) == "剩余约4天")
-        #expect(StatusFormatter.batteryAccessibilityLabel(discharging, estimate: nil) == "电池 87%")
+        #expect(StatusFormatter.batteryAccessibilityLabel(discharging, estimate: nil) == "电池87%")
     }
     Localization.withLanguage(.ja) {
         #expect(StatusFormatter.batteryLine(charging, estimate: in74, now: now) == "充電中 · あと約1時間14分で満充電（概算）")
@@ -225,6 +297,37 @@ private let sameAsSpanish: [AppLanguage: Set<String>] = [
     }
 }
 
+/// macOS 15's names for the panes of System Settings Tecla sends the user to, with « › »
+/// between the steps of a path.
+@Test func systemSettingsNamesInEveryLanguage() {
+    let open = "Abrir Ítems de inicio y extensiones…"
+    let approve = "Falta permitirlo en Ajustes del Sistema › General › Ítems de inicio y extensiones"
+    let expected: [(AppLanguage, String, String)] = [
+        (.es, open, approve),
+        (.en, "Open Login Items & Extensions…",
+         "Needs your approval in System Settings › General › Login Items & Extensions"),
+        (.pt, "Abrir Itens de Início de Sessão e Extensões…",
+         "Falta permitir em Ajustes do Sistema › Geral › Itens de Início de Sessão e Extensões"),
+        (.zhHans, "打开“登录项与扩展”…", "仍需在“系统设置 › 通用 › 登录项与扩展”中允许"),
+        (.ja, "「ログイン項目と機能拡張」を開く…", "「システム設定 › 一般 › ログイン項目と機能拡張」で許可する必要があります"),
+    ]
+    for (language, openText, approveText) in expected {
+        #expect(Localization.lookup(open, in: language) == openText, "\(language)")
+        #expect(Localization.lookup(approve, in: language) == approveText, "\(language)")
+    }
+    let paths = Strings.allKeys.filter { $0.contains("Ajustes del Sistema") }
+    #expect(paths.count == 4)
+    for key in paths {
+        for language in AppLanguage.allCases {
+            let value = Localization.lookup(key, in: language)
+            #expect(value.contains(" › ") && !value.contains("→"), "\(language): \(value)")
+        }
+    }
+    #expect(Localization.lookup("Sin permiso de Monitorización de entrada", in: .pt)
+            == "Sem permissão de Monitoração de Entrada")
+    #expect(!Strings.pt.values.contains { $0.contains("Monitoramento") })
+}
+
 @Test func receiverSaveTextsFollowTheLanguage() {
     let backup = FileManager.default.homeDirectoryForCurrentUser
         .appendingPathComponent("Library/Application Support/Tecla/Backups/2026-12-12_180000-f99Pro-receptor")
@@ -246,34 +349,245 @@ private let sameAsSpanish: [AppLanguage: Set<String>] = [
 // MARK: - Helpers
 
 /// The `tr("…")` keys in `Sources/`, unescaped, with the files that use them. Fails on a `tr(`
-/// whose argument is not a string literal.
+/// whose first argument is not a plain string literal.
 private func sourceCalls() throws -> [String: Set<String>] {
-    let sources = URL(fileURLWithPath: #filePath)
-        .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-        .appendingPathComponent("Sources", isDirectory: true)
-    let call = try NSRegularExpression(pattern: #"(?<![\w.])tr\("#)
-    let literal = try NSRegularExpression(pattern: #"\G\s*"((?:[^"\\\n]|\\.)*)""#)
+    let source = try SourceFiles.read()
     var keys: [String: Set<String>] = [:]
-    let files = FileManager.default.enumerator(at: sources, includingPropertiesForKeys: nil)?
-        .compactMap { $0 as? URL }.filter { $0.pathExtension == "swift" } ?? []
-    #expect(files.count > 40)
-    for file in files {
-        let text = try String(contentsOf: file, encoding: .utf8)
-        let ns = text as NSString
-        for match in call.matches(in: text, range: NSRange(location: 0, length: ns.length)) {
-            let after = match.range.location + match.range.length
-            let lineStart = ns.lineRange(for: NSRange(location: match.range.location, length: 0)).location
-            let before = ns.substring(with: NSRange(location: lineStart, length: match.range.location - lineStart))
-            if before.contains("func ") || before.trimmingCharacters(in: .whitespaces).hasPrefix("//") { continue }
-            guard let found = literal.firstMatch(in: text, range: NSRange(location: after, length: ns.length - after)) else {
-                Issue.record("\(file.lastPathComponent): `tr(` without a string literal near «\(ns.substring(with: NSRange(location: after, length: min(40, ns.length - after))))»")
-                continue
-            }
-            let key = try unescape(ns.substring(with: found.range(at: 1)))
-            keys[key, default: []].insert(file.lastPathComponent)
+    for literal in source.literals where literal.isKey {
+        guard literal.isPlain else {
+            Issue.record("\(literal.place): the key of `tr(` must be a plain \"…\" literal: \(literal.body)")
+            continue
         }
+        let key = try unescape(literal.body)
+        keys[key, default: []].insert(literal.file.lastPathComponent)
     }
     return keys
+}
+
+/// Whether `text` reads as Spanish: a letter or sign Spanish has and English lacks (á é í ó ú
+/// ü ñ ¿ ¡ « »); one of its little words (el, la, de, por…) between other words; or a word of
+/// the Spanish keys that no English translation has (brillo, receptor, idioma…).
+private func looksSpanish(_ text: String) -> Bool {
+    if text.unicodeScalars.contains(where: spanishSigns.contains) { return true }
+    let words = text.split(whereSeparator: \.isWhitespace)
+        .map { $0.trimmingCharacters(in: .punctuationCharacters).lowercased() }.filter { !$0.isEmpty }
+    // Between other words, or a piece of a sentence joined to others (« de »).
+    let isPiece = words.count > 1 || text.first?.isWhitespace == true || text.last?.isWhitespace == true
+    if isPiece, words.contains(where: spanishLittleWords.contains) { return true }
+    return !spanishVocabulary.isDisjoint(with: foldedWords(text))
+}
+
+private let spanishSigns = Set("áéíóúüñÁÉÍÓÚÜÑ¿¡«»".unicodeScalars)
+private let spanishLittleWords: Set<String> = [
+    "el", "la", "los", "las", "lo", "del", "al", "de", "y", "en", "por", "para", "con", "sin", "que",
+    "se", "un", "una", "unos", "unas", "su", "sus", "es", "está", "hay",
+]
+
+/// The words (three letters or more, without accents, lowercase) of the Spanish keys that are
+/// in no English translation.
+private let spanishVocabulary: Set<String> = {
+    let keys = Strings.allKeys.reduce(into: Set<String>()) { $0.formUnion(foldedWords($1)) }
+    let english = Strings.en.values.reduce(into: Set<String>()) { $0.formUnion(foldedWords($1)) }
+    return keys.subtracting(english)
+}()
+
+private func foldedWords(_ text: String) -> Set<String> {
+    let folded = text.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)
+    return Set(folded.components(separatedBy: CharacterSet.letters.inverted).filter { $0.count >= 3 })
+}
+
+/// The Swift files under `Sources/`, read the way the compiler reads them: comments skipped,
+/// every string literal found (those inside an interpolation too), and each `tr(` checked.
+private struct SourceFiles {
+    static let root = URL(fileURLWithPath: #filePath)
+        .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        .appendingPathComponent("Sources", isDirectory: true)
+
+    var files: [URL] = []
+    var literals: [SourceLiteral] = []
+
+    static func read() throws -> SourceFiles {
+        var result = SourceFiles()
+        let urls = FileManager.default.enumerator(at: root, includingPropertiesForKeys: nil)?
+            .compactMap { $0 as? URL }.filter { $0.pathExtension == "swift" } ?? []
+        #expect(urls.count > 40)
+        for url in urls.sorted(by: { $0.path < $1.path }) {
+            var lexer = SwiftLexer(try String(contentsOf: url, encoding: .utf8), file: url)
+            lexer.code(inInterpolation: false)
+            result.files.append(url)
+            result.literals += lexer.literals
+        }
+        return result
+    }
+}
+
+private struct SourceLiteral {
+    let file: URL
+    let line: Int
+    /// Between the quotes, as written: escapes and interpolations included.
+    let body: String
+    /// What it writes outside its interpolations (each one a space), escapes as written.
+    let text: String
+    /// The first argument of a `tr(` call.
+    let isKey: Bool
+    /// `"…"` on one line: not raw (`#"…"#`), not multi-line (`"""`).
+    let isPlain: Bool
+
+    /// `TeclaApp/MenuView.swift`: the file, under `Sources/`.
+    var path: String {
+        let components = file.pathComponents
+        let sources = components.lastIndex(of: "Sources") ?? components.startIndex
+        return components[(sources + 1)...].joined(separator: "/")
+    }
+    var place: String { "\(path):\(line)" }
+}
+
+/// Just enough of Swift's grammar for the above: `//` and nested `/* */` comments, `"…"`,
+/// `"""…"""` and raw `#"…"#` literals with their escapes, and `\(…)` interpolations.
+private struct SwiftLexer {
+    private let s: [Unicode.Scalar]
+    private let file: URL
+    /// Where each line after the first starts.
+    private let lineStarts: [Int]
+    private var i = 0
+    /// Where the literal that is the key of the `tr(` just read starts.
+    private var keyStart: Int?
+    private(set) var literals: [SourceLiteral] = []
+
+    init(_ text: String, file: URL) {
+        let scalars = Array(text.unicodeScalars)
+        s = scalars
+        self.file = file
+        lineStarts = scalars.indices.filter { scalars[$0] == "\n" }.map { $0 + 1 }
+    }
+
+    /// Code, up to the end of the file or, in an interpolation, past its closing parenthesis.
+    mutating func code(inInterpolation: Bool) {
+        var depth = 0
+        while i < s.count {
+            if starts(with: "//") {
+                while i < s.count, s[i] != "\n" { i += 1 }
+            } else if starts(with: "/*") {
+                blockComment()
+            } else if s[i] == "\"" || (s[i] == "#" && rawQuote() != nil) {
+                literal()
+            } else if starts(with: "tr("), !isIdentifier(at: i - 1), i == 0 || s[i - 1] != "." {
+                callOfTr()
+            } else {
+                switch s[i] {
+                case "(": depth += 1
+                case ")" where inInterpolation && depth == 0:
+                    i += 1
+                    return
+                case ")": depth -= 1
+                default: break
+                }
+                i += 1
+            }
+        }
+    }
+
+    /// At `tr(`: unless it is `func tr(`, its first argument must be a string literal.
+    private mutating func callOfTr() {
+        var before = i - 1
+        while before >= 0, s[before] == " " { before -= 1 }
+        let word = before >= 3 ? String(String.UnicodeScalarView(s[(before - 3)...before])) : ""
+        i += 2  // the `(` is left for `code`, which counts the parentheses
+        if word == "func", !isIdentifier(at: before - 4) { return }
+        var next = i + 1
+        while next < s.count, s[next] == " " || s[next] == "\n" { next += 1 }
+        if next < s.count, s[next] == "\"" || (s[next] == "#" && rawQuote(at: next) != nil) {
+            keyStart = next
+        } else {
+            let around = String(String.UnicodeScalarView(s[(i + 1)..<min(s.count, i + 41)]))
+            Issue.record("\(file.lastPathComponent):\(line(at: i)): `tr(` without a string literal: «\(around)»")
+        }
+    }
+
+    private mutating func literal() {
+        let start = i
+        let hashes = rawQuote() ?? 0
+        i += hashes
+        let multiline = starts(with: "\"\"\"")
+        let quote: [Unicode.Scalar] = multiline ? ["\"", "\"", "\""] : ["\""]
+        let close = quote + Array(repeating: "#", count: hashes)
+        let escape: [Unicode.Scalar] = ["\\"] + Array(repeating: "#", count: hashes)
+        i += quote.count
+        let bodyStart = i
+        var text = String.UnicodeScalarView()
+        var bodyEnd = s.count
+        while i < s.count {
+            if starts(with: close) {
+                bodyEnd = i
+                i += close.count
+                break
+            }
+            if starts(with: escape) {
+                let after = i + escape.count
+                if after < s.count, s[after] == "(" {
+                    i = after + 1
+                    code(inInterpolation: true)
+                    text.append(" ")
+                    continue
+                }
+                text.append(contentsOf: s[i..<min(s.count, after + 1)])
+                i = after + 1
+                continue
+            }
+            text.append(s[i])
+            i += 1
+        }
+        literals.append(SourceLiteral(
+            file: file, line: line(at: start), body: String(String.UnicodeScalarView(s[bodyStart..<bodyEnd])),
+            text: String(text), isKey: keyStart == start, isPlain: hashes == 0 && !multiline))
+    }
+
+    private mutating func blockComment() {
+        var depth = 0
+        repeat {
+            if starts(with: "/*") {
+                depth += 1
+                i += 2
+            } else if starts(with: "*/") {
+                depth -= 1
+                i += 2
+            } else {
+                i += 1
+            }
+        } while depth > 0 && i < s.count
+    }
+
+    /// The number of `#` before a `"` starting at `at` (or `i`), if it opens a raw literal.
+    private func rawQuote(at start: Int? = nil) -> Int? {
+        var j = start ?? i
+        while j < s.count, s[j] == "#" { j += 1 }
+        return j < s.count && s[j] == "\"" ? j - (start ?? i) : nil
+    }
+
+    private func starts(with text: some Sequence<Unicode.Scalar>) -> Bool {
+        var j = i
+        for scalar in text {
+            guard j < s.count, s[j] == scalar else { return false }
+            j += 1
+        }
+        return true
+    }
+
+    private func starts(with text: String) -> Bool { starts(with: text.unicodeScalars) }
+
+    private func isIdentifier(at index: Int) -> Bool {
+        guard index >= 0, index < s.count else { return false }
+        return s[index] == "_" || s[index].properties.isAlphabetic || ("0"..."9").contains(s[index])
+    }
+
+    private func line(at index: Int) -> Int {
+        var low = 0, high = lineStarts.count
+        while low < high {
+            let middle = (low + high) / 2
+            if lineStarts[middle] <= index { low = middle + 1 } else { high = middle }
+        }
+        return low + 1
+    }
 }
 
 /// Swift's escapes in a literal: `\"`, `\\`, `\n`, `\t`, `\u{…}`. Interpolation is no key.
