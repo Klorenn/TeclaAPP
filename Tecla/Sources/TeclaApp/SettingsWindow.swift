@@ -44,8 +44,8 @@ struct SettingsWindow: View {
         self.model = model
         self.keyLabels = keyLabels
         _preview = State(initialValue: PreviewController { [model] in
-            // Never while a save by cable runs.
-            if case .connected = model.state, !model.cableBusy { model.session } else { nil }
+            // Never while a save runs, by cable or over the receiver.
+            if case .connected = model.state, !model.saveBusy { model.session } else { nil }
         })
     }
 
@@ -81,13 +81,15 @@ struct SettingsWindow: View {
         .onDisappear { preview.stop() }
     }
 
-    /// «Aplicar» wired to the model; the receiver preview stops before the first cable send.
-    private var cableSave: CableSave {
-        CableSave(
-            availability: model.cableSaveAvailability, result: model.cableResult,
-            resultIsError: model.cableResultIsError, confirmedSaves: model.cableSaves,
-            needsConfirmation: !model.cableSaveConfirmed,
-            confirm: { [model] in model.cableSaveConfirmed = true },
+    /// «Aplicar» wired to the model; the receiver preview stops before the first send of a save
+    /// (by cable, or over the receiver it shares).
+    private var keyboardSave: KeyboardSave {
+        KeyboardSave(
+            link: model.saveLink,
+            availability: model.saveAvailability, result: model.saveResult,
+            resultIsError: model.saveResultIsError, confirmedSaves: model.confirmedSaves,
+            needsConfirmation: model.saveNeedsConfirmation,
+            confirm: { [model] in model.confirmSaves() },
             apply: { [model, preview] change, color in
                 await model.applyLighting(change, color: color) { await preview.stopAndWait() }
             },
@@ -106,8 +108,8 @@ struct SettingsWindow: View {
             LightingView(keys: keys, keyboard: keyboard ?? model.cableModel, saved: model.savedLighting,
                          savedPerKey: model.cablePerKey,
                          keyMap: model.cableKeyMaps[keyLabels.physical],
-                         canPreview: keyboard != nil && model.session != nil && !model.cableBusy, preview: preview,
-                         save: cableSave)
+                         canPreview: keyboard != nil && model.session != nil && !model.saveBusy, preview: preview,
+                         save: keyboardSave)
         case .keys, .macros:
             PendingSectionView(keys: keys, keyboard: keyboard)
         case .keyboard:

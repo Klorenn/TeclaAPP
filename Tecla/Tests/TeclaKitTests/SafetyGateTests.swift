@@ -1,10 +1,17 @@
 import Testing
 @testable import TeclaKit
 
-/// A correctly shaped frame for `cmd` (0x88 needs its live-preview shape).
+/// A correctly shaped frame for `cmd` (0x88 needs its live-preview shape; a write, its first chunk).
 private func canonical(_ cmd: UInt8) -> [UInt8] {
-    cmd == 0x88 ? LivePreview.wholeBoard(red: 1, green: 2, blue: 3).encoded() : ReceiverFrame(command: cmd).encoded()
+    switch cmd {
+    case 0x88: LivePreview.wholeBoard(red: 1, green: 2, blue: 3).encoded()
+    case 0x04: ReceiverWrite.lighting(realF99ProBlock).chunks![0].encoded()
+    case 0x09: ReceiverWrite.palettes(realF99ProReceiverPalettes).chunks![0].encoded()
+    default: ReceiverFrame(command: cmd).encoded()
+    }
 }
+private let writableModels: [KeyboardModel] = [.f75, .f87, .f87Pro, .f99, .f99Pro]
+private let readsAndLive: Set<UInt8> = [0x05, 0x4A, 0x41, 0x42, 0x43, 0x44, 0x49, 0x88]
 private func raw(_ b: [UInt8]) -> [UInt8] { b + Array(repeating: 0, count: 20 - b.count) }
 
 @Test func unidentifiedOnlyIdentity() throws {
@@ -24,9 +31,14 @@ func neverOnReceiverIsRejected(cmd: UInt8) {
 }
 @Test(arguments: Array(0...255).map(UInt8.init))
 func everythingElseRejectedOnReceiver(cmd: UInt8) {
-    let allowed = SafetyGate.allowedCommands(channel: .receiver, model: .f99Pro)
-    let result = Result { try SafetyGate.check(canonical(cmd), channel: .receiver, model: .f99Pro) }
-    #expect((try? result.get()) != nil ? allowed.contains(cmd) : !allowed.contains(cmd))
+    for model in KeyboardModel.allCases.map(Optional.some) + [nil] {
+        let allowed = SafetyGate.allowedCommands(channel: .receiver, model: model)
+        let passes = (try? SafetyGate.check(canonical(cmd), channel: .receiver, model: model)) != nil
+        #expect(passes == allowed.contains(cmd), "\(cmd) \(String(describing: model))")
+        // The lighting writes only for the writable models; nothing else is ever written.
+        let writes: Set<UInt8> = model.map(writableModels.contains) == true ? [0x04, 0x09] : []
+        #expect(passes == (model == nil ? cmd == 0x05 : readsAndLive.contains(cmd) || writes.contains(cmd)))
+    }
 }
 @Test(arguments: Array(0...255).map(UInt8.init))
 func nothingOnCableInThisPlan(cmd: UInt8) {
@@ -42,12 +54,14 @@ func nothingOnCableInThisPlan(cmd: UInt8) {
 @Test func listsAreFixedLiterals() {
     #expect(SafetyGate.allowedCommands(channel: .receiver, model: nil) == [0x05])
     #expect(SafetyGate.allowedCommands(channel: .cable, model: nil) == [])
-    let models: [KeyboardModel] = [.f75, .f87, .f87Pro, .f99, .f99Pro, .h108]
-    for m in models {
-        #expect(SafetyGate.allowedCommands(channel: .receiver, model: m) == [0x05, 0x4A, 0x41, 0x42, 0x43, 0x44, 0x49, 0x88])
+    for m in writableModels {
+        #expect(SafetyGate.allowedCommands(channel: .receiver, model: m) == [0x05, 0x4A, 0x41, 0x42, 0x43, 0x44, 0x49, 0x88, 0x04, 0x09])
         #expect(SafetyGate.allowedCommands(channel: .cable, model: m) == [])
     }
-    #expect(SafetyGate.neverOnReceiver == [0x01,0x02,0x03,0x04,0x06,0x07,0x08,0x09,0x0A,0x0B,0x45,0x46,0x47,0x48,0x52,0x81,0x8E,0xFC,0xFD,0xFE])
+    #expect(SafetyGate.allowedCommands(channel: .receiver, model: .h108) == [0x05, 0x4A, 0x41, 0x42, 0x43, 0x44, 0x49, 0x88])
+    #expect(SafetyGate.writableOnReceiver == [.f75, .f87, .f87Pro, .f99, .f99Pro])
+    #expect(SafetyGate.receiverWrites == [0x04, 0x09])
+    #expect(SafetyGate.neverOnReceiver == [0x01,0x02,0x03,0x06,0x07,0x08,0x0A,0x0B,0x45,0x46,0x47,0x48,0x52,0x81,0x8E,0xFC,0xFD,0xFE])
     #expect(SafetyGate.neverOnCable == [0x11,0x81,0x88,0x89,0x8B,0x8E,0x91,0x9D,0x9E,0x9F,0xA0,0xA1,0xA2])
 }
 @Test func unidentifiedSweepOnlyIdentityPasses() {
@@ -93,4 +107,82 @@ func nothingOnCableInThisPlan(cmd: UInt8) {
     for b in all { for ch in [Channel.receiver, .cable] {
         #expect(throws: SafetyError.malformedFrame) { try SafetyGate.check(b, channel: ch, model: .f99Pro) }
     } }
+}
+
+/// `chunk` with byte `at` set to `value` and the checksum fixed, so only the shape is wrong.
+private func altered(_ chunk: ReceiverFrame, _ changes: [Int: UInt8]) -> [UInt8] {
+    var bytes = chunk.encoded()
+    for (at, value) in changes { bytes[at] = value }
+    bytes[19] = ReceiverFrame.checksum(bytes[0..<19])
+    return bytes
+}
+
+/// Every chunk of both writes passes for each writable model and for no other, nor unidentified.
+@Test func lightingWritesOnlyForWritableModels() throws {
+    let chunks = try #require(ReceiverWrite.lighting(realF99ProBlock).chunks)
+        + #require(ReceiverWrite.palettes(realF99ProReceiverPalettes).chunks)
+    for chunk in chunks {
+        for model in writableModels { try SafetyGate.check(chunk.encoded(), channel: .receiver, model: model) }
+        for model: KeyboardModel? in [.h108, nil] {
+            #expect(throws: SafetyError.commandNotAllowed(command: chunk.command, channel: .receiver)) {
+                try SafetyGate.check(chunk.encoded(), channel: .receiver, model: model) }
+        }
+    }
+}
+
+/// Anything but the exact chunk shapes is refused: total, index, sub, len, padding, the zeros
+/// past the block and the `5A A5`.
+@Test func writeChunksOfAnyOtherShapeRejected() throws {
+    let led = try #require(ReceiverWrite.lighting(realF99ProBlock).chunks)
+    let pal = try #require(ReceiverWrite.palettes(realF99ProReceiverPalettes).chunks)
+    let cases: [[UInt8]] = [
+        ReceiverFrame(command: 0x04).encoded(),                    // a read-shaped write
+        ReceiverFrame(command: 0x09).encoded(),
+        altered(led[0], [2: 0x0B]),                                // total
+        altered(led[0], [2: 0x8A]),                                // total with the error bit
+        altered(led[0], [3: 0x0A]),                                // index past the end
+        altered(led[0], [3: 0xFF]),
+        altered(led[0], [4: 0x1E]),                                // sub 1
+        altered(led[0], [4: 0x0D]),                                // len 13
+        altered(led[0], [4: 0x02]),                                // len of the last chunk
+        altered(led[9], [4: 0x0E]),                                // last chunk with len 14
+        altered(led[9], [4: 0x03]),
+        altered(led[9], [5: 0x00]),                                // no 5A A5
+        altered(led[9], [6: 0xA4]),
+        altered(led[9], [7: 0x01]),                                // past len
+        altered(led[9], [18: 0x01]),
+        altered(pal[0], [2: 0x23]),                                // 35 chunks, as aula-f75-hub
+        altered(pal[34], [4: 0x07]),                               // the community's last len
+        altered(pal[35], [5: 0x01]),                               // the zero chunk
+        altered(pal[35], [18: 0xFF]),
+        altered(pal[36], [4: 0x0E]),
+        altered(pal[36], [5: 0x01]),
+        altered(pal[36], [7: 0x00]),                               // no 5A A5
+        altered(pal[36], [8: 0x00]),
+        altered(pal[36], [9: 0x01]),
+        altered(pal[36], [13: 0x01]),                              // past len
+        altered(pal[0], [3: 0x25]),
+    ]
+    for bytes in cases {
+        #expect(throws: SafetyError.frameShapeNotAllowed(command: bytes[1])) {
+            try SafetyGate.check(bytes, channel: .receiver, model: .f99Pro) }
+    }
+    // The block's own bytes are free: any colour, any mode.
+    try SafetyGate.check(altered(pal[1], [5: 0x12, 18: 0xFE]), channel: .receiver, model: .f99Pro)
+    try SafetyGate.check(altered(led[0], [14: 0x01, 15: 0x15]), channel: .receiver, model: .f99Pro)
+}
+
+/// Keymap (0x01) and macro (0x03) writes never pass, whatever the shape or the model; neither do
+/// the per-key colours (0x02) in this commit, the factory reset, 0x07, 0x0B or 0x8E.
+@Test func keymapAndMacroWritesNeverPass() throws {
+    let chunks = try #require(ReceiverWrite.lighting(realF99ProBlock).chunks)
+        + #require(ReceiverWrite.palettes(realF99ProReceiverPalettes).chunks)
+    for command: UInt8 in [0x01, 0x02, 0x03, 0x06, 0x07, 0x0B, 0x8E] {
+        for chunk in chunks {
+            for model in KeyboardModel.allCases.map(Optional.some) + [nil] {
+                #expect(throws: SafetyError.commandNotAllowed(command: command, channel: .receiver)) {
+                    try SafetyGate.check(altered(chunk, [1: command]), channel: .receiver, model: model) }
+            }
+        }
+    }
 }

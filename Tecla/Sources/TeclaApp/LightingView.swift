@@ -45,7 +45,9 @@ struct PerKeyDraft: Equatable {
 }
 
 /// «Aplicar» as the window wires it to the model.
-struct CableSave {
+struct KeyboardSave {
+    /// Where the lighting is saved: by cable (preferred) or by radio through the receiver.
+    var link: SaveLink? = .cable
     var availability: CableSaveAvailability
     /// «Guardado y comprobado», or the error of the last save.
     var result: String?
@@ -65,13 +67,16 @@ struct CableSave {
     /// Saves the per-key colours, switching the keyboard to «Personalizado» if needed.
     var applyPerKey: @MainActor (PerKeyColors) async -> Void = { _ in }
 
-    static let unavailable = CableSave(availability: .needsCable)
+    static let unavailable = KeyboardSave(link: nil, availability: .needsKeyboard)
+
+    /// By radio: the confirmation and the notes say so.
+    var isByRadio: Bool { link == .receiver }
 }
 
 /// «Iluminación»: the drawing animates the chosen effect; the colour preview (0x88) reaches the
-/// keyboard only while its switch is on, and «Aplicar» saves by cable after a backup. On
-/// «Personalizado» the drawing shows the key colours read by cable and is painted with clicks
-/// and drags.
+/// keyboard only while its switch is on, and «Aplicar» saves after a backup, by cable or by
+/// radio through the receiver. On «Personalizado» the drawing shows the key colours read by
+/// cable and is painted with clicks and drags.
 struct LightingView: View {
     let keys: [KeyCap]
     let keyboard: KeyboardModel?
@@ -83,7 +88,7 @@ struct LightingView: View {
     /// State `.connected(_)` with a session.
     let canPreview: Bool
     let preview: PreviewController
-    let save: CableSave
+    let save: KeyboardSave
 
     @State private var draft: LightingDraft
     @State private var perKey: PerKeyDraft
@@ -91,7 +96,7 @@ struct LightingView: View {
     @State private var confirming = false
 
     init(keys: [KeyCap], keyboard: KeyboardModel?, saved: LightingSummary?, savedPerKey: PerKeyColors? = nil,
-         keyMap: KeyIndexMap? = nil, canPreview: Bool, preview: PreviewController, save: CableSave = .unavailable) {
+         keyMap: KeyIndexMap? = nil, canPreview: Bool, preview: PreviewController, save: KeyboardSave = .unavailable) {
         self.keys = keys
         self.keyboard = keyboard
         self.saved = saved
@@ -123,8 +128,7 @@ struct LightingView: View {
                 SettingsCard("Efecto") { effectGrid }
                 VStack(alignment: .leading, spacing: 8) {
                     SettingsCard { levels }
-                    Label("Los cambios se ven en el dibujo. «Aplicar» los guarda en el teclado por el cable, después de hacer una copia de lo que tiene.",
-                          systemImage: "info.circle")
+                    Label(saveExplanation, systemImage: "info.circle")
                         .font(.callout)
                         .foregroundStyle(.secondary)
                         .padding(.horizontal, 4)
@@ -164,6 +168,16 @@ struct LightingView: View {
         .onDisappear { preview.stop() }
     }
 
+    /// How «Aplicar» saves, by the link it uses.
+    private var saveExplanation: String {
+        let how = switch save.link {
+        case .cable?: "por el cable"
+        case .receiver?: "por radio, a través del receptor"
+        case nil: "por el cable o por el receptor"
+        }
+        return "Los cambios se ven en el dibujo. «Aplicar» los guarda en el teclado \(how), después de hacer una copia de lo que tiene."
+    }
+
     // MARK: - Drawing
 
     private var stageNotes: [StageNote] {
@@ -188,7 +202,7 @@ struct LightingView: View {
     private var customNotes: [StageNote] {
         guard keyMap != nil, savedPerKey != nil else {
             return switch save.perKeyAvailability {
-            case .needsCable: [StageNote(text: "Conecta el cable para ver y pintar las teclas", symbol: "cable.connector")]
+            case .needsCable, .needsKeyboard: [StageNote(text: "Conecta el cable para ver y pintar las teclas", symbol: "cable.connector")]
             case .unsupported: [StageNote(text: "Este modelo no admite colores por tecla", symbol: "exclamationmark.triangle")]
             default: save.perKeyReadError.map {
                 [StageNote(text: "No se pudieron leer los colores de las teclas: \($0) Se vuelve a intentar cada 30 s.",
@@ -439,17 +453,24 @@ struct LightingView: View {
         .padding(.vertical, 12)
         .background(.bar)
         .overlay(alignment: .top) { Divider() }
-        .alert("¿Guardar en el teclado?", isPresented: $confirming) {
+        .alert(save.isByRadio ? "¿Guardar en el teclado por radio?" : "¿Guardar en el teclado?", isPresented: $confirming) {
             Button("Guardar") {
                 save.confirm()
                 apply()
             }
             Button("Cancelar", role: .cancel) {}
         } message: {
-            Text(draft.isCustom
-                 ? "Se guardarán en el teclado «Personalizado» y el color de cada tecla. Antes se hace una copia de lo que tiene ahora."
-                 : "Se guardará en el teclado el efecto, el brillo, la velocidad y el color. Antes se hace una copia de lo que tiene ahora.")
+            Text(confirmationText)
         }
+    }
+
+    /// What the first save of the run asks; by radio it says so, and that a copy is made first.
+    private var confirmationText: String {
+        let what = draft.isCustom ? "Se guardarán en el teclado «Personalizado» y el color de cada tecla"
+                                  : "Se guardará en el teclado el efecto, el brillo, la velocidad y el color"
+        guard save.isByRadio else { return what + ". Antes se hace una copia de lo que tiene ahora." }
+        return what + " por radio, a través del receptor, trozo a trozo, y después se vuelve a leer para comprobarlo. "
+            + "Antes se hace una copia de lo que tiene ahora. Mantén el teclado cerca del receptor y no lo apagues mientras tanto."
     }
 
     /// While saving, a spinner; then the result (kept even if the cable went away meanwhile,
@@ -458,7 +479,7 @@ struct LightingView: View {
         if availability == .saving {
             ProgressView().controlSize(.small)
         }
-        if availability == .saving || save.result == nil, let note = availability.note {
+        if availability == .saving || save.result == nil, let note = availability.note(via: noteLink) {
             Text(note)
                 .font(.callout)
                 .foregroundStyle(.secondary)
@@ -471,6 +492,9 @@ struct LightingView: View {
                 .textSelection(.enabled)
         }
     }
+
+    /// The link the notes speak of: per-key colours go by cable only.
+    private var noteLink: SaveLink { draft.isCustom ? .cable : save.link ?? .cable }
 
     private func apply() {
         if draft.isCustom {

@@ -87,6 +87,34 @@ private func normalized(_ bytes: [UInt8]) -> [UInt8]? {
     #expect(ErrorText.message(for: CancellationError()) == "Operación cancelada.")
 }
 
+@Test func spanishReceiverSaveErrorTexts() {
+    let backup = FileManager.default.homeDirectoryForCurrentUser
+        .appendingPathComponent("Library/Application Support/Tecla/Backups/2026-12-12_180000-f99Pro-receptor")
+    let tail = " No se ha reintentado ni restaurado nada. La copia de lo que tenía antes está en «~/Library/Application Support/Tecla/Backups/2026-12-12_180000-f99Pro-receptor»."
+    #expect(ErrorText.message(for: ReceiverSaveError.writeNotConfirmed(backup: backup, reason: .mismatch, reread: nil))
+            == "No confirmado: al volver a leerlo, el teclado no tiene exactamente lo que se envió por radio." + tail)
+    #expect(ErrorText.message(for: ReceiverSaveError.writeNotConfirmed(backup: backup, reason: .noAck, reread: nil))
+            == "No confirmado: el teclado dejó de confirmar por radio lo que se le enviaba y el guardado se paró." + tail)
+    #expect(ErrorText.message(for: ReceiverSaveError.writeNotConfirmed(backup: backup, reason: .deviceError, reread: nil))
+            == "No confirmado: el teclado contestó con un error y el guardado se paró." + tail)
+    #expect(ErrorText.message(for: ReceiverSaveError.writeNotConfirmed(backup: backup, reason: .interrupted, reread: nil))
+            == "No confirmado: el guardado por radio se interrumpió y no se pudo comprobar." + tail)
+    #expect(ErrorText.message(for: ReceiverSaveError.notIdentified)
+            == "Todavía no se ha identificado el teclado por el receptor. No se ha escrito nada.")
+    #expect(ErrorText.message(for: ReceiverSaveError.modelNotSupported)
+            == "Este modelo no admite guardar la iluminación por el receptor. No se ha escrito nada.")
+    #expect(ErrorText.message(for: ReceiverSaveError.effectNotAllowed(6))
+            == "El efecto 6 no está en la lista del F99 Pro. No se ha escrito nada.")
+    #expect(ErrorText.message(for: ReceiverSaveError.settingsOutOfRange)
+            == "El brillo va de 0 a 9 y la velocidad de 0 a 4. No se ha escrito nada.")
+    #expect(ErrorText.message(for: ReceiverSaveError.badBlock)
+            == "El bloque de iluminación leído por el receptor no tiene la forma esperada. No se ha escrito nada.")
+    #expect(ErrorText.message(for: ReceiverSaveError.badPalette)
+            == "La paleta de colores leída por el receptor está vacía o no tiene la forma esperada. No se ha escrito nada.")
+    #expect(ErrorText.message(for: ReceiverSaveError.notSavedWhileTyping)
+            == "No se guardó nada porque se estaba usando el teclado. Vuelve a intentarlo sin tocarlo.")
+}
+
 @Test func spanishCableErrorTexts() {
     #expect(ErrorText.message(for: CableError.noResponse) == "El teclado no contestó por el cable en 3 s.")
     #expect(ErrorText.message(for: CableError.unexpectedReply(command: 0x84))

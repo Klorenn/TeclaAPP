@@ -32,6 +32,15 @@ extension BackupStore {
     }
 }
 
+extension BackupStore {
+    /// The blocks of a backup made over the receiver, each as `<name>.bin`, with the names of
+    /// the full backup: the LED block (0x44), the palettes (0x49) and the per-key colours (0x42).
+    /// A backup made before a save holds only what that save writes.
+    public enum ReceiverBlock: String, CaseIterable, Sendable {
+        case lighting, palettes, perKeyRGB
+    }
+}
+
 /// On-disk backups of the blocks read from the keyboard. Backups are only ever added, never
 /// deleted, and a new one never reuses an existing folder.
 public struct BackupStore: Sendable {
@@ -125,5 +134,12 @@ public struct BackupStore: Sendable {
     /// so the backups made before each save by cable do not put it off.
     public func latestDate(channel: BackupChannel) -> Date? {
         (try? list())?.first { $0.channel == channel.rawValue }?.date
+    }
+
+    /// The newest backup made over `channel` that holds every block in `blocks`: the automatic
+    /// receiver backup (keymap, macros…) goes by the full ones, so the backups made before each
+    /// save over the receiver (lighting only) do not put it off.
+    public func latestDate(channel: BackupChannel, holding blocks: Set<String>) -> Date? {
+        (try? list())?.first { $0.channel == channel.rawValue && blocks.isSubset(of: $0.blocks) }?.date
     }
 }

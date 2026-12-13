@@ -11,6 +11,7 @@ final class FakeTransport: HIDTransport, @unchecked Sendable {
     private var _autoReply: [UInt8: [[UInt8]]] = [:]
     private var _queuedReplies: [UInt8: [[[UInt8]]]] = [:]
     private var _sendLatency = Duration.zero
+    private var _echoes: Set<UInt8> = []
 
     init() {
         let (stream, continuation) = AsyncStream.makeStream(of: [UInt8].self)
@@ -35,6 +36,13 @@ final class FakeTransport: HIDTransport, @unchecked Sendable {
         set { lock.withLock { _queuedReplies = newValue } }
     }
 
+    /// Commands whose every report comes straight back as it went (a write chunk's ack), when
+    /// nothing is queued or set in `autoReply` for them.
+    var echoes: Set<UInt8> {
+        get { lock.withLock { _echoes } }
+        set { lock.withLock { _echoes = newValue } }
+    }
+
     /// How long `send` keeps running after its replies are pushed (a slow SetReport).
     var sendLatency: Duration {
         get { lock.withLock { _sendLatency } }
@@ -50,7 +58,7 @@ final class FakeTransport: HIDTransport, @unchecked Sendable {
                 _queuedReplies[command]?.removeFirst()
                 return next
             }
-            return _autoReply[command] ?? []
+            return _autoReply[command] ?? (_echoes.contains(command) ? [report] : [])
         }
         for reply in replies { input.yield(reply) }
         let latency = sendLatency

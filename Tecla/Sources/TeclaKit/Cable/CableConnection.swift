@@ -14,19 +14,33 @@ public protocol CableLink: Sendable {
 
 extension CableLightingWriter: CableLink {}
 
-/// Whether «Aplicar» can save by cable now.
-public enum CableSaveAvailability: Equatable, Sendable {
-    case ready, saving, needsCable, identifying, reading, unsupported
+/// Which link a save goes over.
+public enum SaveLink: Sendable, Equatable {
+    case cable, receiver
+}
 
-    /// Shown beside «Aplicar» when it cannot be used.
-    public var note: String? {
-        switch self {
-        case .ready: nil
-        case .saving: "Guardando en el teclado…"
-        case .needsCable: "Conecta el cable para guardar en el teclado"
-        case .identifying: "Identificando el teclado por el cable…"
-        case .reading: "Leyendo la iluminación del teclado por el cable…"
-        case .unsupported: "Este modelo no admite guardar la iluminación por cable"
+/// Whether «Aplicar» can save now, by cable (`CableConnection`) or over the receiver
+/// (`ReceiverConnection`).
+public enum CableSaveAvailability: Equatable, Sendable {
+    /// `needsCable`: this save is only done by cable. `needsKeyboard`: no link can save now.
+    case ready, saving, needsCable, needsKeyboard, identifying, reading, unsupported
+
+    /// Shown beside «Aplicar» when it cannot be used, for a save by cable.
+    public var note: String? { note(via: .cable) }
+
+    /// Shown beside «Aplicar» when it cannot be used, for a save over `link`.
+    public func note(via link: SaveLink) -> String? {
+        switch (self, link) {
+        case (.ready, _): nil
+        case (.saving, _): "Guardando en el teclado…"
+        case (.needsCable, _): "Conecta el cable para guardar en el teclado"
+        case (.needsKeyboard, _): "Conecta el teclado por cable o por el receptor para guardar"
+        case (.identifying, .cable): "Identificando el teclado por el cable…"
+        case (.identifying, .receiver): "Identificando el teclado por el receptor…"
+        case (.reading, .cable): "Leyendo la iluminación del teclado por el cable…"
+        case (.reading, .receiver): "Leyendo la iluminación del teclado por el receptor…"
+        case (.unsupported, .cable): "Este modelo no admite guardar la iluminación por cable"
+        case (.unsupported, .receiver): "Este modelo no admite guardar la iluminación por el receptor"
         }
     }
 }

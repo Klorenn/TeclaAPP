@@ -94,7 +94,7 @@ private struct LightingCapture: View {
             LightingView(keys: KeyboardLayout.keys(for: .f99Pro, physical: physical), keyboard: .f99Pro,
                          saved: LightingSummary(effect: 7, effectName: "Ondas al pulsar", brightness: 7, speed: 2),
                          canPreview: !cable, preview: preview,
-                         save: cable ? CableSave(availability: .ready, result: "Guardado y comprobado") : .unavailable)
+                         save: cable ? KeyboardSave(availability: .ready, result: "Guardado y comprobado") : .unavailable)
         }
         .background(Color(nsColor: .windowBackgroundColor))
     }
@@ -116,7 +116,7 @@ private struct CustomCapture: View {
                          savedPerKey: PerKeyColors.parse(realData("f99pro-receptor-perkey.bin")),
                          keyMap: KeyIndexMap.parse(realData("f99pro-receptor-keymap0.bin"), physical: physical),
                          canPreview: false, preview: preview,
-                         save: CableSave(availability: .ready, perKeyAvailability: .ready))
+                         save: KeyboardSave(availability: .ready, perKeyAvailability: .ready))
         }
         .background(Color(nsColor: .windowBackgroundColor))
     }

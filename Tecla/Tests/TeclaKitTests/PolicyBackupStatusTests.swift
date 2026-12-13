@@ -149,6 +149,26 @@ import Testing
     #expect(store.latestDate(channel: .cable) == newer)
 }
 
+/// The backups made before each save over the receiver (lighting only) do not put off the
+/// automatic receiver backup either: it goes by the newest full one.
+@Test func latestFullReceiverBackup() throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent("tecla-test-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: root) }
+    let store = BackupStore(root: root)
+    let id = Identity(code: ModelCode(bytes: [3, 0, 0, 0, 0x01, 0x58]), firmware: [])
+    let older = Date(timeIntervalSince1970: 1_800_000_000)
+    let newer = older.addingTimeInterval(86_400)
+    let full: Set<String> = ["keymap-0", "macros"]
+    #expect(store.latestDate(channel: .receiver, holding: full) == nil)
+    _ = try store.save(identity: id, model: .f99Pro, blocks: ["keymap-0": [1], "macros": [2], "lighting": [3]],
+                       lighting: nil, date: older, channel: .receiver)
+    _ = try store.save(identity: id, model: .f99Pro, blocks: ["lighting": [3], "palettes": [4]],
+                       lighting: nil, date: newer, channel: .receiver)
+    #expect(store.latestDate(channel: .receiver) == newer)
+    #expect(store.latestDate(channel: .receiver, holding: full) == older)
+    #expect(store.latestDate(channel: .cable, holding: []) == nil)
+}
+
 /// M8: once Input Monitoring is granted, what failed for lack of it is opened again by watching
 /// the devices anew, but only while nothing is open (a new watch closes what the old one opened).
 @Test func permissionRecheckWatchesAgain() {

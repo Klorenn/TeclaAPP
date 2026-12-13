@@ -5,6 +5,18 @@ public enum SessionError: Error, Equatable {
     case blocked(SafetyError)
 }
 
+/// One turn of a `KeyboardSession` (`inTurn`): what a save over the receiver may do while it
+/// holds the queue. Every frame still passes `SafetyGate`.
+public protocol ReceiverTurn: Sendable {
+    /// `KeyboardSession.readBlock`, inside the turn.
+    func read(_ block: Block) async throws -> [UInt8]
+    /// Sends one write chunk and waits up to `ackTimeout` for its echo: `true` once the keyboard
+    /// sends back a frame of the same command, index and total; `false` with none. An echo with
+    /// the error bit is `.deviceError`. `waitForIdle` false sends even while the user types (a
+    /// save that has begun writing must not stop halfway).
+    func write(_ chunk: ReceiverFrame, waitForIdle: Bool, ackTimeout: Duration) async throws -> Bool
+}
+
 public enum SessionEvent: Sendable, Equatable {
     /// Each interpretable 0x0A battery notice.
     case battery(BatteryStatus)
@@ -46,6 +58,9 @@ public actor KeyboardSession {
     /// races ahead of its `.sent` event or of the request that waits for it.
     private var holding = false
     private var held: [(frame: ReceiverFrame, raw: [UInt8])] = []
+    /// The turn running `inTurn`, and whether one of its calls is in flight.
+    private var activeTurn: UInt64?
+    private var turnCallRunning = false
 
     private static let idlePoll = Duration.milliseconds(50)
 
@@ -103,6 +118,10 @@ public actor KeyboardSession {
         guard layer <= 0x0F else { throw SessionError.blocked(.frameShapeNotAllowed(command: block.readCommand)) }
         try await acquire()
         defer { release() }
+        return try await readBlockInTurn(block, layer: layer)
+    }
+
+    private func readBlockInTurn(_ block: Block, layer: UInt8) async throws -> [UInt8] {
         let request = Request.read(block, layer: layer)
         for _ in 0..<3 {
             switch try await exchange(request, timeout: timing.replyTimeout, burst: (block.length, timing.burstTimeout)) {
@@ -122,8 +141,60 @@ public actor KeyboardSession {
         stopHolding()
     }
 
+    /// Runs `body` as one turn of the queue: nothing else is sent until it returns (later
+    /// requests wait, in order). Inside, the session is used only through the `ReceiverTurn` it
+    /// gets, one call at a time; it refuses any call once the turn is over.
+    public func inTurn<T: Sendable>(_ body: @Sendable (any ReceiverTurn) async throws -> T) async throws -> T {
+        try await acquire()
+        let id = makeID()
+        activeTurn = id
+        defer {
+            activeTurn = nil
+            release()
+        }
+        return try await body(SessionTurn(session: self, id: id))
+    }
+
     /// Requests waiting behind the one running (for tests).
     var queuedRequests: Int { queue.count }
+
+    // MARK: - Turn calls
+
+    private struct SessionTurn: ReceiverTurn {
+        let session: KeyboardSession
+        let id: UInt64
+
+        func read(_ block: Block) async throws -> [UInt8] {
+            try await session.turnRead(block, turn: id)
+        }
+
+        func write(_ chunk: ReceiverFrame, waitForIdle: Bool, ackTimeout: Duration) async throws -> Bool {
+            try await session.turnWrite(chunk, waitForIdle: waitForIdle, ackTimeout: ackTimeout, turn: id)
+        }
+    }
+
+    private func turnRead(_ block: Block, turn: UInt64) async throws -> [UInt8] {
+        try beginTurnCall(turn)
+        defer { turnCallRunning = false }
+        return try await readBlockInTurn(block, layer: 0)
+    }
+
+    private func turnWrite(_ chunk: ReceiverFrame, waitForIdle: Bool, ackTimeout: Duration,
+                           turn: UInt64) async throws -> Bool {
+        try beginTurnCall(turn)
+        defer { turnCallRunning = false }
+        switch try await exchange(chunk, timeout: ackTimeout, ack: true, waitForIdle: waitForIdle) {
+        case .frame: return true
+        case .silence, .burst, .incompleteBurst: return false
+        }
+    }
+
+    /// Only the running turn, one call at a time (`CancellationError` for a turn that is over).
+    private func beginTurnCall(_ turn: UInt64) throws {
+        guard activeTurn == turn else { throw CancellationError() }
+        precondition(!turnCallRunning, "one call at a time within a turn")
+        turnCallRunning = true
+    }
 
     // MARK: - Queue
 
@@ -167,22 +238,27 @@ public actor KeyboardSession {
         let id: UInt64
         let command: UInt8
         var assembler: BurstAssembler?
+        /// A write chunk's echo: only a frame of the same index and total answers.
+        var ack: (index: UInt8, total: UInt8)?
         /// Some frame of the answer has arrived.
         var heardFrom = false
         let waiter: CheckedContinuation<Outcome, Never>
         var timers: [Task<Void, Never>] = []
     }
 
-    /// Sends `request` and waits for its answer: a single frame, or a `burst` of `length` bytes.
-    /// Nothing within `timeout` gives `.silence`; a burst begun but not complete within
-    /// `burst.timeout` (counted from the send) gives `.incompleteBurst`.
+    /// Sends `request` and waits for its answer: a single frame, or a `burst` of `length` bytes,
+    /// or with `ack` its echo (same command, index and total). Nothing within `timeout` gives
+    /// `.silence`; a burst begun but not complete within `burst.timeout` (counted from the send)
+    /// gives `.incompleteBurst`.
     private func exchange(_ request: ReceiverFrame, timeout: Duration,
-                          burst: (length: Int, timeout: Duration)? = nil) async throws -> Answer {
-        try await transmit(request)
+                          burst: (length: Int, timeout: Duration)? = nil, ack: Bool = false,
+                          waitForIdle: Bool = true) async throws -> Answer {
+        try await transmit(request, waitForIdle: waitForIdle)
         let id = makeID()
         let outcome = await withTaskCancellationHandler {
             await withCheckedContinuation { waiter in
                 var waiting = Pending(id: id, command: request.command, waiter: waiter)
+                if ack { waiting.ack = (request.index, request.total) }
                 waiting.timers.append(expiry(of: id, after: timeout, final: false))
                 if let burst {
                     waiting.assembler = BurstAssembler(command: request.command, expectedLength: burst.length)
@@ -218,9 +294,9 @@ public actor KeyboardSession {
         }
     }
 
-    /// Gate, command gap and idle wait, then the send. Returns with incoming frames held:
-    /// the caller must call `stopHolding()`.
-    private func transmit(_ frame: ReceiverFrame) async throws {
+    /// Gate, command gap and (unless `waitForIdle` is false) idle wait, then the send. Returns
+    /// with incoming frames held: the caller must call `stopHolding()`.
+    private func transmit(_ frame: ReceiverFrame, waitForIdle: Bool = true) async throws {
         try Task.checkCancellation()
         try ensureConnected()
         let bytes = frame.encoded()
@@ -230,7 +306,7 @@ public actor KeyboardSession {
             throw SessionError.blocked(error)
         }
         try await waitForCommandGap()
-        try await waitUntilIdle()  // last, so typing during the gap still holds the send back
+        if waitForIdle { try await waitUntilIdle() }  // last, so typing during the gap still holds the send back
         try Task.checkCancellation()
         holding = true
         do {
@@ -288,6 +364,11 @@ public actor KeyboardSession {
         if let status = BatteryStatus.fromNotice(frame) { eventSink.yield(.battery(status)) }
         guard var waiting = pending, frame.command == waiting.command else { return }
         if frame.isError { return finish(waiting.id, .failed(SessionError.deviceError)) }
+        if let ack = waiting.ack {
+            // Another chunk's echo (a late one, after a resend) is not this one's.
+            guard frame.index == ack.index, frame.total == ack.total else { return }
+            return finish(waiting.id, .answer(.frame(frame)))
+        }
         guard var assembler = waiting.assembler else { return finish(waiting.id, .answer(.frame(frame))) }
         switch assembler.add(frame) {
         case .incomplete:

@@ -19,7 +19,8 @@ enum StatusFile {
             "Luces: \(model.savedLighting.map { "\($0.effectName) (\($0.effect)), brillo \($0.brightness), velocidad \($0.speed)" } ?? "—")",
             "Colores por tecla: \(model.cablePerKey.map { "\($0.litIndices.count) de \(PerKeyColors.count) encendidas" } ?? "—")",
             "Mapa de teclas por cable: \(model.cableKeymapNote ?? "—")",
-            "Último guardado por cable: \(model.lastCableSave ?? "—")",
+            "Guardar en el teclado: \(saveLink(model))",
+            "Último guardado: \(model.lastSave ?? "—")",
         ]
         if let message = model.message { lines.append("Aviso: \(message)") }
         if let message = model.cableMessage { lines.append("Aviso del cable: \(message)") }
@@ -35,6 +36,16 @@ enum StatusFile {
     /// The receiver reports it; by cable it is not read («—»).
     private static func firmware(_ identity: Identity) -> String {
         identity.firmware.isEmpty ? "—" : identity.firmware.map { String(format: "%02X", $0) }.joined(separator: " ")
+    }
+
+    /// «por cable», «por el receptor» or «—», and whether «Aplicar» is ready.
+    private static func saveLink(_ model: AppModel) -> String {
+        let link = switch model.saveLink {
+        case .cable?: "por cable"
+        case .receiver?: "por el receptor"
+        case nil: "—"
+        }
+        return model.saveAvailability.note(via: model.saveLink ?? .cable).map { "\(link) (\($0))" } ?? link
     }
 
     /// «03 00 00 00 01 58 (AULA F99 Pro)», «conectado, sin identificar» or «—».

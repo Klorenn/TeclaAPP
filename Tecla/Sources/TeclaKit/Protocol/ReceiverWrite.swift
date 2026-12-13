@@ -1,0 +1,99 @@
+/// A lighting write over the 2.4G receiver, cut into the same chunks as the official HUB's
+/// receiver class (`i3t`), byte for byte (docs/protocolo-receptor-escritura.md, PRE §3–§5).
+///
+/// Each chunk is a `ReceiverFrame`: `[13, cmd, total, index, len, 14 data bytes, sum]`, with
+/// `len` 14 in every chunk but the last. The block is sent as a page: the bytes read, then zeros,
+/// with `5A A5` where the format has it. There is no begin or commit frame. Only these writes
+/// exist: there is no keymap (0x01) or macro (0x03) write, and `SafetyGate` refuses both.
+public enum ReceiverWrite: Equatable, Sendable {
+    /// 0x04: the 128-byte LED block as read with 0x44 (PRE §4). Refused without `5A A5` at 126–127.
+    case lighting([UInt8])
+    /// 0x09: the 490-byte palettes as read with 0x49, sent as a 512-byte page (PRE §5).
+    case palettes([UInt8])
+
+    /// The exact chunks of one kind of write, for building them and for `SafetyGate`.
+    public struct Shape: Equatable, Sendable {
+        public let command: UInt8
+        /// Chunks in a write; also byte 2 of each.
+        public let total: Int
+        /// `len` of the last chunk (the HUB's own constant, PRE 3.2).
+        public let lastLength: Int
+        /// Bytes of the block the chunks carry; the rest of the page is zero.
+        public let dataLength: Int
+        /// Where `5A A5` goes in the page, if anywhere.
+        public let signatureOffset: Int?
+
+        public static let lighting = Shape(command: 0x04, total: 10, lastLength: 2, dataLength: 128, signatureOffset: 126)
+        public static let palettes = Shape(command: 0x09, total: 37, lastLength: 8, dataLength: 490, signatureOffset: 506)
+        public static let all: [Shape] = [.lighting, .palettes]
+
+        public static func of(command: UInt8) -> Shape? { all.first { $0.command == command } }
+
+        /// The page byte chunk `index` must carry at its data offset `offset` when it is past the
+        /// block, or is the signature: `nil` for a byte of the block itself.
+        func fixedByte(at offset: Int) -> UInt8? {
+            if let signatureOffset, offset == signatureOffset { return 0x5A }
+            if let signatureOffset, offset == signatureOffset + 1 { return 0xA5 }
+            return offset >= dataLength ? 0x00 : nil
+        }
+
+        func length(of index: Int) -> Int { index == total - 1 ? lastLength : 14 }
+
+        /// Whether `bytes` (a whole frame whose command is `command`, checksum already checked)
+        /// is exactly one of this write's chunks: total, index, `sub` 0, `len`, zero padding,
+        /// and the zeros and `5A A5` the page has past the block.
+        func accepts(_ bytes: [UInt8]) -> Bool {
+            guard bytes.count == 20, bytes[1] == command, Int(bytes[2]) == total, Int(bytes[3]) < total
+            else { return false }
+            let index = Int(bytes[3])
+            let length = self.length(of: index)
+            guard bytes[4] == UInt8(length) else { return false }  // sub nibble 0
+            guard bytes[(5 + length)..<19].allSatisfy({ $0 == 0 }) else { return false }
+            for position in 0..<length {
+                if let fixed = fixedByte(at: 14 * index + position), bytes[5 + position] != fixed { return false }
+            }
+            return true
+        }
+
+        /// The chunks for `data`, or `nil` unless it is `dataLength` bytes and already holds the
+        /// signature where it falls inside the block.
+        func chunks(for data: [UInt8]) -> [ReceiverFrame]? {
+            guard data.count == dataLength else { return nil }
+            let pageLength = 14 * (total - 1) + lastLength
+            var page = data + [UInt8](repeating: 0, count: max(0, pageLength - dataLength))
+            if let signatureOffset {
+                if signatureOffset < dataLength {
+                    guard data[signatureOffset] == 0x5A, data[signatureOffset + 1] == 0xA5 else { return nil }
+                } else {
+                    page[signatureOffset] = 0x5A
+                    page[signatureOffset + 1] = 0xA5
+                }
+            }
+            return (0..<total).map { index in
+                let start = 14 * index
+                return ReceiverFrame(command: command, total: UInt8(total), index: UInt8(index),
+                                     payload: Array(page[start..<(start + length(of: index))]))
+            }
+        }
+    }
+
+    public var shape: Shape {
+        switch self {
+        case .lighting: .lighting
+        case .palettes: .palettes
+        }
+    }
+
+    public var command: UInt8 { shape.command }
+
+    /// The block as given.
+    public var data: [UInt8] {
+        switch self {
+        case .lighting(let data), .palettes(let data): data
+        }
+    }
+
+    /// Every chunk in order, or `nil` for data of the wrong length (or a lighting block without
+    /// its `5A A5`): nothing to send then.
+    public var chunks: [ReceiverFrame]? { shape.chunks(for: data) }
+}

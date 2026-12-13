@@ -37,11 +37,11 @@ Es una alternativa al software oficial (AULA HUB): sin navegador, sin cuentas y 
   - **Cargando:** «Lleno en unos 25 min (aprox.)» desde que enchufas, con una cuenta atrás. Aprende la velocidad de carga de cada modelo.
   - **Avisos:** al 20 % y al 10 %, y «Teclado cargado» cuando se llena.
   - Lleva un historial separado para cada teclado.
-- **Iluminación** (por cable):
+- **Iluminación** (por cable o por el receptor):
   - todos los efectos del teclado, con su brillo, velocidad y color, y una animación en pantalla de cómo se verán;
-  - en «Personalizado», **pintas cada tecla**: haz clic o arrastra sobre el dibujo, borra, pinta todas o apaga todas;
-  - «Aplicar» guarda en el teclado.
-- **Copias de seguridad** de la configuración del teclado: automáticas por el receptor, y antes de cada guardado por cable. Nunca se borran.
+  - en «Personalizado», **pintas cada tecla** (por cable): haz clic o arrastra sobre el dibujo, borra, pinta todas o apaga todas;
+  - «Aplicar» guarda en el teclado: por cable si está enchufado y, si no, por radio a través del receptor. La primera vez que se guarda por radio, Tecla lo pregunta antes.
+- **Copias de seguridad** de la configuración del teclado: automáticas por el receptor, y antes de cada guardado. Nunca se borran.
 - **Diagnóstico:** muestra cada trama enviada (→) y recibida (←).
 
 ## Capturas
@@ -78,7 +78,7 @@ Necesita **macOS 15** o superior.
 |---|---|
 | Reconoce el nombre (por IOKit, sin abrirlo) | 110 teclados del catálogo de AULA |
 | Lee modelo, batería e iluminación (receptor 2.4G y cable) | AULA F75, F87, F87 Pro, F99, F99 Pro, H108 |
-| Guarda iluminación y pinta teclas por cable | AULA F75, F87, F87 Pro, F99, F99 Pro |
+| Guarda iluminación por cable o por el receptor, y pinta teclas por cable | AULA F75, F87, F87 Pro, F99, F99 Pro |
 
 Está probada con un **AULA F99 Pro** y un **AULA F75** reales.
 
@@ -121,28 +121,28 @@ Tecla usa IOKit HID. Nunca abre un dispositivo en modo exclusivo, así que el te
 **Receptor 2.4G** (Compx, `3554:FA09`, interfaz de fabricante FF02/2): informes de salida y entrada 0x13 de 20 bytes con suma de comprobación.
 - `0x05`: identidad (código de modelo y firmware).
 - `0x4A`: batería.
-- `0x44`: lectura de bloques (mapa de teclas, colores, macros, iluminación, paletas), para las copias.
+- `0x41`–`0x49`: lectura de bloques (mapa de teclas, colores, macros, iluminación, paletas), para las copias y para guardar.
 - `0x88`: vista previa de color en vivo, que nunca se guarda.
 - El teclado también manda avisos `0x0A`; uno de ellos lleva la batería.
-- **Por el receptor Tecla no escribe nada**, salvo esa vista previa.
+- Escrituras: `0x04` iluminación (10 trozos) y `0x09` paletas (37 trozos), troceadas igual que el HUB oficial y cada trozo confirmado por el eco del teclado. **Nada más:** ni mapa de teclas (`0x01`) ni macros (`0x03`).
 
 **Cable USB** (`258A:010C`, interfaz de fabricante FF00/1): *feature reports* 0x06 de 520 bytes. Cada orden es un SET seguido de un GET.
 - Lecturas: `0x82` identidad, `0x87` batería, `0x84` iluminación, `0x8A` paleta, `0x83` mapa de teclas y `0x86` colores por tecla.
 - Escrituras: `0x04` iluminación, `0x0A` paleta y `0x06` colores por tecla. **Nada más.**
 
-El protocolo está documentado en [docs/protocolo-cable-hub.md](docs/protocolo-cable-hub.md) y [docs/colores-por-tecla.md](docs/colores-por-tecla.md). Se dedujo leyendo el software oficial y comprobándolo con teclados reales.
+El protocolo está documentado en [docs/protocolo-cable-hub.md](docs/protocolo-cable-hub.md), [docs/protocolo-receptor-escritura.md](docs/protocolo-receptor-escritura.md) y [docs/colores-por-tecla.md](docs/colores-por-tecla.md). Se dedujo leyendo el software oficial y comprobándolo con teclados reales.
 
 ### Seguridad: cómo evita estropear el teclado
 
 - **Puertas byte a byte:** `SafetyGate` (receptor) y `CableSafetyGate` (cable) solo dejan pasar tramas con una forma exacta y conocida. Cualquier otra se rechaza antes de llegar al teclado. No existe ninguna forma de escribir el mapa de teclas, macros ni firmware.
-- **Solo modelos identificados:** por cable, solo escribe en los modelos de la lista y solo después de identificarlos en esa misma conexión.
+- **Solo modelos identificados:** por cable o por el receptor, solo escribe en los modelos de la lista y solo después de identificarlos en esa misma conexión. Con los dos conectados, guarda por cable.
 - **Copia, escritura y relectura.** Así es un guardado con «Aplicar»:
 
 ```mermaid
 sequenceDiagram
     participant U as Tú
     participant T as Tecla
-    participant K as Teclado (cable)
+    participant K as Teclado
     U->>T: Aplicar
     T->>T: ¿estás escribiendo? Espera a que el teclado esté en reposo
     T->>K: lee la iluminación, la paleta y los colores
@@ -155,7 +155,8 @@ sequenceDiagram
     T-->>U: «Guardado y comprobado»
 ```
 
-  Si algo no coincide, lo avisa. Si no hay nada que cambiar, no envía nada.
+  Si algo no coincide, lo avisa y deja la copia; no restaura nada solo. Si no hay nada que cambiar, no envía nada.
+- **Por radio, trozo a trozo:** por el receptor, cada trozo de 14 bytes espera el eco del teclado. Si no llega, lo reenvía hasta 3 veces; si sigue sin llegar, para y avisa «no confirmado». Después espera medio segundo, vuelve a leer y compara. Mientras guarda, la vista previa se para y no se envía nada más por el receptor.
 - **Nunca mientras escribes:** espera a que el teclado esté en reposo antes de empezar un guardado. Bloq Mayús no cuenta como tecla pulsada.
 - **Sin red:** nada sale del Mac.
 

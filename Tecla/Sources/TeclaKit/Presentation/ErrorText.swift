@@ -9,6 +9,7 @@ public enum ErrorText {
         case let error as IOKitError: message(for: error)
         case let error as CableError: message(for: error)
         case let error as CableSafetyError: "Bloqueado por seguridad: " + reason(error)
+        case let error as ReceiverSaveError: message(for: error)
         case AppError.notIdentified: "Todavía no se ha identificado el teclado."
         case AppError.unknownModel: "Modelo desconocido: no se hacen copias."
         case is CancellationError: "Operación cancelada."
@@ -52,6 +53,30 @@ public enum ErrorText {
             (mismatch ? "Al volver a leerlo, el teclado no tiene exactamente lo que se envió."
                       : "El guardado se interrumpió y no se pudo comprobar.")
                 + " No se ha reintentado. La copia de lo que tenía antes está en «\(displayPath(backup))»."
+        }
+    }
+
+    static func message(for error: ReceiverSaveError) -> String {
+        switch error {
+        case .notIdentified: "Todavía no se ha identificado el teclado por el receptor. No se ha escrito nada."
+        case .modelNotSupported: "Este modelo no admite guardar la iluminación por el receptor. No se ha escrito nada."
+        case .effectNotAllowed(let effect): message(for: CableError.effectNotAllowed(effect))
+        case .settingsOutOfRange: message(for: CableError.settingsOutOfRange)
+        case .badBlock: "El bloque de iluminación leído por el receptor no tiene la forma esperada. No se ha escrito nada."
+        case .badPalette: "La paleta de colores leída por el receptor está vacía o no tiene la forma esperada. No se ha escrito nada."
+        case .notSavedWhileTyping: message(for: CableError.notSavedWhileTyping)
+        case .writeNotConfirmed(let backup, let reason, _):
+            notConfirmed(reason)
+                + " No se ha reintentado ni restaurado nada. La copia de lo que tenía antes está en «\(displayPath(backup))»."
+        }
+    }
+
+    private static func notConfirmed(_ reason: ReceiverSaveError.NotConfirmed) -> String {
+        switch reason {
+        case .mismatch: "No confirmado: al volver a leerlo, el teclado no tiene exactamente lo que se envió por radio."
+        case .noAck: "No confirmado: el teclado dejó de confirmar por radio lo que se le enviaba y el guardado se paró."
+        case .deviceError: "No confirmado: el teclado contestó con un error y el guardado se paró."
+        case .interrupted: "No confirmado: el guardado por radio se interrumpió y no se pudo comprobar."
         }
     }
 

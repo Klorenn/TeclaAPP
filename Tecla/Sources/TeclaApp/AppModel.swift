@@ -2,17 +2,21 @@ import AppKit
 import Observation
 import TeclaKit
 
-/// Thin glue between the IOKit monitor, one `KeyboardSession` per receiver connection, one
-/// `CableConnection` per cable connection and the menu. Decisions live in TeclaKit
-/// (`CableConnection`, `KeyboardState.combined`, `BackupSchedule`, `AsleepRetry`,
-/// `DiagnosticsLog`, `BatteryAlertPolicy`, `BatteryHistory`, `StatusFormatter`).
+/// Thin glue between the IOKit monitor, one `KeyboardSession` (and its `ReceiverConnection`)
+/// per receiver connection, one `CableConnection` per cable connection and the menu. Decisions
+/// live in TeclaKit (`CableConnection`, `ReceiverConnection`, `KeyboardState.combined`,
+/// `BackupSchedule`, `AsleepRetry`, `DiagnosticsLog`, `BatteryAlertPolicy`, `BatteryHistory`,
+/// `StatusFormatter`).
 @MainActor @Observable
 final class AppModel {
     /// What the receiver path knows. `state` combines it with the cable.
     private(set) var receiverState: KeyboardState = .noReceiver
     /// Battery read through the receiver.
     private(set) var battery: BatteryStatus?
-    private(set) var lighting: LightingSummary?
+    /// The LED block read through the receiver for a model that cannot be saved.
+    private var receiverLighting: LightingSummary?
+    /// Saving over the receiver, once 0x05 has identified a known model on this connection.
+    private(set) var receiverSave: ReceiverConnection?
     private(set) var identity: Identity?
     private(set) var diagnostics: [String] = []
     private(set) var session: KeyboardSession?
@@ -31,15 +35,17 @@ final class AppModel {
     /// The cable interface could not be opened for lack of Input Monitoring.
     private(set) var cablePermissionDenied = false
     /// «Guardado y comprobado», «Ya estaba así; no se envió nada», or the error of the last
-    /// save; kept until the next save, across a re-plug too.
-    private(set) var cableResult: String?
-    private(set) var cableResultIsError = false
-    /// The last save by cable in this run, with its time, for `estado.txt`.
-    private(set) var lastCableSave: String?
+    /// save, by cable or over the receiver; kept until the next save, across a re-plug too.
+    private(set) var saveResult: String?
+    private(set) var saveResultIsError = false
+    /// The last save in this run, with its time and link, for `estado.txt`.
+    private(set) var lastSave: String?
     /// Counts confirmed saves, so the window can reset its draft to what was saved.
-    private(set) var cableSaves = 0
-    /// The user confirmed the first save of this run.
+    private(set) var confirmedSaves = 0
+    /// The user confirmed the first save by cable of this run.
     var cableSaveConfirmed = false
+    /// The user confirmed the first save over the receiver (by radio) of this run.
+    var receiverSaveConfirmed = false
     /// AULA keyboards Tecla recognises but cannot configure (`IOKitPresenceWatcher`, never opened).
     private(set) var recognizedKeyboards: [RecognizedKeyboard] = []
     /// The time the battery texts are written for (menu and `estado.txt`): moved at every
@@ -99,8 +105,44 @@ final class AppModel {
     var cablePerKeyReadError: String? { cable?.perKeyReadError }
     var cableBusy: Bool { cable?.busy == true }
     var cableMessage: String? { cable?.message ?? cableOpenMessage }
-    var cableSaveAvailability: CableSaveAvailability { cable?.saveAvailability ?? .needsCable }
-    var perKeySaveAvailability: CableSaveAvailability { cable?.perKeySaveAvailability ?? .needsCable }
+
+    /// The receiver's lighting: as read for saving (with the palettes, so the colours are known),
+    /// or the LED block alone for a model that cannot be saved.
+    var lighting: LightingSummary? { receiverSave?.lighting ?? receiverLighting }
+    var receiverBusy: Bool { receiverSave?.busy == true }
+    /// A save runs, by either link: nothing else is saved, and the preview does not start.
+    var saveBusy: Bool { cableBusy || receiverBusy }
+
+    /// Where «Aplicar» saves: by cable whenever one is open (it is preferred), otherwise over the
+    /// receiver while it reaches a keyboard it has identified.
+    var saveLink: SaveLink? {
+        if cable != nil { return .cable }
+        if receiverSave != nil, case .connected = receiverState { return .receiver }
+        return nil
+    }
+
+    /// Whether «Aplicar» can save the lighting now, over `saveLink`.
+    var saveAvailability: CableSaveAvailability {
+        if saveBusy { return .saving }
+        return switch saveLink {
+        case .cable?: cable?.saveAvailability ?? .needsKeyboard
+        case .receiver?: receiverSave?.saveAvailability ?? .needsKeyboard
+        case nil: .needsKeyboard
+        }
+    }
+
+    /// Whether «Aplicar» can save the per-key colours now: by cable only.
+    var perKeySaveAvailability: CableSaveAvailability {
+        if saveBusy { return .saving }
+        return cable?.perKeySaveAvailability ?? .needsCable
+    }
+
+    /// The first save over `saveLink` of this run asks first.
+    var saveNeedsConfirmation: Bool { saveLink == .receiver ? !receiverSaveConfirmed : !cableSaveConfirmed }
+
+    func confirmSaves() {
+        if saveLink == .receiver { receiverSaveConfirmed = true } else { cableSaveConfirmed = true }
+    }
 
     /// The battery of whichever link `state` shows.
     var currentBattery: BatteryStatus? {
@@ -148,28 +190,44 @@ final class AppModel {
     /// is on another effect (`CableConnection.applyPerKey`). `beforeSending` runs once the save
     /// is marked busy and before the first cable send (it stops the receiver preview).
     func applyPerKey(_ colors: PerKeyColors, beforeSending: @MainActor () async -> Void) async {
-        guard let cable, cable.perKeySaveAvailability == .ready else { return }
-        cableResult = nil
+        guard let cable, perKeySaveAvailability == .ready else { return }
+        saveResult = nil
         guard let outcome = await cable.applyPerKey(colors, beforeSending: beforeSending) else { return }
-        finishSave(outcome, on: cable)
+        finishSave(outcome, via: .cable, current: cable === self.cable)
     }
 
-    /// Saves the lighting by cable: backup, write, reread and compare (`CableConnection`).
+    /// Saves the lighting over `saveLink` (the cable if one is open): backup, write, reread and
+    /// compare (`CableConnection`, `ReceiverConnection`).
     func applyLighting(_ change: LightingChange, color: KeyColor?,
                        beforeSending: @MainActor () async -> Void) async {
-        guard let cable, cable.saveAvailability == .ready else { return }
-        cableResult = nil
-        guard let outcome = await cable.applyLighting(change, color: color, beforeSending: beforeSending) else { return }
-        finishSave(outcome, on: cable)
+        guard saveAvailability == .ready else { return }
+        switch saveLink {
+        case .cable?:
+            guard let cable else { return }
+            saveResult = nil
+            guard let outcome = await cable.applyLighting(change, color: color, beforeSending: beforeSending)
+            else { return }
+            finishSave(outcome, via: .cable, current: cable === self.cable)
+        case .receiver?:
+            guard let receiverSave else { return }
+            saveResult = nil
+            // Counted as a request of this connection: no identify retry or poll meanwhile.
+            guard let outcome = await tracked({
+                await receiverSave.applyLighting(change, color: color, beforeSending: beforeSending)
+            }) else { return }
+            finishSave(outcome, via: .receiver, current: receiverSave === self.receiverSave)
+        case nil:
+            return
+        }
     }
 
-    /// The result is shown even if the cable went away meanwhile (it says where the backup is);
+    /// The result is shown even if the link went away meanwhile (it says where the backup is);
     /// the window starts again from the keyboard only after a save on the connection it shows.
-    private func finishSave(_ outcome: CableSaveOutcome, on connection: CableConnection) {
-        if !outcome.isError, connection === cable { cableSaves += 1 }
-        cableResult = outcome.text
-        cableResultIsError = outcome.isError
-        lastCableSave = "\(Self.timestamp()) · \(outcome.summary)"
+    private func finishSave(_ outcome: CableSaveOutcome, via link: SaveLink, current: Bool) {
+        if !outcome.isError, current { confirmedSaves += 1 }
+        saveResult = outcome.text
+        saveResultIsError = outcome.isError
+        lastSave = "\(Self.timestamp()) · \(link == .cable ? "por cable" : "por el receptor") · \(outcome.summary)"
     }
 
     private static func timestamp() -> String {
@@ -322,7 +380,9 @@ final class AppModel {
         session = nil
         identity = nil
         battery = nil
-        lighting = nil
+        receiverLighting = nil
+        receiverSave?.close()
+        receiverSave = nil
         receiverMessage.set(nil)
         receiverID = nil
         awaitingIdentity = false
@@ -446,7 +506,8 @@ final class AppModel {
         lastAttempt = Date()
     }
 
-    /// Battery, lighting summary and, if due, the automatic backup. Only for known models.
+    /// Battery, lighting (with the palettes, for a model that can be saved) and, if due, the
+    /// automatic backup. Only for known models.
     private func loadInitial(_ session: KeyboardSession, _ current: Int, _ identity: Identity,
                              _ model: KeyboardModel) async {
         if let status = await attempt(current, fromBattery: true, { try await session.readBattery() }),
@@ -454,11 +515,21 @@ final class AppModel {
             apply(status)
         }
         guard current == generation else { return }
-        let block = await attempt(current) { try await session.readBlock(.lighting) }
+        let saving = receiverConnection(session, model)
+        let block: [UInt8]?
+        if saving.writable {
+            await saving.round(rereading: true)  // it may have changed while the keyboard slept
+            block = saving.block
+        } else {
+            block = await attempt(current) { try await session.readBlock(.lighting) }
+            guard current == generation else { return }
+            receiverLighting = block.flatMap { LightingSummary.parse($0) }
+        }
         guard current == generation else { return }
-        lighting = block.flatMap { LightingSummary.parse($0) }
-        // By the receiver's own backups: the ones made before each save by cable do not count.
-        let latest = BackupStore(root: BackupStore.defaultRoot).latestDate(channel: .receiver)
+        // By the receiver's own full backups: the ones made before each save, by cable or over
+        // the receiver, do not count.
+        let latest = BackupStore(root: BackupStore.defaultRoot)
+            .latestDate(channel: .receiver, holding: ["keymap-0", "keymap-1", "macros"])
         guard BackupSchedule.isDue(latest: latest, now: Date()) else {
             return
         }
@@ -468,6 +539,16 @@ final class AppModel {
         } catch {
             fail(error, current, surfaceSoftErrors: true)
         }
+    }
+
+    /// The saving side of this receiver connection, for `model` (kept while the model stays).
+    private func receiverConnection(_ session: KeyboardSession, _ model: KeyboardModel) -> ReceiverConnection {
+        if let receiverSave, receiverSave.model == model { return receiverSave }
+        receiverSave?.close()
+        let writer = ReceiverLightingWriter(link: session, backups: BackupStore(root: BackupStore.defaultRoot))
+        let connection = ReceiverConnection(model: model, link: writer)
+        receiverSave = connection
+        return connection
     }
 
     private func performBackup(_ session: KeyboardSession, _ current: Int, _ identity: Identity,
@@ -503,6 +584,10 @@ final class AppModel {
             switch receiverState {
             case .connected:
                 await pollBattery(session, current)
+                // The lighting for saving, if it could not be read yet (or a save left it unknown).
+                if current == generation, let receiverSave, receiverSave.lighting == nil, receiverState != .keyboardAsleep {
+                    await tracked { await receiverSave.round() }
+                }
             case .keyboardAsleep:
                 if AsleepRetry.shouldRetry(frameSeen: false, lastAttempt: lastAttempt, now: Date()) {
                     await identifyAndLoad(session, current)
@@ -548,7 +633,8 @@ final class AppModel {
         } catch SessionError.noResponse {
             guard current == generation, KeyboardProbe.isAsleep(probeNoResponse: true) else { return }
             battery = nil
-            lighting = nil
+            receiverLighting = nil
+            receiverSave?.forget()
             receiverMessage.set(nil)
             receiverState = .keyboardAsleep
         } catch SessionError.userTyping, SessionError.deviceError {
