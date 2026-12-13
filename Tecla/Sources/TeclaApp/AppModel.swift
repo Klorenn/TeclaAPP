@@ -68,6 +68,9 @@ final class AppModel {
     @ObservationIgnored private var identifyRetriesLeft = 0
     @ObservationIgnored private var identifyRetryPending = false
     @ObservationIgnored private var lastAttempt = Date.distantPast
+    /// When the keyboard last said it woke, until an identify answers to it.
+    @ObservationIgnored private var wakeNoticeAt: Date?
+    @ObservationIgnored private var wakeRetryScheduled = false
     @ObservationIgnored private var alertPolicy = BatteryAlertPolicy()
     @ObservationIgnored private var diagnosticsLog = DiagnosticsLog()
     @ObservationIgnored private let presenceWatcher = IOKitPresenceWatcher()
@@ -424,6 +427,8 @@ final class AppModel {
         requestsInFlight = 0
         frameSinceLastPoll = false
         identifyRetryPending = false
+        wakeNoticeAt = nil
+        wakeRetryScheduled = false
         receiverState = .noReceiver
     }
 
@@ -440,16 +445,43 @@ final class AppModel {
         switch event {
         case .battery(let status):
             apply(status)
-        case .frame:
+        case .frame(let raw):
             frameSinceLastPoll = true
-            let waiting = receiverState == .keyboardAsleep || (receiverState == .connecting && identifyRetryPending)
-            if waiting, requestsInFlight == 0,
+            if ConnectionNotice(raw) == .online, receiverState == .keyboardAsleep || receiverState == .connecting {
+                wakeNoticeAt = Date()
+            }
+            if waitingForKeyboard, requestsInFlight == 0,
                AsleepRetry.shouldRetry(frameSeen: true, lastAttempt: lastAttempt, now: Date()) {
+                wakeNoticeAt = nil
                 sessionTasks.append(Task { await identifyAndLoad(session, current) })
+            } else if waitingForKeyboard {
+                retryAfterWakeNotice(session, current)
             }
         case .sent:
             break
         }
+    }
+
+    /// Asleep, or between the first identify and its one retry.
+    private var waitingForKeyboard: Bool {
+        receiverState == .keyboardAsleep || (receiverState == .connecting && identifyRetryPending)
+    }
+
+    /// The keyboard said it woke (`ConnectionNotice.online`) too soon after the last identify for
+    /// `AsleepRetry` to allow another: one identify once its cooldown has passed. Each notice
+    /// earns one, so late replies cannot start a loop.
+    private func retryAfterWakeNotice(_ session: KeyboardSession, _ current: Int) {
+        guard wakeNoticeAt != nil, !wakeRetryScheduled else { return }
+        wakeNoticeAt = nil
+        wakeRetryScheduled = true
+        let delay = AsleepRetry.wakeRetryDelay(lastAttempt: lastAttempt, now: Date())
+        sessionTasks.append(Task { [weak self] in
+            do { try await Task.sleep(for: .seconds(delay + 0.2)) } catch { return }
+            guard let self, current == self.generation else { return }
+            self.wakeRetryScheduled = false
+            guard self.waitingForKeyboard else { return }
+            await self.identifyAndLoad(session, current)
+        })
     }
 
     private func apply(_ status: BatteryStatus) {
@@ -509,6 +541,7 @@ final class AppModel {
         do {
             let identity = try await session.identify()
             guard current == generation else { return }
+            wakeNoticeAt = nil
             awaitingIdentity = false
             receiverMessage.set(nil)
             self.identity = identity
@@ -523,6 +556,8 @@ final class AppModel {
             awaitingIdentity = false
             receiverMessage.set(nil)
             receiverState = .keyboardAsleep
+            // It woke while this identify waited (its reply came too late): ask once more.
+            retryAfterWakeNotice(session, current)
         } catch {
             fail(error, current)
             // First identify interrupted: one retry after 30 s, or sooner on a frame.

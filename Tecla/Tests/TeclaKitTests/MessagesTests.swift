@@ -1,3 +1,4 @@
+import Foundation
 import Testing
 @testable import TeclaKit
 
@@ -54,6 +55,27 @@ private func notice(_ head: [UInt8]) -> ReceiverFrame {
             == BatteryStatus(percent: 1, isCharging: true, isFull: false))
     #expect(BatteryStatus.fromNotice(notice([0x13,0x0A,0x01,0x00,0x04,0x02,0x02,0x00]))
             == BatteryStatus(percent: 2, isCharging: false, isFull: false))
+}
+/// The type-02 notice as the keyboard's connection to the receiver (the HUB's «online»).
+@Test func connectionNotices() {
+    func raw(_ head: [UInt8]) -> [UInt8] {
+        var raw = head + Array(repeating: 0, count: 19 - head.count)
+        raw.append(ReceiverFrame.checksum(raw[0..<19]))
+        return raw
+    }
+    #expect(ConnectionNotice(raw([0x13,0x0A,0x01,0x00,0x04,0x02,0x01,0x00])) == .online)
+    #expect(ConnectionNotice(raw([0x13,0x0A,0x01,0x00,0x04,0x02,0x00,0x00])) == .offline)
+    #expect(ConnectionNotice(raw([0x13,0x0A,0x01,0x00,0x04,0x02,0x58,0x10])) == nil)   // a battery level
+    #expect(ConnectionNotice(raw([0x13,0x0A,0x01,0x00,0x04,0x05,0x5F,0x01])) == nil)   // another type
+    #expect(ConnectionNotice(raw([0x13,0x05,0x01,0x00,0x0A,0x03,0x00,0x00])) == nil)   // a reply
+    #expect(ConnectionNotice([0x13, 0x0A]) == nil)
+}
+/// A wake notice inside the cooldown is answered once the cooldown has passed, not dropped.
+@Test func wakeNoticeRetriesAfterTheCooldown() {
+    let attempt = Date(timeIntervalSince1970: 1_800_000_000)
+    #expect(AsleepRetry.wakeRetryDelay(lastAttempt: attempt, now: attempt.addingTimeInterval(1)) == 4)
+    #expect(AsleepRetry.wakeRetryDelay(lastAttempt: attempt, now: attempt.addingTimeInterval(5)) == 0)
+    #expect(AsleepRetry.wakeRetryDelay(lastAttempt: attempt, now: attempt.addingTimeInterval(60)) == 0)
 }
 @Test func requests() {
     #expect(Request.identity.encoded() == frame([0x13,0x05,0x01,0x00,0x00], sum: 0x19))

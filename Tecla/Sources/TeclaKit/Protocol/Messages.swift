@@ -51,6 +51,20 @@ public struct BatteryStatus: Equatable, Sendable {
     }
 }
 
+/// The keyboard's connection to its receiver, from the unsolicited type-02 notice
+/// (`0A 01 00 04 02 01 00` when it wakes, `… 02 00 00` when it sleeps): what the official HUB
+/// reads as «online» (`deviceStatus` case 1). `nil` for any other frame, a battery level included.
+public enum ConnectionNotice: Equatable, Sendable {
+    case online, offline
+
+    public init?(_ raw: [UInt8]) {
+        guard let f = ReceiverFrame(decoding: raw), f.command == 0x0A, f.total == 0x01, f.index == 0x00, f.sub == 0,
+              f.length == 4, f.payload.count >= 3, f.payload[0] == 0x02, f.payload[1] <= 1, f.payload[2] == 0
+        else { return nil }
+        self = f.payload[1] == 1 ? .online : .offline
+    }
+}
+
 public enum Block: String, CaseIterable, Sendable {
     case keymap, perKeyRGB, macros, lighting, palettes
 

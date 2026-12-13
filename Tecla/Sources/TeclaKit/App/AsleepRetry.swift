@@ -11,4 +11,12 @@ public enum AsleepRetry {
         let elapsed = now.timeIntervalSince(lastAttempt)
         return (frameSeen && elapsed >= frameCooldown) || elapsed >= interval
     }
+
+    /// The keyboard said it woke (`ConnectionNotice.online`) while Tecla took it for asleep: how
+    /// long to wait before the one `identify()` that notice earns, so it still falls at least
+    /// `frameCooldown` after the last attempt. A notice inside the cooldown is not lost: without
+    /// this the keyboard stayed «dormido» for up to `interval` after waking.
+    public static func wakeRetryDelay(lastAttempt: Date, now: Date) -> TimeInterval {
+        max(0, frameCooldown - now.timeIntervalSince(lastAttempt))
+    }
 }
