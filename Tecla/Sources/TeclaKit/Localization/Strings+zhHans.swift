@@ -285,5 +285,17 @@ extension Strings {
         "Modelo desconocido (código %@): por seguridad solo se permite identificarlo.": "未知型号（代码 %@）：出于安全考虑，只允许识别。",
         "No llegó ningún aviso de batería en 10 s.": "10秒内未收到电池通知。",
         "%@, cargando": "%@，正在充电",
+        // Other brands
+        "Teclado %@": "%@ 键盘",
+        "Teclado %@ (%@)": "%@ 键盘（%@）",
+        "Teclado (%@:%@)": "键盘（%@:%@）",
+        "Receptor %@": "%@ 接收器",
+        "Bluetooth": "蓝牙",
+        "USB": "USB",
+        "%@ · solo reconocido": "%@ · 仅识别",
+        "Otros teclados conectados": "其他已连接的键盘",
+        "Marca desconocida": "未知品牌",
+        "Tecla aún no puede cambiar las luces de este teclado": "Tecla 暂时无法更改此键盘的灯光",
+        "%@ está conectado y Tecla lo reconoce, pero de momento solo puede cambiar las luces de los teclados AULA compatibles.": "%@ 已连接，Tecla 能识别它，但目前只能更改受支持的 AULA 键盘的灯光。",
     ]
 }

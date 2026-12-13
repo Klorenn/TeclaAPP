@@ -145,9 +145,14 @@ private func hex<T: FixedWidthInteger>(_ value: Any?) -> T? {
 
 @Test func presenceWatcherMatchesByIDsAndNeverOpens() throws {
     let matching = IOKitPresenceWatcher.matching
-    #expect(matching.count == 74)
-    #expect(matching.first == ["VendorID": 0x1CA5, "ProductID": 0x0407])
+    // Keyboard and mouse collections, AULA's 74 pairs and the 114 of `KnownKeyboards`.
+    #expect(matching.count == 2 + 74 + 114)
+    #expect(Array(matching.prefix(3)) == [["DeviceUsagePage": 0x01, "DeviceUsage": 0x06],
+                                          ["DeviceUsagePage": 0x01, "DeviceUsage": 0x02],
+                                          ["VendorID": 0x1CA5, "ProductID": 0x0407]])
+    #expect(matching.contains(["VendorID": 0x046D, "ProductID": 0xC33E]))
     #expect(!matching.contains { $0["VendorID"] == 0x3554 && $0["ProductID"] == 0xFA09 })
+    #expect(!matching.contains { $0["VendorID"] == 0x258A && $0["ProductID"] == 0x010C })
     // Recognition only: the watcher has no call that opens a device or the manager.
     let source = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()

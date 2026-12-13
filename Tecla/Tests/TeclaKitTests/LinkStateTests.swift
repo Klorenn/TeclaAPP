@@ -30,10 +30,10 @@ private let hero = RecognizedKeyboard(vendorID: 0x258A, productID: 0x010C, produ
 @Test func recognisedOnlyWithoutReceiverOrCable() {
     #expect(KeyboardState.combined(receiver: .noReceiver, receiverSeen: false, cablePlugged: false, cableOpen: false,
                                    cablePermissionDenied: false, cableModel: nil, recognized: hero)
-            == .recognized("AULA HERO 68 HE", wireless: false))
+            == .recognized(hero))
     #expect(KeyboardState.combined(receiver: .noPermission, receiverSeen: false, cablePlugged: false, cableOpen: false,
                                    cablePermissionDenied: false, cableModel: nil, recognized: hero)
-            == .recognized("AULA HERO 68 HE", wireless: false))
+            == .recognized(hero))
     #expect(KeyboardState.combined(receiver: .noPermission, receiverSeen: true, cablePlugged: false, cableOpen: false,
                                    cablePermissionDenied: false, cableModel: nil, recognized: hero) == .noPermission)
     #expect(KeyboardState.combined(receiver: .keyboardAsleep, receiverSeen: true, cablePlugged: false, cableOpen: false,
@@ -60,4 +60,17 @@ private let hero = RecognizedKeyboard(vendorID: 0x258A, productID: 0x010C, produ
     #expect(message.text == "y")
     message.set(nil)
     #expect(message.text == nil)
+}
+
+/// Another brand's keyboard shows like an AULA one Tecla only recognises: while there is no
+/// receiver or cable. An AULA keyboard on the receiver or the cable stays first.
+@Test func otherBrandShowsOnlyWithoutAnAulaLink() {
+    let g915 = RecognizedKeyboard(vendorID: 0x046D, productID: 0xC33E, product: "G915", name: "Logitech G915",
+                                  link: .bluetooth, brand: .logitech, source: .catalog)
+    #expect(KeyboardState.combined(receiver: .noReceiver, receiverSeen: false, cablePlugged: false, cableOpen: false,
+                                   cablePermissionDenied: false, cableModel: nil, recognized: g915) == .recognized(g915))
+    #expect(KeyboardState.combined(receiver: .connected(.f75), receiverSeen: true, cablePlugged: false, cableOpen: false,
+                                   cablePermissionDenied: false, cableModel: nil, recognized: g915) == .connected(.f75))
+    #expect(KeyboardState.combined(receiver: .noReceiver, receiverSeen: false, cablePlugged: true, cableOpen: true,
+                                   cablePermissionDenied: false, cableModel: .f99Pro, recognized: g915) == .cable(.f99Pro))
 }

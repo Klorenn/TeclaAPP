@@ -48,23 +48,55 @@ public enum AulaMatch: Sendable, Equatable {
     case unknown
 }
 
-/// An AULA keyboard that is plugged in and recognised from its IOKit properties alone, never
-/// opened. `IOKitPresenceWatcher` reports these.
+/// A keyboard that is plugged in and recognised from its IOKit properties alone, never
+/// opened: AULA's (`AulaCatalog`) or another brand's (`KnownKeyboards`). `IOKitPresenceWatcher`
+/// reports these.
 public struct RecognizedKeyboard: Sendable, Hashable {
+    /// Where the name comes from.
+    public enum Source: Sendable, Hashable {
+        /// AULA's own table (`AulaCatalog`).
+        case aula
+        /// A VID:PID of `KnownKeyboards`: a model, a receiver, or a chip many brands share.
+        case catalog
+        /// A brand's own vendor ID (`KnownKeyboards.vendorBrands`), with the product name.
+        case vendor
+        /// Any other keyboard, by its product name.
+        case generic
+    }
+
     public let vendorID: UInt16
     public let productID: UInt16
     public let product: String?
-    /// «AULA HERO 68 HE», or «Teclado AULA (372E:103E)» when the catalog cannot tell.
+    /// «AULA HERO 68 HE», «Teclado AULA (372E:103E)», «Logitech G915», «Teclado SinoWealth
+    /// (Gaming Keyboard)»…
     public let name: String
-    public let wireless: Bool
+    public let link: KeyboardLink
+    /// `nil` when nothing says it: never guessed.
+    public let brand: KeyboardBrand?
+    public let source: Source
 
+    /// An AULA keyboard of `AulaCatalog`: by its cable, or a wireless receiver.
     public init(vendorID: UInt16, productID: UInt16, product: String?, name: String, wireless: Bool) {
+        self.init(vendorID: vendorID, productID: productID, product: product, name: name,
+                  link: wireless ? .receiver : .cable, brand: .aula, source: .aula)
+    }
+
+    public init(vendorID: UInt16, productID: UInt16, product: String?, name: String, link: KeyboardLink,
+                brand: KeyboardBrand?, source: Source) {
         self.vendorID = vendorID
         self.productID = productID
         self.product = product
         self.name = name
-        self.wireless = wireless
+        self.link = link
+        self.brand = brand
+        self.source = source
     }
+
+    /// A receiver or Bluetooth.
+    public var wireless: Bool { link == .receiver || link == .bluetooth }
+
+    /// From AULA's own table; anything else is another brand's.
+    public var isAula: Bool { source == .aula }
 
     /// One entry per keyboard, in order of first appearance: each shows up as several HID
     /// interfaces with the same IDs and product name.

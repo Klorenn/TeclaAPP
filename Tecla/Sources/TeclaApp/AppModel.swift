@@ -40,7 +40,7 @@ final class AppModel {
     private(set) var cableSaves = 0
     /// The user confirmed the first save of this run.
     var cableSaveConfirmed = false
-    /// AULA keyboards Tecla recognises but cannot configure (`IOKitPresenceWatcher`, never opened).
+    /// Keyboards Tecla recognises but cannot configure, AULA's first (`IOKitPresenceWatcher`, never opened).
     private(set) var recognizedKeyboards: [RecognizedKeyboard] = []
     /// The time the battery texts are written for (menu and `estado.txt`): moved at every
     /// reading and every minute, so «cargando desde hace…» and the countdown keep up.

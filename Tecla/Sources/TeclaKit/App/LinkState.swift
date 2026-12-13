@@ -13,7 +13,7 @@ extension KeyboardState {
         }
         guard cablePlugged else {
             if let recognized, receiver == .noReceiver || (receiver == .noPermission && !receiverSeen) {
-                return .recognized(recognized.name, wireless: recognized.wireless)
+                return .recognized(recognized)
             }
             return receiver
         }

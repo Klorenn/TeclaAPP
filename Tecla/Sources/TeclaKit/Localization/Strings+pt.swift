@@ -285,5 +285,17 @@ extension Strings {
         "Modelo desconocido (código %@): por seguridad solo se permite identificarlo.": "Modelo desconhecido (código %@): por segurança, só é permitido identificá-lo.",
         "No llegó ningún aviso de batería en 10 s.": "Nenhum aviso de bateria chegou em 10 s.",
         "%@, cargando": "%@, carregando",
+        // Other brands
+        "Teclado %@": "Teclado %@",
+        "Teclado %@ (%@)": "Teclado %@ (%@)",
+        "Teclado (%@:%@)": "Teclado (%@:%@)",
+        "Receptor %@": "Receptor %@",
+        "Bluetooth": "Bluetooth",
+        "USB": "USB",
+        "%@ · solo reconocido": "%@ · apenas reconhecido",
+        "Otros teclados conectados": "Outros teclados conectados",
+        "Marca desconocida": "Marca desconhecida",
+        "Tecla aún no puede cambiar las luces de este teclado": "O Tecla ainda não pode mudar as luzes deste teclado",
+        "%@ está conectado y Tecla lo reconoce, pero de momento solo puede cambiar las luces de los teclados AULA compatibles.": "%@ está conectado e o Tecla o reconhece, mas por enquanto só pode mudar as luzes dos teclados AULA compatíveis.",
     ]
 }

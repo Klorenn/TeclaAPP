@@ -77,7 +77,7 @@ struct SettingsWindow: View {
                 StatusHeader(state: model.state, battery: model.currentBattery, message: model.currentMessage,
                              estimate: model.batteryEstimate)
                 Divider()
-                detail
+                content
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
             .id(language)
@@ -107,6 +107,16 @@ struct SettingsWindow: View {
             applyPerKey: { [model, preview] colors in
                 await model.applyPerKey(colors) { await preview.stopAndWait() }
             })
+    }
+
+    /// The section, or for «Iluminación» with another brand's keyboard in the header, why there
+    /// is no editor.
+    @ViewBuilder private var content: some View {
+        if section == .lighting, case .recognized(let keyboard) = model.state, !keyboard.isAula {
+            OtherBrandLightingNote(keyboard: keyboard)
+        } else {
+            detail
+        }
     }
 
     @ViewBuilder private var detail: some View {
@@ -177,7 +187,7 @@ struct StatusHeader: View {
         case .noReceiver: tr("Sin receptor")
         case .cable(let model): model?.displayName ?? tr("Conectado por cable")
         case .noPermission: tr("Falta permiso de Monitorización de entrada")
-        case .recognized(let name, _): name
+        case .recognized(let keyboard): keyboard.name
         }
     }
 
@@ -188,9 +198,11 @@ struct StatusHeader: View {
         case .noReceiver: tr("Conecta el receptor 2.4G del teclado")
         case .cable(let model): model == nil ? tr("Cable USB · identificando el teclado…") : tr("Cable USB")
         case .noPermission: tr("Ajustes del Sistema → Privacidad y seguridad → Monitorización de entrada")
-        case .recognized(_, let wireless):
-            wireless ? tr("Receptor inalámbrico · reconocido · Tecla aún no puede configurarlo")
-                     : tr("Cable USB · reconocido · Tecla aún no puede configurarlo")
+        case .recognized(let keyboard) where keyboard.isAula:
+            keyboard.wireless ? tr("Receptor inalámbrico · reconocido · Tecla aún no puede configurarlo")
+                              : tr("Cable USB · reconocido · Tecla aún no puede configurarlo")
+        case .recognized(let keyboard):
+            tr("%@ · reconocido · Tecla aún no puede configurarlo", keyboard.link.label)
         }
     }
 }

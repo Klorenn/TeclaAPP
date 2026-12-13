@@ -117,15 +117,16 @@ private let translated: [AppLanguage] = [.en, .pt, .zhHans, .ja]
 /// Words that are the same in Spanish and the language; nothing else may be left as the key.
 private let sameAsSpanish: [AppLanguage: Set<String>] = [
     .en: ["Tab", "Fn", "General", "Macros", "Color", "Multicolor", "Firmware", "Cable", "Cable: %@",
-          "%@ · firmware %@", "Firmware: %@", "Error: %@", "%ld min", "%ld h %ld min"],
+          "%@ · firmware %@", "Firmware: %@", "Error: %@", "%ld min", "%ld h %ld min", "Bluetooth", "USB"],
     .pt: ["Tab", "Fn", "Macros", "Teclas", "Teclado", "Diagnóstico", "Aplicar", "Cancelar", "Continuar",
           "Personalizado", "Estático", "Verde", "Turquesa", "Azul", "Sistema", "Claro", "Idioma", "Modelo",
           "Código", "Firmware", "Modelo: %@", "Código: %@", "Firmware: %@", "Receptor: %@", "Receptor 2.4G",
           "%@ · receptor 2.4G", "%@ · firmware %@", "Código %@ · firmware %@", "Tecla · diagnóstico",
           "Automática (detectada: %@)", "Teclado AULA (%@:%@)", "Aviso: %@", "enviado: %@", "%ld de %ld",
-          "Pintar", "%ld min", "%ld h %ld min", "menos de 1 h", "menos de 1 hora"],
-    .zhHans: ["Tab", "Fn"],
-    .ja: ["Tab", "Fn"],
+          "Pintar", "%ld min", "%ld h %ld min", "menos de 1 h", "menos de 1 hora", "Teclado %@", "Teclado %@ (%@)",
+          "Teclado (%@:%@)", "Receptor %@", "Bluetooth", "USB"],
+    .zhHans: ["Tab", "Fn", "USB"],
+    .ja: ["Tab", "Fn", "Bluetooth", "USB"],
 ]
 
 @Test func noValueIsEmptyOrLeftInSpanish() throws {

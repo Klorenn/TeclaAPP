@@ -285,5 +285,17 @@ extension Strings {
         "Modelo desconocido (código %@): por seguridad solo se permite identificarlo.": "不明なモデル（コード %@）：安全のため、識別のみ許可されています。",
         "No llegó ningún aviso de batería en 10 s.": "10秒以内にバッテリー通知が届きませんでした。",
         "%@, cargando": "%@、充電中",
+        // Other brands
+        "Teclado %@": "%@キーボード",
+        "Teclado %@ (%@)": "%@キーボード（%@）",
+        "Teclado (%@:%@)": "キーボード（%@:%@）",
+        "Receptor %@": "%@レシーバー",
+        "Bluetooth": "Bluetooth",
+        "USB": "USB",
+        "%@ · solo reconocido": "%@ · 認識のみ",
+        "Otros teclados conectados": "接続中のほかのキーボード",
+        "Marca desconocida": "不明なブランド",
+        "Tecla aún no puede cambiar las luces de este teclado": "Teclaではまだこのキーボードのライトを変更できません",
+        "%@ está conectado y Tecla lo reconoce, pero de momento solo puede cambiar las luces de los teclados AULA compatibles.": "%@は接続されていてTeclaが認識していますが、現在ライトを変更できるのは対応するAULAキーボードだけです。",
     ]
 }
