@@ -12,6 +12,8 @@ public enum ErrorText {
         case let error as CableSafetyError: blocked(reason(error))
         case let error as ReceiverSaveError: message(for: error)
         case let error as KeymapError: message(for: error)
+        case let error as MacroError: message(for: error)
+        case RestoreError.otherKeyboard: tr("La copia es de otro teclado. No se ha escrito nada.")
         case AppError.notIdentified: tr("Todavía no se ha identificado el teclado.")
         case AppError.unknownModel: tr("Modelo desconocido: no se hacen copias.")
         case is CancellationError: tr("Operación cancelada.")
@@ -71,6 +73,22 @@ public enum ErrorText {
         case .nothingToChange: tr("Ya estaba así; no se envió nada")
         case .implausibleBlock:
             tr("El mapa de teclas leído no se parece al de este teclado (teclas vacías o Fn distintas del mapa original). No se ha escrito nada.")
+        }
+    }
+
+    static func message(for error: MacroError) -> String {
+        switch error {
+        case .badName:
+            tr("El nombre de una macro lleva de 1 a 8 caracteres sin acentos y no se repite en otra macro. No se ha escrito nada.")
+        case .tooManyMacros: tr("Caben 4 macros como mucho. No se ha escrito nada.")
+        case .tooLong(let used): tr("Las macros ocupan %ld bytes y, por ahora, caben 126. No se ha escrito nada.", used)
+        case .badEvent(let index):
+            tr("El paso %ld de la macro no se puede guardar (espera de 10 a 1048575 ms y una tecla conocida). No se ha escrito nada.",
+               index + 1)
+        case .unbalanced: tr("En una macro, cada tecla pulsada se suelta después, y solo una vez. No se ha escrito nada.")
+        case .unreadablePage: tr("Este teclado tiene macros que Tecla no sabe leer. No las tocará. No se ha escrito nada.")
+        case .inUse(let index): tr("Una tecla usa la macro %ld. Cambia esa tecla antes. No se ha escrito nada.", index + 1)
+        case .notLast: tr("Solo se puede borrar la última macro. No se ha escrito nada.")
         }
     }
 
