@@ -373,7 +373,7 @@ struct KeysView: View {
         case .reading: tr("Leyendo las teclas del teclado por el cable…")
         case .unsupported: tr("Este modelo no admite cambiar teclas por cable")
         case .referenceUnusable: save.referenceProblem ?? save.availability.note(via: .cable)
-        case .saving, .identifying: save.availability.note(via: .cable)
+        case .saving, .identifying, .macrosUnreadable: save.availability.note(via: .cable)
         }
     }
 
