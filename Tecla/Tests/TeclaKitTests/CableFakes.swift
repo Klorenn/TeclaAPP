@@ -28,7 +28,7 @@ final class VirtualClock: CableClock, @unchecked Sendable {
 /// An F99 Pro on its cable, in memory: answers each GET from the SET before it, applies the
 /// writes it gets (unless told not to), and logs every call with the virtual time and how
 /// many backup folders existed at that moment. It starts with the real lighting block, palette,
-/// per-key colours and keymap (docs/datos-reales).
+/// per-key colours and keymap (docs/datos-reales), and an empty macro page (PTM §G.4).
 final class FakeCableTransport: CableTransport, @unchecked Sendable {
     enum Call: Equatable, CustomStringConvertible {
         case set(UInt8), get
@@ -60,11 +60,22 @@ final class FakeCableTransport: CableTransport, @unchecked Sendable {
     var palette: [UInt8]
     /// 378 bytes, planes R G B (0x86 / 0x06).
     var perKey: [UInt8]
-    /// 504 bytes of layer 0 (0x83).
+    /// 504 bytes of layer 0 (0x83, written by 0x03).
     var keymap: [UInt8]
+    /// Data bytes the 0x83 reply carries after the 504 of the keymap (PTM §C.2, §I.1).
+    var keymapExtra: [UInt8] = []
+    /// Frame bytes 512–517 of the last 0x03.
+    var keymapTailWritten: [UInt8]?
+    /// The 512-byte macro page (0x85, written by 0x05).
+    var macros = [UInt8](repeating: 0, count: 512)
+    /// Like the F75 the community measured (PTM §D.14): every 0x05 is stored with `5A A5` at page
+    /// bytes 126–127.
+    var stampsMarker = false
+    /// A SET of this command throws this (the cable drops as it leaves).
+    var failSet: [UInt8: any Error] = [:]
     /// The device takes the writes but keeps its old bytes (a failed save).
     var ignoresWrites = false
-    /// Changes one byte of what it stores for a 0x04, a 0x0A or a 0x06 (a corrupted save).
+    /// Changes one byte of what it stores for a 0x04, a 0x0A, a 0x06, a 0x03 or a 0x05 (a corrupted save).
     var corruptsWrite: UInt8?
     /// Raw GET reply after a SET of this command, instead of the normal answer.
     var replyOverride: [UInt8: [UInt8]] = [:]
@@ -72,7 +83,7 @@ final class FakeCableTransport: CableTransport, @unchecked Sendable {
     var longReplies = false
     /// What a GET answers after this SET command, as an error.
     var failGet: [UInt8: any Error] = [:]
-    /// Every GET after the first write (0x04, 0x0A or 0x06) throws this (the keyboard stops
+    /// Every GET after the first write (0x04, 0x0A, 0x06, 0x03 or 0x05) throws this (the keyboard stops
     /// answering mid-save).
     var failGetsAfterWrite: (any Error)?
     /// Virtual time each SET and GET takes.
@@ -100,11 +111,17 @@ final class FakeCableTransport: CableTransport, @unchecked Sendable {
 
     func setFeature(_ bytes: [UInt8]) async throws {
         await gate?(.set(bytes[1]))
+        let refusal: (any Error)? = lock.withLock {
+            guard let error = failSet[bytes[1]] else { return nil }
+            _entries.append(Entry(call: .set(bytes[1]), at: clock.now(), backups: backupCount()))
+            return error
+        }
+        if let refusal { throw refusal }
         lock.withLock {
             _frames.append(bytes)
             _entries.append(Entry(call: .set(bytes[1]), at: clock.now(), backups: backupCount()))
             lastSet = bytes
-            if [0x04, 0x0A, 0x06].contains(bytes[1]) { wrote = true }
+            if [0x04, 0x0A, 0x06, 0x03, 0x05].contains(bytes[1]) { wrote = true }
             guard !ignoresWrites else { return }
             if bytes[1] == 0x04 {
                 block = Array(bytes[8..<136])
@@ -117,6 +134,19 @@ final class FakeCableTransport: CableTransport, @unchecked Sendable {
             if bytes[1] == 0x06 {
                 perKey = Array(bytes[8..<386])
                 if corruptsWrite == 0x06 { perKey[300] ^= 0x01 }
+            }
+            if bytes[1] == 0x03 {
+                keymap = Array(bytes[8..<512])
+                keymapTailWritten = Array(bytes[512..<518])
+                if corruptsWrite == 0x03 { keymap[200] ^= 0x01 }
+            }
+            if bytes[1] == 0x05 {
+                macros = Array(bytes[8..<520])
+                if corruptsWrite == 0x05 { macros[300] ^= 0x01 }
+                if stampsMarker {
+                    macros[126] = 0x5A
+                    macros[127] = 0xA5
+                }
             }
         }
         clock.advance(by: latency)
@@ -137,7 +167,8 @@ final class FakeCableTransport: CableTransport, @unchecked Sendable {
             case 0x84: block
             case 0x8A: palette
             case 0x86: perKey
-            case 0x83: keymap
+            case 0x83: keymap + keymapExtra
+            case 0x85: macros
             default: []
             }
             var reply = [0x06] + Array(set[1..<8]) + data

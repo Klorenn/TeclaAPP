@@ -194,7 +194,7 @@ private let keyWithoutWords: Set<String> = ["%ld %%", "Cable USB"]
 private let sameAsSpanish: [AppLanguage: Set<String>] = [
     .en: ["Tab", "Fn", "General", "Macros", "Color", "Multicolor", "Firmware", "Cable", "Cable: %@",
           "%@ · firmware %@", "Firmware: %@", "Error: %@", "%ld min", "%ld h %ld min", "Bluetooth", "USB",
-          "%@ (experimental)"],
+          "%@ (experimental)", "Original", "Macro %ld ×%ld"],
     .pt: ["Tab", "Fn", "Macros", "Teclas", "Teclado", "Diagnóstico", "Aplicar", "Cancelar", "Continuar",
           "Personalizado", "Estático", "Verde", "Turquesa", "Azul", "Sistema", "Idioma", "Modelo",
           "Código", "Firmware", "Modelo: %@", "Mapa de teclas: %@", "Código: %@", "Firmware: %@",
@@ -202,7 +202,9 @@ private let sameAsSpanish: [AppLanguage: Set<String>] = [
           "%@ · receptor 2.4G", "%@ · firmware %@", "Código %@ · firmware %@", "Tecla · diagnóstico",
           "Automática (detectada: %@)", "Teclado AULA (%@:%@)", "Aviso: %@", "enviado: %@", "%ld de %ld",
           "Pintar", "%ld min", "%ld h %ld min", "menos de 1 h", "menos de 1 hora", "Teclado %@", "Teclado %@ (%@)",
-          "Teclado (%@:%@)", "Receptor %@", "Bluetooth", "USB", "%@ (experimental)"],
+          "Teclado (%@:%@)", "Receptor %@", "Bluetooth", "USB", "%@ (experimental)", "Original", "Macro %ld ×%ld",
+          "Restaurar esta tecla", "Restaurar todas", "Buscar", "Modificadores", "Teclado numérico", "Tecla de código %@",
+          "Silenciar", "Calculadora", "Restaurar", "Restaurar…", "Restaurando…", "Soltar %@"],
     .zhHans: ["Tab", "Fn", "USB"],
     .ja: ["Tab", "Fn", "Bluetooth", "USB"],
 ]

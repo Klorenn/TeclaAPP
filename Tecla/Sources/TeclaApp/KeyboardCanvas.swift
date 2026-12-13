@@ -9,6 +9,24 @@ struct KeyPainting {
     var paint: @MainActor (Int) -> Void
 }
 
+/// A changed key's face in «Teclas», and the swatch of its note.
+private let changedKey = RGB(r: 0.0, g: 0.48, b: 1.0)
+
+/// «Teclas» on the drawing: the keys unlit, the changed ones tinted, the selected one ringed,
+/// and a click selects. Positions are in `keys`.
+struct KeyMarks {
+    var selected: Int?
+    /// Keys that will not do their original, or have a change not yet saved.
+    var changed: Set<Int> = []
+    /// Keys with no index in the keyboard's map: shown faint, not selectable.
+    var dimmed: Set<Int> = []
+    /// Called with the position of the key clicked.
+    var select: @MainActor (Int) -> Void
+
+    /// The tint of changed keys, for the legend.
+    static var changedColor: Color { changedKey.color }
+}
+
 /// The keyboard drawing: one `Canvas` inside a `TimelineView`, no view per key. It animates the
 /// lighting with `EffectSimulator` only while the effect moves and the window is visible, or
 /// shows the per-key colours of `painting`, at full brightness, still.
@@ -19,6 +37,8 @@ struct KeyboardCanvas: View {
     var lighting: LightingDraft?
     /// Per-key colours to show and paint; takes over from `lighting`.
     var painting: KeyPainting?
+    /// Selection and changed keys («Teclas»); the keys are drawn unlit.
+    var marks: KeyMarks?
 
     @Environment(\.windowIsVisible) private var windowIsVisible
     @State private var epoch = Date()
@@ -31,8 +51,10 @@ struct KeyboardCanvas: View {
     @GestureState private var stroke = Stroke()
 
     var body: some View {
-        let painter = KeyboardPainter(keys: keys, lighting: lighting, painting: painting?.colors, presses: presses,
-                                      epoch: epoch)
+        let painter = KeyboardPainter(keys: keys, lighting: lighting, painting: painting?.colors,
+                                      marks: marks.map { KeyboardPainter.Marks(selected: $0.selected, changed: $0.changed,
+                                                                                 dimmed: $0.dimmed) },
+                                      presses: presses, epoch: epoch)
         TimelineView(.animation(minimumInterval: 1.0 / 30, paused: isPaused)) { timeline in
             Canvas { context, size in
                 painter.paint(&context, size: size, date: timeline.date)
@@ -56,7 +78,7 @@ struct KeyboardCanvas: View {
     }
 
     private var isPaused: Bool {
-        guard windowIsVisible, painting == nil, let lighting, lighting.brightness > 0 else { return true }
+        guard windowIsVisible, painting == nil, marks == nil, let lighting, lighting.brightness > 0 else { return true }
         if lighting.effect == EffectSimulator.reactiveEffect { return pressesEnd == nil }
         return !EffectSimulator.isAnimated(lighting.effect)
     }
@@ -74,6 +96,12 @@ struct KeyboardCanvas: View {
     }
 
     private func press(at location: CGPoint) {
+        if let marks {
+            if let index = KeyboardGeometry(size: size).keyIndex(at: location, in: keys), !marks.dimmed.contains(index) {
+                marks.select(index)
+            }
+            return
+        }
         guard let lighting, lighting.effect == EffectSimulator.reactiveEffect,
               let index = KeyboardGeometry(size: size).keyIndex(at: location, in: keys)
         else { return }
@@ -110,6 +138,8 @@ private struct Stroke {
 struct StageNote: Identifiable {
     let text: String
     let symbol: String
+    /// The symbol's colour, when it stands for one in the drawing; secondary otherwise.
+    var tint: Color?
     var id: String { text }
 }
 
@@ -118,12 +148,13 @@ struct KeyboardStage: View {
     let keys: [KeyCap]
     var lighting: LightingDraft?
     var painting: KeyPainting?
+    var marks: KeyMarks?
     var notes: [StageNote] = []
 
     var body: some View {
         SettingsCard {
             VStack(spacing: 16) {
-                KeyboardCanvas(keys: keys, lighting: lighting, painting: painting)
+                KeyboardCanvas(keys: keys, lighting: lighting, painting: painting, marks: marks)
                     .frame(maxWidth: 920)
                     .padding(.horizontal, 6)
                     .padding(.top, 6)
@@ -141,7 +172,14 @@ struct KeyboardStage: View {
     }
 
     private var noteLabels: some View {
-        ForEach(notes) { Label($0.text, systemImage: $0.symbol) }
+        ForEach(notes) { note in
+            Label {
+                Text(note.text)
+            } icon: {
+                Image(systemName: note.symbol)
+                    .foregroundStyle(note.tint.map(AnyShapeStyle.init) ?? AnyShapeStyle(.secondary))
+            }
+        }
     }
 }
 
@@ -252,11 +290,19 @@ private struct KeyboardPainter {
     let lighting: LightingDraft?
     /// Per-key colours by position in `keys`; keys missing are dimmed.
     let painting: [Int: KeyColor]?
+    let marks: Marks?
     let presses: [Int: Date]
     let epoch: Date
 
     /// Opacity of a key that cannot be painted.
     private static let dimmed = 0.35
+
+    /// `KeyMarks` without its closure, so the painter stays a plain value.
+    struct Marks {
+        let selected: Int?
+        let changed: Set<Int>
+        let dimmed: Set<Int>
+    }
 
     func paint(_ context: inout GraphicsContext, size: CGSize, date: Date) {
         let geometry = KeyboardGeometry(size: size)
@@ -283,13 +329,17 @@ private struct KeyboardPainter {
         // Caps: side, top face and legend, tinted by their LED.
         let lit = lighting != nil || painting != nil
         for (index, (key, led)) in zip(keys, leds).enumerated() {
-            context.opacity = painting.map { $0[index] == nil ? Self.dimmed : 1 } ?? 1
+            context.opacity = painting.map { $0[index] == nil ? Self.dimmed : 1 }
+                ?? marks.map { $0.dimmed.contains(index) ? Self.dimmed : 1 } ?? 1
             let side = Palette.side.mixed(with: led.hue, by: 0.32 * led.peak)
             let face = Palette.face.mixed(with: led.hue, by: 0.16 * led.peak)
             context.fill(geometry.shape(of: key, left: 0.05, top: 0.05, right: 0.05, bottom: 0.05, radius: 0.13),
                          with: .color(side.color))
-            context.fill(geometry.shape(of: key, left: 0.12, top: 0.08, right: 0.12, bottom: 0.17, radius: 0.1),
-                         with: .color(face.color))
+            let top = geometry.shape(of: key, left: 0.12, top: 0.08, right: 0.12, bottom: 0.17, radius: 0.1)
+            context.fill(top, with: .color(face.color))
+            if let marks, marks.changed.contains(index) {
+                context.fill(top, with: .color(Palette.changed.color.opacity(0.55)))
+            }
             guard let size = Self.legendSize(key) else { continue }
             let legend = lit
                 ? Palette.legendDark.mixed(with: led.hue.mixed(with: .white, by: 0.3), by: led.peak > 0 ? 0.3 + 0.7 * led.peak : 0)
@@ -302,6 +352,12 @@ private struct KeyboardPainter {
                                           width: measured.width + 1, height: measured.height))
         }
         context.opacity = 1
+        // The selected key: a ring around the whole cap, above its neighbours.
+        if let selected = marks?.selected, keys.indices.contains(selected) {
+            let ring = geometry.shape(of: keys[selected], left: -0.02, top: -0.02, right: -0.02, bottom: -0.02, radius: 0.16)
+            context.stroke(ring, with: .color(.white), lineWidth: max(2, unit * 0.075))
+            context.stroke(ring, with: .color(Palette.selected.color), lineWidth: max(1.5, unit * 0.045))
+        }
     }
 
     private func led(for index: Int, date: Date) -> KeyColor {
@@ -335,6 +391,10 @@ private struct KeyboardPainter {
         static let face = RGB(r: 0.23, g: 0.23, b: 0.25)
         static let legendDark = RGB(r: 0.5, g: 0.5, b: 0.54)
         static let legendPlain = RGB(r: 0.86, g: 0.86, b: 0.89)
+        /// «Teclas»: a changed key's face, and the selection ring (the system blue, fixed: the
+        /// drawing is a picture of a black keyboard).
+        static let changed = changedKey
+        static let selected = RGB(r: 0.25, g: 0.6, b: 1.0)
     }
 }
 

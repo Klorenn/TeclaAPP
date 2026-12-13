@@ -47,10 +47,22 @@ Para los teclados AULA es una alternativa al software oficial (AULA HUB): sin na
   - todos los efectos del teclado, con su brillo, velocidad y color, y una animación en pantalla de cómo se verán;
   - en «Personalizado», **pintas cada tecla**: haz clic o arrastra sobre el dibujo, borra, pinta todas o apaga todas;
   - «Aplicar» guarda en el teclado: por cable si está enchufado y, si no, por radio a través del receptor (**experimental**: todavía no se ha probado con un teclado real). La primera vez que se guarda por radio, Tecla lo pregunta antes.
+- **Cambiar teclas** (por cable, solo la capa base; **experimental**: todavía no se ha probado con un teclado real):
+  - **Todavía no está en la descarga:** cambiar teclas, las macros y restaurar una copia están en el código de `main`, pero **no** en la descarga actual (1.1.1). Llegarán en la 1.2, cuando se hayan probado con un teclado real.
+  - haz clic en una tecla del dibujo y elige qué hace: otra tecla, un modificador, una tecla multimedia o un atajo, con los nombres del Mac (⌃ Control, ⌥ Option, ⌘ Command…);
+  - las teclas cambiadas se ven en azul; «Restaurar esta tecla» y «Restaurar todas» vuelven a poner lo que hacía cada una al principio;
+  - «Aplicar» hace antes una copia, cambia solo las teclas que cambiaste (la capa base se envía entera, con las demás teclas tal como se acaban de leer) y las vuelve a leer para comprobarlo. Fn no se cambia nunca. La primera vez, Tecla lo pregunta antes.
+  - una tecla también puede ejecutar una de las macros del teclado, de 1 a 20 veces.
+- **Macros** (solo por cable; **experimental**: todavía no se ha probado con un teclado real):
+  - hasta 4 macros, cada una con un nombre de 1 a 8 caracteres y sus pasos (pulsar y soltar una tecla, con la espera tras cada uno en ms);
+  - añade teclas de una lista o **grábalas** desde el teclado del Mac (Tecla solo escucha mientras «Grabar» está activo, y solo en su propia ventana);
+  - por ahora las macros ocupan como mucho **126 bytes** en total, hasta que un teclado real muestre que el resto de su memoria de macros se puede usar sin riesgo;
+  - solo se puede quitar la última macro, y no mientras una tecla la use. «Aplicar» hace antes una copia y vuelve a leer las macros para comprobarlo. La primera vez, Tecla lo pregunta antes.
 - **Idiomas:** English, Español, Português, 简体中文 y 日本語.
 - **Apariencia:** Sistema, Claro u Oscuro.
 - El idioma y la apariencia se eligen la primera vez que abres la app, y se pueden cambiar después en Ajustes › General.
 - **Copias de seguridad** de la configuración del teclado: automáticas por el receptor, y antes de cada guardado. Nunca se borran.
+- **Restaurar** las teclas y las macros de una copia por cable («Restaurar…» en Copias; **experimental**: todavía no se ha probado con un teclado real). Dice cuántas teclas cambiarían, hace antes una copia y enumera las teclas que dejó como estaban. La iluminación no se restaura.
 - **Diagnóstico:** muestra cada trama enviada (→) y recibida (←).
 
 ## Capturas
@@ -65,12 +77,19 @@ Para los teclados AULA es una alternativa al software oficial (AULA HUB): sin na
     <td align="center"><img src="docs/capturas/iluminacion-ansi.png" width="420" alt="Distribución ANSI"><br><sub>Dibujo ANSI o ISO, con las letras de tu Mac</sub></td>
   </tr>
   <tr>
+    <td align="center"><img src="docs/capturas/teclas.png" width="420" alt="Cambiar teclas"><br><sub>Cambiar una tecla por cable (experimental)</sub></td>
+    <td align="center"><img src="docs/capturas/macros.png" width="420" alt="Editar una macro"><br><sub>Editar una macro por cable (experimental)</sub></td>
+  </tr>
+  <tr>
     <td align="center"><img src="docs/capturas/bateria-cargando.png" width="240" alt="Batería cargando"><br><sub>Cuenta atrás de la carga</sub></td>
     <td align="center"><img src="docs/capturas/bateria-descargando.png" width="240" alt="Batería descargando"><br><sub>Tiempo que le queda</sub></td>
   </tr>
 </table>
 
 ## Instalar
+
+> [!IMPORTANT]
+> La descarga es la versión **1.1.1**. **No** incluye cambiar teclas, las macros ni restaurar una copia: eso solo está en el código de `main` (ver [Compilar](#compilar)) y llegará en la **1.2**, cuando se haya probado con un teclado real.
 
 1. Descarga `Tecla.zip` de la [última versión](../../releases/latest), descomprímelo y arrastra **Tecla.app** a **Aplicaciones**.
 2. La primera vez, abre la app con **clic derecho → Abrir**, porque no está notarizada por Apple. Si macOS no te deja, ejecuta:
@@ -92,8 +111,11 @@ Con los teclados AULA, Tecla hace todo. Los de otras marcas los reconoce y muest
 | Reconoce el nombre (por IOKit, sin abrirlo) | Unos 70 modelos del catálogo de AULA (110 identificadores) |
 | Lee modelo, batería e iluminación (receptor 2.4G y cable) | AULA F75, F87, F87 Pro, F99, F99 Pro, H108 |
 | Guarda iluminación y pinta teclas (por cable; por el receptor, **experimental**) | AULA F75, F87, F87 Pro, F99, F99 Pro |
+| Cambia teclas, solo la capa base (solo por cable; **experimental**, todavía sin probar con un teclado real) | AULA F75, F87, F87 Pro, F99, F99 Pro |
+| Macros: hasta 4, 126 bytes por ahora (solo por cable; **experimental**, todavía sin probar con un teclado real) | AULA F75, F87, F87 Pro, F99, F99 Pro |
+| Restaura teclas y macros de una copia (solo por cable; **experimental**, todavía sin probar con un teclado real) | AULA F75, F87, F87 Pro, F99, F99 Pro |
 
-Está probada con un **AULA F99 Pro** y un **AULA F75** reales.
+Está probada con un **AULA F99 Pro** y un **AULA F75** reales, salvo las filas marcadas como experimentales.
 
 ### Otras marcas
 
@@ -130,7 +152,7 @@ flowchart LR
 
 ```
 Tecla/
-  Sources/TeclaKit/   la lógica, sin interfaz y probada (266+ pruebas)
+  Sources/TeclaKit/   la lógica, sin interfaz y probada
     Protocol/         tramas del receptor (informe 0x13 de 20 bytes)
     Cable/            tramas del cable (informe 0x06 de 520 bytes), escritura con comprobación
     Safety/           las puertas: solo pasan tramas con forma exacta
@@ -159,14 +181,14 @@ Tecla usa IOKit HID. Nunca abre un dispositivo en modo exclusivo, así que el te
 - Escrituras: `0x04` iluminación (10 trozos), `0x09` paletas (37 trozos) y `0x02` colores por tecla (37 trozos), las mismas tramas que envía el HUB oficial, en el mismo orden y al mismo ritmo (**experimental**); después Tecla vuelve a leer los bloques y los compara. **Nada más:** ni mapa de teclas (`0x01`) ni macros (`0x03`). El mapa de teclas solo se lee (`0x41`, capa 0) para saber qué tecla enciende cada color.
 
 **Cable USB** (`258A:010C`, interfaz de fabricante FF00/1): *feature reports* 0x06 de 520 bytes. Cada orden es un SET seguido de un GET.
-- Lecturas: `0x82` identidad, `0x87` batería, `0x84` iluminación, `0x8A` paleta, `0x83` mapa de teclas y `0x86` colores por tecla.
-- Escrituras: `0x04` iluminación, `0x0A` paleta y `0x06` colores por tecla. **Nada más.**
+- Lecturas: `0x82` identidad, `0x87` batería, `0x84` iluminación, `0x8A` paleta, `0x83` mapa de teclas, `0x86` colores por tecla y `0x85` macros.
+- Escrituras: `0x04` iluminación, `0x0A` paleta, `0x06` colores por tecla, `0x03` mapa de teclas, solo la capa base, y `0x05` macros (los dos **experimentales**; ver [docs/protocolo-cable-teclas-macros.md](docs/protocolo-cable-teclas-macros.md)). **Nada más.**
 
 El protocolo está documentado en [docs/protocolo-cable-hub.md](docs/protocolo-cable-hub.md), [docs/protocolo-receptor-escritura.md](docs/protocolo-receptor-escritura.md) y [docs/colores-por-tecla.md](docs/colores-por-tecla.md). Se dedujo leyendo el software oficial y comprobándolo con teclados reales.
 
 ### Seguridad: cómo evita estropear el teclado
 
-- **Puertas byte a byte:** `SafetyGate` (receptor) y `CableSafetyGate` (cable) solo dejan pasar tramas con una forma exacta y conocida. Cualquier otra se rechaza antes de llegar al teclado. No existe ninguna forma de escribir el mapa de teclas, macros ni firmware.
+- **Puertas byte a byte:** `SafetyGate` (receptor) y `CableSafetyGate` (cable) solo dejan pasar tramas con una forma exacta y conocida. Cualquier otra se rechaza antes de llegar al teclado. No existe ninguna forma de escribir firmware, ni el mapa de teclas o las macros por el receptor.
 - **Solo modelos identificados:** por cable o por el receptor, solo escribe en los modelos de la lista y solo después de identificarlos en esa misma conexión. Con los dos conectados, guarda por cable.
 - **Copia, escritura y relectura.** Así es un guardado con «Aplicar»:
 
@@ -222,6 +244,8 @@ swift test                  # pruebas
 open build/Tecla.app
 ```
 
+Lo que se compila desde `main` se llama **1.2.0**, para no confundirlo con la 1.1.1 publicada.
+
 `bundle-app.sh` firma con el requisito estable `designated => identifier "local.tecla.Tecla"`, así el permiso de Monitorización de entrada sobrevive a las recompilaciones. No firmes otros programas con ese identificador: heredarían el permiso.
 
 La herramienta de terminal:
@@ -242,6 +266,7 @@ Todo está en `~/Library/Application Support/Tecla/`:
 | Archivo | Qué es |
 |---|---|
 | `Backups/` | Copias de la configuración; nunca se borran. |
+| `Referencias/` | El mapa de teclas original de cada modelo de teclado (`keymap-0-<código del modelo>.bin`): la capa base tal como Tecla la leyó por primera vez, por cable o por el receptor; se escribe una vez y nunca se sobrescribe. Es el «Original» de cada tecla en Teclas, lo que vuelven a poner «Restaurar esta tecla» y «Restaurar todas», y qué tecla enciende cada color. Para reiniciarlo: cierra Tecla, borra el archivo y vuelve a conectar el teclado. |
 | `bateria.json` | Historial de batería por teclado y velocidades de carga aprendidas. |
 | `estado.txt` | Estado actual en texto, útil para diagnosticar. |
 

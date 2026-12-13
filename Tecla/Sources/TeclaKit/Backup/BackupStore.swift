@@ -7,14 +7,39 @@ public struct BackupManifest: Codable, Equatable, Sendable {
     public let firmware: String
     public let channel: String
     public let blocks: [String]
+    /// The backup's folder. Not in `manifest.json`: `BackupStore.list()` fills it in.
+    public let folder: URL
 
-    public init(date: Date, model: String?, code: String, firmware: String, channel: String, blocks: [String]) {
+    public init(date: Date, model: String?, code: String, firmware: String, channel: String, blocks: [String],
+                folder: URL) {
         self.date = date
         self.model = model
         self.code = code
         self.firmware = firmware
         self.channel = channel
         self.blocks = blocks
+        self.folder = folder
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case date, model, code, firmware, channel, blocks
+    }
+
+    /// Where the folder comes from when decoding: a `URL` under this key of the decoder's `userInfo`.
+    static let folderKey = CodingUserInfoKey(rawValue: "folder")!
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        guard let folder = decoder.userInfo[Self.folderKey] as? URL else {
+            throw DecodingError.dataCorrupted(.init(codingPath: [], debugDescription: "no folder"))
+        }
+        self.init(date: try container.decode(Date.self, forKey: .date),
+                  model: try container.decodeIfPresent(String.self, forKey: .model),
+                  code: try container.decode(String.self, forKey: .code),
+                  firmware: try container.decode(String.self, forKey: .firmware),
+                  channel: try container.decode(String.self, forKey: .channel),
+                  blocks: try container.decode([String].self, forKey: .blocks),
+                  folder: folder)
     }
 }
 
@@ -26,9 +51,13 @@ public enum BackupChannel: String, Sendable {
 
 extension BackupStore {
     /// The blocks of a backup made by cable before a save, each as `<name>.bin`: the lighting
-    /// block (0x84) and the palette (0x8A); a save of per-key colours adds their 378 bytes (0x86).
+    /// block (0x84) and the palette (0x8A); a save of per-key colours adds their 378 bytes (0x86),
+    /// and a keymap or macro save layer 0 of the keymap (0x83, 504 bytes) and the macro page
+    /// (0x85, 512 bytes), named as in the receiver's backup.
     public enum CableBlock: String, CaseIterable, Sendable {
         case lighting, palette, perKey
+        case keymap = "keymap-0"
+        case macros
     }
 }
 
@@ -109,7 +138,7 @@ public struct BackupStore: Sendable {
         }
         let manifest = BackupManifest(
             date: date, model: model?.displayName, code: identity.code.hex,
-            firmware: ModelCode(bytes: identity.firmware).hex, channel: channel.rawValue, blocks: keys)
+            firmware: ModelCode(bytes: identity.firmware).hex, channel: channel.rawValue, blocks: keys, folder: dir)
         try encoder.encode(manifest).write(to: dir.appendingPathComponent("manifest.json"), options: .atomic)
         return dir
     }
@@ -119,11 +148,22 @@ public struct BackupStore: Sendable {
         let fm = FileManager.default
         guard fm.fileExists(atPath: root.path) else { return [] }
         let dirs = try fm.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)
-        let decoder = Self.makeDecoder()
         return dirs.compactMap { dir -> BackupManifest? in
             guard let data = try? Data(contentsOf: dir.appendingPathComponent("manifest.json")) else { return nil }
+            let decoder = Self.makeDecoder()
+            decoder.userInfo[BackupManifest.folderKey] = dir
             return try? decoder.decode(BackupManifest.self, from: data)
         }.sorted { $0.date > $1.date }
+    }
+
+    /// Every block the manifest names, read from `<name>.bin` in its folder. A missing or
+    /// unreadable file is an error.
+    public func blocks(of manifest: BackupManifest) throws -> [String: [UInt8]] {
+        var blocks: [String: [UInt8]] = [:]
+        for name in manifest.blocks {
+            blocks[name] = [UInt8](try Data(contentsOf: manifest.folder.appendingPathComponent("\(name).bin")))
+        }
+        return blocks
     }
 
     public func latestDate() -> Date? {

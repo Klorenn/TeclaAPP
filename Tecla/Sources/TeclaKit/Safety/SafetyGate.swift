@@ -40,13 +40,13 @@ public enum SafetyGate {
             let reads: Set<UInt8> = [0x05, 0x4A, 0x41, 0x42, 0x43, 0x44, 0x49, 0x88]
             return writableOnReceiver.contains(model) ? reads.union(receiverWrites) : reads
         case .cable:
-            return []  // Nothing goes over the cable in this plan.
+            return []  // Cable frames are checked by `CableSafetyGate`, never by this gate.
         }
     }
 
     public static func check(_ bytes: [UInt8], channel: Channel, model: KeyboardModel?) throws(SafetyError) {
-        // NOTE: this frame check uses receiver framing (report 0x13, 20 bytes); it must become
-        // per-channel before anything is allowed on the cable (different report in plan 2).
+        // This frame check uses receiver framing (report 0x13, 20 bytes): this gate is for the
+        // receiver only. Cable frames have their own report and their own gate (`CableSafetyGate`).
         guard bytes.count == 20, bytes[0] == ReceiverFrame.reportID,
               ReceiverFrame.checksum(bytes[0..<19]) == bytes[19]
         else { throw .malformedFrame }

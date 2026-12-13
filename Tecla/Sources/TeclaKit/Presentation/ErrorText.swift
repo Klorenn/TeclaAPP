@@ -11,6 +11,9 @@ public enum ErrorText {
         case let error as CableError: message(for: error)
         case let error as CableSafetyError: blocked(reason(error))
         case let error as ReceiverSaveError: message(for: error)
+        case let error as KeymapError: message(for: error)
+        case let error as MacroError: message(for: error)
+        case let error as RestoreError: message(for: error)
         case AppError.notIdentified: tr("Todavía no se ha identificado el teclado.")
         case AppError.unknownModel: tr("Modelo desconocido: no se hacen copias.")
         case is CancellationError: tr("Operación cancelada.")
@@ -59,6 +62,67 @@ public enum ErrorText {
         }
     }
 
+    static func message(for error: KeymapError) -> String {
+        switch error {
+        case .notAssignable: tr("Esa función no se puede asignar a una tecla. No se ha escrito nada.")
+        case .locked: tr("La tecla Fn y las teclas vacías del mapa original no se cambian. No se ha escrito nada.")
+        case .outOfRange: tr("Esa tecla no está en el mapa del teclado. No se ha escrito nada.")
+        case .changedMeanwhile:
+            tr("El mapa de teclas cambió en el teclado desde que se leyó. Revisa los cambios y vuelve a guardar. No se ha escrito nada.")
+        case .macroMissing: tr("La macro elegida no está en el teclado. No se ha escrito nada.")
+        case .nothingToChange: tr("Ya estaba así; no se envió nada")
+        case .implausibleBlock:
+            tr("El mapa de teclas leído no se parece al de este teclado (teclas vacías o Fn distintas del mapa original). No se ha escrito nada.")
+        }
+    }
+
+    static func message(for error: MacroError) -> String {
+        switch error {
+        // The limits come from the library's own constants, so a limit lifted later is said right.
+        case .badName:
+            tr("El nombre de una macro lleva de 1 a %ld caracteres sin acentos y no se repite en otra macro. No se ha escrito nada.",
+               Macro.maxNameLength)
+        case .tooManyMacros: tr("Caben %ld macros como mucho. No se ha escrito nada.", MacroPage.maxMacros)
+        case .tooLong(let used):
+            tr("Las macros ocupan %ld bytes y, por ahora, caben %ld. No se ha escrito nada.", used, MacroPage.safeCapacity)
+        case .badEvent(let index):
+            tr("El paso %ld de la macro no se puede guardar (espera de %ld a %ld ms y una tecla conocida). No se ha escrito nada.",
+               index + 1, Int(MacroEvent.minDelay), Int(MacroEvent.maxDelay))
+        case .unbalanced: tr("En una macro, cada tecla pulsada se suelta después, y solo una vez. No se ha escrito nada.")
+        case .unreadablePage: tr("Este teclado tiene macros que Tecla no sabe leer. No las tocará. No se ha escrito nada.")
+        case .inUse(let index): tr("Una tecla usa la macro %ld. Cambia esa tecla antes. No se ha escrito nada.", index + 1)
+        case .notLast: tr("Solo se puede borrar la última macro. No se ha escrito nada.")
+        }
+    }
+
+    static func message(for error: RestoreError) -> String {
+        switch error {
+        case .otherKeyboard: return tr("La copia es de otro teclado. No se ha escrito nada.")
+        case .notCompleted(let backup, let macros, let keys):
+            // Never «No se ha escrito nada»: the first write went out.
+            let parts: [String?] = [
+                tr("La restauración no se completó."),
+                restorePart(macros, restored: tr("Las macros se restauraron y se comprobaron."),
+                            notConfirmed: tr("Las macros se enviaron, pero no se pudieron comprobar."),
+                            notSent: tr("Las macros no se enviaron.")),
+                restorePart(keys, restored: tr("Las teclas se restauraron y se comprobaron."),
+                            notConfirmed: tr("Las teclas se enviaron, pero no se pudieron comprobar."),
+                            notSent: tr("Las teclas no se enviaron.")),
+                tr("No se ha reintentado. La copia de lo que tenía antes de restaurar está en «%@».", displayPath(backup)),
+            ]
+            return parts.compactMap { $0 }.joined(separator: " ")
+        }
+    }
+
+    private static func restorePart(_ part: RestorePart, restored: String, notConfirmed: String, notSent: String) -> String? {
+        switch part {
+        case .unchanged: nil
+        case .restored: restored
+        case .notConfirmed: notConfirmed
+        case .notSent: notSent
+        }
+    }
+
     static func message(for error: ReceiverSaveError) -> String {
         switch error {
         case .notIdentified: tr("Todavía no se ha identificado el teclado por el receptor. No se ha escrito nada.")
@@ -88,7 +152,7 @@ public enum ErrorText {
     }
 
     /// The path with `~` for the home folder.
-    private static func displayPath(_ url: URL) -> String {
+    static func displayPath(_ url: URL) -> String {
         let home = FileManager.default.homeDirectoryForCurrentUser.path
         let path = url.path
         return path.hasPrefix(home + "/") ? "~" + path.dropFirst(home.count) : path
