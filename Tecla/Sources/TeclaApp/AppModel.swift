@@ -40,6 +40,8 @@ final class AppModel {
     /// save, by cable or over the receiver; kept until the next save, across a re-plug too.
     private(set) var saveResult: String?
     private(set) var saveResultIsError = false
+    /// What the last save was of, so each tab shows only its own result.
+    private(set) var saveSubject = SaveSubject.lighting
     /// The last save in this run, with its time and link, for `estado.txt`.
     private(set) var lastSave: String?
     /// What the keyboard echoed during the last save, if it sent something over the receiver
@@ -47,6 +49,10 @@ final class AppModel {
     private(set) var lastSaveEcho: String?
     /// Counts confirmed saves, so the window can reset its draft to what was saved.
     private(set) var confirmedSaves = 0
+    /// The same, for the keymap («Teclas»): a key save does not reset the lighting draft.
+    private(set) var confirmedKeymapSaves = 0
+    /// The user said yes to the first keymap save of this run (it is cable only).
+    private(set) var keymapSaveConfirmed = false
     /// Which links the user has confirmed the first save of this run over (each asks on its own).
     private var saveConfirmations = SaveConfirmations()
     /// Keyboards Tecla recognises but cannot configure, AULA's first (`IOKitPresenceWatcher`, never opened).
@@ -179,6 +185,54 @@ final class AppModel {
         return receiverSave?.message
     }
 
+    // MARK: Keymap («Teclas»)
+
+    /// Layer 0 of the keymap over `saveLink`: by cable as read or last saved; over the receiver
+    /// the one it read for painting, if any (shown, never saved: keymap saves are cable only).
+    var keymapBlock: KeymapBlock? {
+        switch saveLink {
+        case .cable?: cable?.keymapBlock
+        case .receiver?: receiverSave?.keymap.flatMap(KeymapBlock.init)
+        case nil: nil
+        }
+    }
+
+    /// The reference map (each key's original), by cable.
+    var keymapReference: KeymapBlock? { saveLink == .cable ? cable?.keymapReference : nil }
+
+    /// Whether «Aplicar» in «Teclas» can save now: by cable only.
+    var keymapSaveAvailability: CableSaveAvailability {
+        if saveBusy { return .saving }
+        return switch saveLink {
+        case .cable?: cable?.keymapSaveAvailability ?? .needsCable
+        case .receiver?, nil: .needsCable
+        }
+    }
+
+    /// The user said yes to the first keymap save; `false` (nothing confirmed) unless it can
+    /// still go by cable.
+    func confirmKeymapSave() -> Bool {
+        guard saveLink == .cable else { return false }
+        keymapSaveConfirmed = true
+        return true
+    }
+
+    /// «Aplicar» in «Teclas»: starts the save as a task of `saves`, the only way a save runs (a
+    /// quit must be able to cancel it).
+    func startKeymapSave(_ changes: [KeymapChange], beforeSending: @escaping @MainActor () async -> Void) {
+        saves.start { [weak self] in await self?.applyKeymap(changes, beforeSending: beforeSending) }
+    }
+
+    /// Saves `changes` to layer 0 by cable: backup, fresh read, only those keys, reread and
+    /// compare (`CableConnection.applyKeymap`). `beforeSending` as for the lighting.
+    private func applyKeymap(_ changes: [KeymapChange], beforeSending: @MainActor () async -> Void) async {
+        saveSubject = .keys
+        guard saveStillGoes(over: .cable), keymapSaveAvailability == .ready, let cable else { return }
+        saveResult = nil
+        guard let outcome = await cable.applyKeymap(changes, beforeSending: beforeSending) else { return }
+        finishSave(outcome, via: .cable, current: cable === self.cable)
+    }
+
     /// The first save over `saveLink` of this run asks first.
     var saveNeedsConfirmation: Bool { saveConfirmations.needsConfirmation(saveLink) }
 
@@ -267,6 +321,7 @@ final class AppModel {
     /// once the save is marked busy and before the first send (it stops the receiver preview).
     private func applyPerKey(_ colors: PerKeyColors, over link: SaveLink,
                              beforeSending: @MainActor () async -> Void) async {
+        saveSubject = .lighting
         guard saveStillGoes(over: link), perKeySaveAvailability == .ready else { return }
         switch link {
         case .cable:
@@ -289,6 +344,7 @@ final class AppModel {
     /// write, reread and compare (`CableConnection`, `ReceiverConnection`).
     private func applyLighting(_ change: LightingChange, color: KeyColor?, over link: SaveLink,
                                beforeSending: @MainActor () async -> Void) async {
+        saveSubject = .lighting
         guard saveStillGoes(over: link), saveAvailability == .ready else { return }
         switch link {
         case .cable:
@@ -311,7 +367,9 @@ final class AppModel {
     /// The result is shown even if the link went away meanwhile (it says where the backup is);
     /// the window starts again from the keyboard only after a save on the connection it shows.
     private func finishSave(_ outcome: CableSaveOutcome, via link: SaveLink, current: Bool) {
-        if !outcome.isError, current { confirmedSaves += 1 }
+        if !outcome.isError, current {
+            if saveSubject == .keys { confirmedKeymapSaves += 1 } else { confirmedSaves += 1 }
+        }
         saveResult = outcome.text
         saveResultIsError = outcome.isError
         lastSave = "\(Self.timestamp()) · \(link == .cable ? tr("por cable") : tr("por el receptor")) · \(outcome.summary)"
@@ -846,4 +904,9 @@ final class AppModel {
         if chargePolicy.evaluate(status, keyboard: key) { Notifier.sendChargeComplete(model: model) }
         return true
     }
+}
+
+/// What a save writes: each tab shows only the result of its own saves.
+enum SaveSubject: Equatable {
+    case lighting, keys
 }

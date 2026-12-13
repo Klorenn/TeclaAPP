@@ -1,0 +1,122 @@
+import Foundation
+import Testing
+@testable import TeclaApp
+import TeclaKit
+
+/// Layer 0 of the user's F99 Pro: index 3 is Caps Lock, 59 Fn, 6 empty, 108 a «special» 07….
+private func realBlock() throws -> KeymapBlock {
+    try #require(KeymapBlock(realData("f99pro-receptor-keymap0.bin")))
+}
+
+private func block(_ base: KeymapBlock, setting index: Int, to action: KeyAction) throws -> KeymapBlock {
+    var bytes = base.bytes
+    let raw = action.raw
+    bytes.replaceSubrange(4 * index ..< 4 * index + 4,
+                          with: [UInt8(raw >> 24), UInt8((raw >> 16) & 0xFF), UInt8((raw >> 8) & 0xFF), UInt8(raw & 0xFF)])
+    return try #require(KeymapBlock(bytes))
+}
+
+private let control = KeyAction.modifier(bits: 0x01)
+private let capsLock = KeyAction.key(usage: 0x39)
+
+@Test func aNewDraftHasNoChanges() throws {
+    let draft = KeymapDraft(base: try realBlock(), reference: try realBlock())
+    #expect(draft.changes.isEmpty && !draft.hasChanges)
+    #expect(draft.action(at: 3) == capsLock)
+    #expect(draft.selection == nil)
+}
+
+@Test func assigningRecordsTheChangeWithWhatTheDraftSaw() throws {
+    var draft = KeymapDraft(base: try realBlock(), reference: try realBlock())
+    draft.assign(control, to: 3)
+    #expect(draft.action(at: 3) == control)
+    #expect(draft.isPending(3) && draft.differsFromReference(3))
+    #expect(draft.changes == [KeymapChange(index: 3, action: control, expected: capsLock)])
+    // Back to what the keyboard has: no change left.
+    draft.assign(capsLock, to: 3)
+    #expect(draft.changes.isEmpty)
+}
+
+@Test func changesAreSortedByIndexAndTheLastAssignmentWins() throws {
+    var draft = KeymapDraft(base: try realBlock(), reference: try realBlock())
+    draft.assign(.key(usage: 0x05), to: 9)
+    draft.assign(control, to: 3)
+    draft.assign(.key(usage: 0x06), to: 9)
+    #expect(draft.changes.map(\.index) == [3, 9])
+    #expect(draft.changes.last?.action == .key(usage: 0x06))
+}
+
+@Test func lockedKeysCannotBeChanged() throws {
+    let base = try realBlock()
+    var draft = KeymapDraft(base: base, reference: base)
+    #expect(draft.lock(at: 59) == .fn)
+    #expect(draft.lock(at: 6) == .noKey)
+    #expect(draft.lock(at: 3) == nil)
+    draft.assign(control, to: 59)
+    draft.assign(control, to: 6)
+    #expect(draft.changes.isEmpty)
+    // Fn on the keyboard now, though not in the reference: locked too.
+    let fnNow = try block(base, setting: 3, to: .fn)
+    #expect(KeymapDraft(base: fnNow, reference: base).isLocked(3))
+    // Without a reference nothing can be decided: locked until it is known.
+    #expect(KeymapDraft(base: base, reference: nil).lock(at: 3) == .noReference)
+}
+
+@Test func onlyCatalogActionsOrTheOriginalCanBeAssigned() throws {
+    let base = try realBlock()
+    var draft = KeymapDraft(base: base, reference: base)
+    draft.assign(.fn, to: 3)
+    draft.assign(.other(raw: 0x0700_001D), to: 3)
+    draft.assign(.empty, to: 3)
+    draft.assign(.macro(index: 0, count: 1), to: 3)
+    #expect(draft.changes.isEmpty)
+    // A remapped key can go back to its original, even when that is outside the catalog.
+    let remapped = try block(base, setting: 70, to: .key(usage: 0x04))
+    var back = KeymapDraft(base: remapped, reference: base)
+    back.restore(70)
+    #expect(back.changes == [KeymapChange(index: 70, action: .key(usage: 0x87), expected: .key(usage: 0x04))])
+}
+
+@Test func restoreAndRestoreAll() throws {
+    let reference = try realBlock()
+    let remapped = try block(try block(reference, setting: 3, to: control), setting: 9, to: .key(usage: 0x05))
+    var draft = KeymapDraft(base: remapped, reference: reference)
+    #expect(draft.differsFromReference(3) && !draft.isPending(3))
+    #expect(draft.remappedCount == 2)
+    draft.restore(3)
+    #expect(draft.changes == [KeymapChange(index: 3, action: capsLock, expected: control)])
+    draft.restoreAll()
+    #expect(draft.changes.map(\.index) == [3, 9])
+    #expect(draft.remappedCount == 0)
+    // A pending change on a key that was not remapped goes too.
+    var fresh = KeymapDraft(base: reference, reference: reference)
+    fresh.assign(control, to: 3)
+    fresh.restoreAll()
+    #expect(fresh.changes.isEmpty)
+}
+
+@Test func discardKeepsTheSelection() throws {
+    var draft = KeymapDraft(base: try realBlock(), reference: try realBlock())
+    draft.selection = 3
+    draft.assign(control, to: 3)
+    draft.discard()
+    #expect(draft.changes.isEmpty && draft.selection == 3)
+}
+
+@Test func aNewBlockUnderTheDraftStartsItAgain() throws {
+    let base = try realBlock()
+    var draft = KeymapDraft(base: base, reference: base)
+    draft.selection = 3
+    draft.assign(control, to: 3)
+    // The same block again (a view update): nothing lost.
+    draft.follow(base: base, reference: base)
+    #expect(draft.changes.count == 1)
+    // The keyboard's map changed (a save, a reread): the draft starts from it, keeping the key.
+    let saved = try block(base, setting: 3, to: control)
+    draft.follow(base: saved, reference: base)
+    #expect(draft.changes.isEmpty && draft.selection == 3 && draft.action(at: 3) == control)
+    // The reference arrives later: the same.
+    var early = KeymapDraft(base: base, reference: nil)
+    early.follow(base: base, reference: base)
+    #expect(early.reference == base)
+}

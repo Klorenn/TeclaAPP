@@ -1,0 +1,109 @@
+import TeclaKit
+
+/// «Teclas»: what each key of layer 0 will do, by the keyboard's own indices (0…125). It starts
+/// from the block read (`base`) and keeps only the keys that would change; each change carries
+/// what the draft saw (`KeymapChange.expected`), so a save on a keyboard whose map moved
+/// meanwhile is refused for those keys, not written over them (`KeymapPlan`).
+struct KeymapDraft: Equatable {
+    /// Why a key cannot be changed. The rules are `KeymapPlan`'s, so «Aplicar» is never offered
+    /// for something the save would refuse.
+    enum Lock: Equatable {
+        /// Fn, now or in the reference: without it the keyboard loses its Fn layer.
+        case fn
+        /// No key at this place in the reference map.
+        case noKey
+        /// The reference map is not known yet, so neither is the original.
+        case noReference
+    }
+
+    /// Layer 0 as read from the keyboard (or confirmed by the last save).
+    private(set) var base: KeymapBlock
+    /// The first layer 0 Tecla read for this model (`KeymapReference`): each key's original.
+    private(set) var reference: KeymapBlock?
+    /// The key being edited, by its index.
+    var selection: Int?
+    /// Index → what it will do, only where that differs from `base`.
+    private var assigned: [Int: KeyAction] = [:]
+
+    init(base: KeymapBlock, reference: KeymapBlock?, selection: Int? = nil) {
+        self.base = base
+        self.reference = reference
+        self.selection = selection
+    }
+
+    /// What the key at `index` will do: the change, or what the keyboard has.
+    func action(at index: Int) -> KeyAction { assigned[index] ?? base[index] }
+
+    /// The key's original, if the reference is known.
+    func original(at index: Int) -> KeyAction? { reference?[index] }
+
+    func lock(at index: Int) -> Lock? {
+        guard let reference else { return .noReference }
+        if base[index] == .fn || reference[index] == .fn { return .fn }
+        if reference[index] == .empty { return .noKey }
+        return nil
+    }
+
+    func isLocked(_ index: Int) -> Bool { lock(at: index) != nil }
+
+    /// Whether `action` may be put on the key at `index`: one of `KeyActionCatalog`, or its own original.
+    func canAssign(_ action: KeyAction, to index: Int) -> Bool {
+        guard !isLocked(index) else { return false }
+        return KeyActionCatalog.isAssignable(action) || action.raw == reference?[index].raw
+    }
+
+    /// Puts `action` on the key; nothing if it is locked or `action` may not be written there.
+    mutating func assign(_ action: KeyAction, to index: Int) {
+        guard KeymapBlock.indices.contains(index), canAssign(action, to: index) else { return }
+        assigned[index] = action.raw == base[index].raw ? nil : action
+    }
+
+    /// The key back to its original.
+    mutating func restore(_ index: Int) {
+        guard let original = original(at: index) else { return }
+        assign(original, to: index)
+    }
+
+    /// Every key that can be changed back to its original.
+    mutating func restoreAll() {
+        for index in KeymapBlock.indices { restore(index) }
+    }
+
+    /// Back to what the keyboard has; the selection stays.
+    mutating func discard() {
+        assigned = [:]
+    }
+
+    /// A new read of the keyboard (or a reference known at last): a different block or
+    /// reference starts the draft again from it, keeping the key selected. The same one changes
+    /// nothing.
+    mutating func follow(base: KeymapBlock, reference: KeymapBlock?) {
+        guard base != self.base || reference != self.reference else { return }
+        self = KeymapDraft(base: base, reference: reference, selection: selection)
+    }
+
+    /// The change to send, by index.
+    var changes: [KeymapChange] {
+        assigned.keys.sorted().map { KeymapChange(index: $0, action: assigned[$0]!, expected: base[$0]) }
+    }
+
+    var hasChanges: Bool { !assigned.isEmpty }
+
+    /// Changed in the draft, not yet on the keyboard.
+    func isPending(_ index: Int) -> Bool { assigned[index] != nil }
+
+    /// Will not do its original (`false` without a reference).
+    func differsFromReference(_ index: Int) -> Bool {
+        guard let original = original(at: index) else { return false }
+        return action(at: index).raw != original.raw
+    }
+
+    /// The keys that will not do their original and could be restored.
+    var remappedCount: Int {
+        KeymapBlock.indices.filter { differsFromReference($0) && !isLocked($0) }.count
+    }
+}
+
+extension KeymapBlock {
+    static var indices: Range<Int> { 0..<entryCount }
+}

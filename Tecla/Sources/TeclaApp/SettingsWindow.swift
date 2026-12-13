@@ -96,7 +96,7 @@ struct SettingsWindow: View {
     private var keyboardSave: KeyboardSave {
         KeyboardSave(
             link: model.saveLink,
-            availability: model.saveAvailability, result: model.saveResult,
+            availability: model.saveAvailability, result: model.saveSubject == .lighting ? model.saveResult : nil,
             resultIsError: model.saveResultIsError, confirmedSaves: model.confirmedSaves,
             needsConfirmation: model.saveNeedsConfirmation,
             confirm: { [model] asked in model.confirmSave(asked: asked) },
@@ -110,6 +110,20 @@ struct SettingsWindow: View {
             applyPerKey: { [model, preview] colors, link in
                 model.startPerKeySave(colors, over: link) { await preview.stopAndWait() }
             })
+    }
+
+    /// «Aplicar» in «Teclas»: by cable only; the receiver preview stops before the first send.
+    private var keymapSave: KeymapSave {
+        KeymapSave(
+            link: model.saveLink, availability: model.keymapSaveAvailability,
+            result: model.saveSubject == .keys ? model.saveResult : nil, resultIsError: model.saveResultIsError,
+            confirmedSaves: model.confirmedKeymapSaves, needsConfirmation: !model.keymapSaveConfirmed,
+            confirm: { [model] in model.confirmKeymapSave() },
+            apply: { [model, preview] changes in
+                model.startKeymapSave(changes) { await preview.stopAndWait() }
+            },
+            readError: model.saveLink == .cable ? model.cablePerKeyReadError : nil,
+            connection: model.saveConnection)
     }
 
     /// The section, or for «Iluminación» with another brand's keyboard in the header, why there
@@ -133,7 +147,11 @@ struct SettingsWindow: View {
                          keyMap: model.saveKeyMaps[keyLabels.physical],
                          canPreview: keyboard != nil && model.session != nil && !model.saveBusy, preview: preview,
                          save: keyboardSave)
-        case .keys, .macros:
+        case .keys:
+            KeysView(keys: keys, keyboard: keyboard ?? model.cableModel, block: model.keymapBlock,
+                     reference: model.keymapReference, keyMap: model.saveKeyMaps[keyLabels.physical],
+                     save: keymapSave)
+        case .macros:
             PendingSectionView(keys: keys, keyboard: keyboard)
         case .keyboard:
             KeyboardInfoView(model: model, keyLabels: keyLabels)
@@ -286,7 +304,7 @@ struct SettingsCard<Content: View>: View {
     }
 }
 
-/// «Teclas» and «Macros»: the drawing, still, until the cable session.
+/// «Macros»: the drawing, still, until the cable session.
 private struct PendingSectionView: View {
     let keys: [KeyCap]
     let keyboard: KeyboardModel?

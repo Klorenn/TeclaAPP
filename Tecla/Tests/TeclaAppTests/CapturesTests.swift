@@ -52,6 +52,18 @@ struct Captures {
         try png.write(to: Self.folder.appendingPathComponent("personalizado.png"))
     }
 
+    /// «Teclas» by cable with the real layer 0 of the user's F99 Pro (docs/datos-reales): Caps
+    /// Lock changed to Control, not applied yet, and selected. To `TECLA_CAPTURAS_TECLAS` when
+    /// set (to check other languages without touching the docs), else `docs/capturas/teclas.png`.
+    @Test func keysPane() throws {
+        _ = NSApplication.shared
+        let file = ProcessInfo.processInfo.environment["TECLA_CAPTURAS_TECLAS"].map { URL(fileURLWithPath: $0) }
+            ?? Self.folder.appendingPathComponent("teclas.png")
+        try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        let png = try render(KeysCapture(), size: CGSize(width: 860, height: 950), appearance: .aqua)
+        try png.write(to: file)
+    }
+
     /// The settings header's battery: gauge, percent and estimate line, light mode, one fixed
     /// frame of the charging shine.
     @Test func batteryBadge() throws {
@@ -170,6 +182,27 @@ private struct CustomCapture: View {
                          keyMap: KeyIndexMap.parse(realData("f99pro-receptor-keymap0.bin"), physical: physical),
                          canPreview: false, preview: preview,
                          save: KeyboardSave(availability: .ready, perKeyAvailability: .ready))
+        }
+        .background(Color(nsColor: .windowBackgroundColor))
+    }
+}
+
+/// Header plus «Teclas» by cable, ANSI drawing, reference and keyboard both the real layer 0;
+/// Caps Lock (index 3) set to Control in the draft and selected; «Aplicar» available.
+private struct KeysCapture: View {
+    var body: some View {
+        let physical = PhysicalLayout.ansi
+        let block = KeymapBlock(realData("f99pro-receptor-keymap0.bin"))
+        var draft = block.map { KeymapDraft(base: $0, reference: $0, selection: 3) }
+        draft?.assign(.modifier(bits: 0x01), to: 3)
+        return VStack(spacing: 0) {
+            StatusHeader(state: .cable(.f99Pro), battery: BatteryStatus(percent: 88, isCharging: true), message: nil,
+                         estimate: .chargingUntil(Date().addingTimeInterval(72 * 60 + 30)))
+            Divider()
+            KeysView(keys: KeyboardLayout.keys(for: .f99Pro, physical: physical), keyboard: .f99Pro, block: block,
+                     reference: block,
+                     keyMap: KeyIndexMap.parse(realData("f99pro-receptor-keymap0.bin"), physical: physical),
+                     save: KeymapSave(availability: .ready), draft: draft)
         }
         .background(Color(nsColor: .windowBackgroundColor))
     }
