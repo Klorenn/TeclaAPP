@@ -105,10 +105,35 @@ private let full100 = BatteryStatus(percent: 100, isCharging: true, isFull: true
 }
 
 @Test func recognizedKeyboardDetail() {
-    #expect(StatusFormatter.detail(.recognized("AULA HERO 68 HE", wireless: false), battery: nil)
+    let hero = RecognizedKeyboard(vendorID: 0x372E, productID: 0x103E, product: nil, name: "AULA HERO 68 HE",
+                                  wireless: false)
+    #expect(StatusFormatter.detail(.recognized(hero), battery: nil)
             == "AULA HERO 68 HE · reconocido · Tecla aún no puede configurarlo")
-    #expect(StatusFormatter.detail(.recognized("Teclado AULA (0C45:FEFE)", wireless: true), battery: nil)
+    let dongle = RecognizedKeyboard(vendorID: 0x0C45, productID: 0xFEFE, product: nil,
+                                    name: "Teclado AULA (0C45:FEFE)", wireless: true)
+    #expect(StatusFormatter.detail(.recognized(dongle), battery: nil)
             == "Teclado AULA (0C45:FEFE) · reconocido · Tecla aún no puede configurarlo")
+}
+
+/// Another brand: its name and how it is connected.
+@Test func otherBrandDetail() {
+    let g915 = RecognizedKeyboard(vendorID: 0x046D, productID: 0xC33E, product: "G915", name: "Logitech G915",
+                                  link: .bluetooth, brand: .logitech, source: .catalog)
+    #expect(StatusFormatter.detail(.recognized(g915), battery: nil) == "Logitech G915 · Bluetooth")
+    // Its battery, when the system or HID++ gave one; the AULA battery is not its.
+    #expect(StatusFormatter.detail(.recognized(g915), battery: BatteryStatus(percent: 50, isCharging: false),
+                                   recognizedBattery: RecognizedBattery(percent: 81, source: .hidpp))
+            == "Logitech G915 · Bluetooth · 81 % (experimental)")
+    let other = RecognizedKeyboard(vendorID: 0x1234, productID: 0x5678, product: "USB Keyboard", name: "USB Keyboard",
+                                   link: .usb, brand: nil, source: .generic)
+    #expect(StatusFormatter.detail(.recognized(other), battery: nil) == "USB Keyboard · USB")
+    Localization.withLanguage(.en) {
+        let receiver = RecognizedKeyboard(vendorID: 0x046D, productID: 0xC547, product: nil,
+                                          name: "Receptor Logitech LIGHTSPEED", link: .receiver, brand: .logitech,
+                                          source: .catalog)
+        #expect(StatusFormatter.detail(.recognized(receiver), battery: nil)
+                == "Receptor Logitech LIGHTSPEED · 2.4G receiver")
+    }
 }
 
 /// Cable 0x87 flags: charging 0x10, full 0x01.

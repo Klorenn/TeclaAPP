@@ -15,6 +15,9 @@ struct KeyboardInfoView: View {
                 LabeledContent(tr("Conexión"), value: connection)
                 LabeledContent(tr("Modo de iluminación actual"), value: lighting)
             }
+            if !model.recognizedKeyboards.isEmpty {
+                OtherKeyboardsSection(keyboards: model.recognizedKeyboards, batteries: model.recognizedBatteries)
+            }
             Section {
                 Picker(tr("Distribución de teclas"), selection: $keyLabels.choice) {
                     ForEach(LayoutChoice.allCases) { choice in
@@ -36,7 +39,7 @@ struct KeyboardInfoView: View {
         case .connected(let keyboard): keyboard.displayName
         case .cable(let keyboard?): keyboard.displayName
         case .unknownModel: tr("Desconocido")
-        case .recognized(let name, _): name
+        case .recognized(let keyboard): keyboard.name
         default: "—"
         }
     }
@@ -55,8 +58,10 @@ struct KeyboardInfoView: View {
         case .cable: tr("Cable USB")
         case .noReceiver: tr("Sin receptor")
         case .noPermission: tr("Sin permiso de Monitorización de entrada")
-        case .recognized(_, let wireless):
-            wireless ? tr("Receptor inalámbrico · solo reconocido") : tr("Cable USB · solo reconocido")
+        case .recognized(let keyboard) where keyboard.isAula:
+            keyboard.wireless ? tr("Receptor inalámbrico · solo reconocido") : tr("Cable USB · solo reconocido")
+        case .recognized(let keyboard):
+            tr("%@ · solo reconocido", keyboard.link.label)
         }
     }
 

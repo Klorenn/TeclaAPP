@@ -89,6 +89,18 @@ Necesita **macOS 15** o superior.
 
 Está probada con un **AULA F99 Pro** y un **AULA F75** reales.
 
+## Otros teclados
+
+Tecla también reconoce teclados de otras marcas, sin abrirlos: Logitech G, Razer, Corsair, SteelSeries, HyperX, Keychron, Redragon, Royal Kludge, Apple, y Akko, Epomaker o MonsGeek cuando lo dice el nombre del producto. Cualquier otro teclado se ve con el nombre que le da macOS. Sin receptor ni cable AULA, la cabecera muestra el primero («Logitech G915 · Bluetooth»), e Información los lista todos.
+
+| Qué | Teclados |
+|---|---|
+| Batería que da macOS (IORegistry, sin abrir nada) | Teclados Apple, y teclados Bluetooth que dan su batería a macOS |
+| Batería por HID++ 2.0 de Logitech (solo lectura, experimental) | G915 y G915 TKL por cable y por un receptor LIGHTSPEED |
+| Iluminación | Solo AULA, de momento |
+
+Detalles, las tramas HID++ que Tecla puede enviar y lo que encontró la investigación para cada marca: [`docs/otras-marcas.md`](docs/otras-marcas.md).
+
 ## Cómo funciona
 
 ### Partes
@@ -113,7 +125,8 @@ Tecla/
     Session/          conversación con el teclado (cola FIFO, tiempos, reintentos)
     Battery/          historial por teclado, estimaciones de carga y descarga, avisos
     Backup/           copias en ~/Library/Application Support/Tecla/Backups
-    Catalog/          catálogo de modelos AULA
+    Catalog/          catálogo de modelos AULA y de teclados de otras marcas
+    HIDPP/            batería HID++ 2.0 de Logitech, solo lectura, con su propia puerta
     Presentation/     textos, dibujo del teclado, simulador de efectos
     System/           IOKit: dispositivos HID, permiso, teclado en reposo
   Sources/TeclaApp/   la app SwiftUI (barra de menús y ventana de ajustes)

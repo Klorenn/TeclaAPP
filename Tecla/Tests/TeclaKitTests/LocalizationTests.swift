@@ -122,6 +122,10 @@ private let notUIText: [String: Set<String>] = [
     "TeclaKit/Presentation/KeyboardLayout.swift": ["¡", "Ñ"],
     // Each language in its own name.
     "TeclaKit/Localization/AppLanguage.swift": ["Español"],
+    // Product names of other brands, as printed («SE» is an edition, not the Spanish word).
+    "TeclaKit/Catalog/KnownKeyboards+Entries.swift": ["K70 RGB MK.2 SE", "K95 RGB PLATINUM SE"],
+    // Words looked for in a device's own product name, to tell a mouse from a keyboard.
+    "TeclaKit/Catalog/KnownKeyboards.swift": ["ratón", "teclado"],
 ]
 
 /// Whole files: the tables, keyed by the Spanish text, and the HUB's catalog («Bytech mecánico»
@@ -189,16 +193,18 @@ private let keyWithoutWords: Set<String> = ["%ld %%", "Cable USB"]
 /// Words that are the same in Spanish and the language; nothing else may be left as the key.
 private let sameAsSpanish: [AppLanguage: Set<String>] = [
     .en: ["Tab", "Fn", "General", "Macros", "Color", "Multicolor", "Firmware", "Cable", "Cable: %@",
-          "%@ · firmware %@", "Firmware: %@", "Error: %@", "%ld min", "%ld h %ld min"],
+          "%@ · firmware %@", "Firmware: %@", "Error: %@", "%ld min", "%ld h %ld min", "Bluetooth", "USB",
+          "%@ (experimental)"],
     .pt: ["Tab", "Fn", "Macros", "Teclas", "Teclado", "Diagnóstico", "Aplicar", "Cancelar", "Continuar",
           "Personalizado", "Estático", "Verde", "Turquesa", "Azul", "Sistema", "Idioma", "Modelo",
           "Código", "Firmware", "Modelo: %@", "Mapa de teclas: %@", "Código: %@", "Firmware: %@",
           "Receptor: %@", "Receptor 2.4G",
           "%@ · receptor 2.4G", "%@ · firmware %@", "Código %@ · firmware %@", "Tecla · diagnóstico",
           "Automática (detectada: %@)", "Teclado AULA (%@:%@)", "Aviso: %@", "enviado: %@", "%ld de %ld",
-          "Pintar", "%ld min", "%ld h %ld min", "menos de 1 h", "menos de 1 hora"],
-    .zhHans: ["Tab", "Fn"],
-    .ja: ["Tab", "Fn"],
+          "Pintar", "%ld min", "%ld h %ld min", "menos de 1 h", "menos de 1 hora", "Teclado %@", "Teclado %@ (%@)",
+          "Teclado (%@:%@)", "Receptor %@", "Bluetooth", "USB", "%@ (experimental)"],
+    .zhHans: ["Tab", "Fn", "USB"],
+    .ja: ["Tab", "Fn", "Bluetooth", "USB"],
 ]
 
 @Test func noValueIsEmptyOrLeftInSpanish() throws {

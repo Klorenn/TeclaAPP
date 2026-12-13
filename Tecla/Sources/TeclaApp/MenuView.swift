@@ -15,7 +15,8 @@ struct MenuView: View {
     var body: some View {
         // Read for Observation: every text below follows the language.
         let _ = prefs.language
-        Text(StatusFormatter.detail(model.state, battery: model.currentBattery))
+        Text(StatusFormatter.detail(model.state, battery: model.currentBattery,
+                                    recognizedBattery: model.recognizedBattery))
             .onAppear {
                 // The menu opened: the permission and the login item may have changed meanwhile.
                 model.recheckPermission()

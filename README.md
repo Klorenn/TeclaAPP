@@ -89,6 +89,18 @@ It requires **macOS 15** or later.
 
 It has been tested with a real **AULA F99 Pro** and a real **AULA F75**.
 
+## Other keyboards
+
+Tecla also recognises keyboards of other brands, without opening them: Logitech G, Razer, Corsair, SteelSeries, HyperX, Keychron, Redragon, Royal Kludge, Apple, and Akko, Epomaker or MonsGeek when the product name says so. Any other keyboard shows with the name macOS gives it. Without an AULA receiver or cable, the header shows the first one («Logitech G915 · Bluetooth»), and Information lists them all.
+
+| What | Keyboards |
+|---|---|
+| Battery from macOS (IORegistry, nothing opened) | Apple keyboards, and Bluetooth keyboards that give their battery to macOS |
+| Battery over Logitech HID++ 2.0 (read only, experimental) | G915 and G915 TKL on the cable, and through a LIGHTSPEED receiver |
+| Lighting | AULA only, for now |
+
+Details, the HID++ frames Tecla may send, and what the research found for each brand: [`docs/otras-marcas.md`](docs/otras-marcas.md) (Spanish).
+
 ## How it works
 
 ### Parts
@@ -113,7 +125,8 @@ Tecla/
     Session/          conversation with the keyboard (FIFO queue, timing, retries)
     Battery/          per-keyboard history, charge and discharge estimates, alerts
     Backup/           copies in ~/Library/Application Support/Tecla/Backups
-    Catalog/          catalog of AULA models
+    Catalog/          catalog of AULA models and of other brands' keyboards
+    HIDPP/            Logitech HID++ 2.0 battery, read only, behind its own gate
     Presentation/     text, keyboard drawing, effects simulator
     System/           IOKit: HID devices, permission, idle keyboard
   Sources/TeclaApp/   the SwiftUI app (menu bar and settings window)

@@ -10,10 +10,9 @@ public enum KeyboardState: Equatable, Sendable {
     case unknownModel(ModelCode)
     /// The keyboard on its cable; the model once identified by cable.
     case cable(KeyboardModel?)
-    /// An AULA keyboard Tecla cannot configure, recognised from IOKit properties only (never
-    /// opened): its name, and whether it is a wireless receiver. Only while there is neither a
-    /// receiver nor a cable.
-    case recognized(String, wireless: Bool)
+    /// A keyboard Tecla cannot configure, recognised from IOKit properties only (never opened):
+    /// AULA's, or another brand's. Only while there is neither a receiver nor a cable.
+    case recognized(RecognizedKeyboard)
 }
 
 public enum StatusFormatter {
@@ -28,7 +27,10 @@ public enum StatusFormatter {
         tr("%ld %%", value)
     }
 
-    public static func detail(_ s: KeyboardState, battery: BatteryStatus?) -> String {
+    /// `recognizedBattery`: the battery of a recognised keyboard of another brand, shown after it
+    /// («Logitech G915 · Bluetooth · 81 %»); `battery` is AULA's and is never shown for it.
+    public static func detail(_ s: KeyboardState, battery: BatteryStatus?,
+                              recognizedBattery: RecognizedBattery? = nil) -> String {
         switch s {
         case .noPermission: return tr("Falta permiso de Monitorización de entrada")
         case .noReceiver: return tr("Sin receptor")
@@ -40,8 +42,13 @@ public enum StatusFormatter {
         case .cable(let model):
             return ([tr("Conectado por cable")] + [model?.displayName].compactMap { $0 } + batteryParts(battery))
                 .joined(separator: " · ")
-        case .recognized(let name, _):
-            return tr("%@ · reconocido · Tecla aún no puede configurarlo", name)
+        case .recognized(let keyboard):
+            // Another brand: «Logitech G915 · Bluetooth».
+            guard keyboard.isAula else {
+                return ([keyboard.name, keyboard.link.label] + [recognizedBattery?.text].compactMap { $0 })
+                    .joined(separator: " · ")
+            }
+            return tr("%@ · reconocido · Tecla aún no puede configurarlo", keyboard.name)
         }
     }
 
