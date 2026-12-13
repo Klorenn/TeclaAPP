@@ -27,14 +27,20 @@ struct KeymapDraft: Equatable {
     /// otherwise `KeymapPlan` refuses any save. Worked out once: `base` and `reference` never
     /// change (`follow` makes a new draft).
     let isPlausible: Bool
+    /// How many macros the keyboard has (its macro page): a key may point at those only.
+    let macroCount: Int
     /// The key being edited, by its index.
     var selection: Int?
     /// Index → what it will do, only where that differs from `base`.
     private var assigned: [Int: KeyAction] = [:]
 
-    init(base: KeymapBlock, reference: KeymapBlock?, selection: Int? = nil) {
+    /// The most times a key runs a macro that Tecla offers.
+    static let maxMacroRepeat = 20
+
+    init(base: KeymapBlock, reference: KeymapBlock?, macroCount: Int = 0, selection: Int? = nil) {
         self.base = base
         self.reference = reference
+        self.macroCount = macroCount
         self.selection = selection
         isPlausible = reference.flatMap { KeymapPlan.implausibleIndices(base, reference: $0)?.isEmpty } == true
     }
@@ -58,9 +64,13 @@ struct KeymapDraft: Equatable {
 
     func isLocked(_ index: Int) -> Bool { lock(at: index) != nil }
 
-    /// Whether `action` may be put on the key at `index`: one of `KeyActionCatalog`, or its own original.
+    /// Whether `action` may be put on the key at `index`: one of `KeyActionCatalog`, a macro the
+    /// keyboard has (1…`maxMacroRepeat` times), or its own original.
     func canAssign(_ action: KeyAction, to index: Int) -> Bool {
         guard !isLocked(index) else { return false }
+        if case .macro(let macro, let count) = action {
+            return Int(macro) < macroCount && (1...Self.maxMacroRepeat).contains(Int(count))
+        }
         return KeyActionCatalog.isAssignable(action) || action.raw == reference?[index].raw
     }
 
@@ -86,12 +96,12 @@ struct KeymapDraft: Equatable {
         assigned = [:]
     }
 
-    /// A new read of the keyboard (or a reference known at last): a different block or
-    /// reference starts the draft again from it, keeping the key selected. The same one changes
-    /// nothing.
-    mutating func follow(base: KeymapBlock, reference: KeymapBlock?) {
-        guard base != self.base || reference != self.reference else { return }
-        self = KeymapDraft(base: base, reference: reference, selection: selection)
+    /// A new read of the keyboard (or a reference known at last): a different block, reference
+    /// or number of macros starts the draft again from it, keeping the key selected. The same
+    /// one changes nothing.
+    mutating func follow(base: KeymapBlock, reference: KeymapBlock?, macroCount: Int = 0) {
+        guard base != self.base || reference != self.reference || macroCount != self.macroCount else { return }
+        self = KeymapDraft(base: base, reference: reference, macroCount: macroCount, selection: selection)
     }
 
     /// The change to send, by index.

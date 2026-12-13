@@ -64,6 +64,28 @@ struct Captures {
         try png.write(to: file)
     }
 
+    /// «Macros» by cable: one macro «M1» (⌘C then ⌘V) selected. To `TECLA_CAPTURAS_MACROS` when
+    /// set, else `docs/capturas/macros.png`.
+    @Test func macrosPane() throws {
+        _ = NSApplication.shared
+        let file = ProcessInfo.processInfo.environment["TECLA_CAPTURAS_MACROS"].map { URL(fileURLWithPath: $0) }
+            ?? Self.folder.appendingPathComponent("macros.png")
+        try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        let png = try render(MacrosCapture(), size: CGSize(width: 860, height: 760), appearance: .aqua)
+        try png.write(to: file)
+    }
+
+    /// The «Restaurar copia» sheet for a cable backup with keys and macros, by cable; for
+    /// checking only: to `TECLA_CAPTURAS_RESTAURAR` when set, else a temporary file.
+    @Test func restoreSheet() throws {
+        _ = NSApplication.shared
+        let file = ProcessInfo.processInfo.environment["TECLA_CAPTURAS_RESTAURAR"].map { URL(fileURLWithPath: $0) }
+            ?? FileManager.default.temporaryDirectory.appendingPathComponent("tecla-restaurar.png")
+        try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        let png = try render(RestoreCapture(), size: CGSize(width: 460, height: 400), appearance: .aqua)
+        try png.write(to: file)
+    }
+
     /// The settings header's battery: gauge, percent and estimate line, light mode, one fixed
     /// frame of the charging shine.
     @Test func batteryBadge() throws {
@@ -205,6 +227,51 @@ private struct KeysCapture: View {
                      save: KeymapSave(availability: .ready), draft: draft)
         }
         .background(Color(nsColor: .windowBackgroundColor))
+    }
+}
+
+/// The macro «M1» of the captures: ⌘C, then ⌘V.
+private let captureMacro: MacroPage? = {
+    func step(_ kind: MacroEvent.Kind, _ down: Bool, _ code: UInt8, _ delay: UInt32) -> MacroEvent {
+        MacroEvent(kind: kind, down: down, code: code, delay: delay)
+    }
+    let events = [step(.modifier, true, 0xE3, 20), step(.key, true, 0x06, 30), step(.key, false, 0x06, 20),
+                  step(.modifier, false, 0xE3, 200), step(.modifier, true, 0xE3, 20), step(.key, true, 0x19, 30),
+                  step(.key, false, 0x19, 20), step(.modifier, false, 0xE3, 10)]
+    return try? MacroPage(macros: [try Macro(name: "M1", events: events)])
+}()
+
+/// Header plus «Macros» by cable with `captureMacro` on the keyboard and selected.
+private struct MacrosCapture: View {
+    var body: some View {
+        VStack(spacing: 0) {
+            StatusHeader(state: .cable(.f99Pro), battery: BatteryStatus(percent: 88, isCharging: true), message: nil,
+                         estimate: .chargingUntil(Date().addingTimeInterval(72 * 60 + 30)))
+            Divider()
+            MacrosView(state: captureMacro.map(MacroPageState.page) ?? .unknown,
+                       keymap: KeymapBlock(realData("f99pro-receptor-keymap0.bin")), physical: .ansi,
+                       save: MacroSave(availability: .ready))
+        }
+        .background(Color(nsColor: .windowBackgroundColor))
+    }
+}
+
+/// «Restaurar copia» for a cable backup whose layer 0 has Caps Lock as Control, with `captureMacro`.
+private struct RestoreCapture: View {
+    var body: some View {
+        let real = realData("f99pro-receptor-keymap0.bin")
+        var backup = real
+        backup.replaceSubrange(12 ..< 16, with: [0x00, 0x01, 0x00, 0x00])
+        let manifest = BackupManifest(date: Date(timeIntervalSince1970: 1_797_000_000), model: "AULA F99 Pro",
+                                      code: "03 00 00 00 01 58", firmware: "", channel: "cable",
+                                      blocks: ["keymap-0", "lighting", "macros"], folder: URL(fileURLWithPath: "/"))
+        let source = RestoreSource(manifest: manifest,
+                                   blocks: ["keymap-0": backup, "macros": captureMacro?.bytes ?? []])
+        return RestoreSheet(manifest: manifest, source: source,
+                            context: RestoreContext(keymap: KeymapBlock(real), reference: KeymapBlock(real),
+                                                    macroPage: .empty, keyboardCode: "03 00 00 00 01 58",
+                                                    availability: .ready)) {}
+            .background(Color(nsColor: .windowBackgroundColor))
     }
 }
 

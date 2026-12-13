@@ -47,6 +47,10 @@ final class AppModel {
     private(set) var lastSaveEcho: String?
     /// The user said yes to the first keymap save of this run (it is cable only).
     private(set) var keymapSaveConfirmed = false
+    /// The user said yes to the first macro save of this run (cable only).
+    private(set) var macroSaveConfirmed = false
+    /// The user said yes to the first restore of this run (cable only).
+    private(set) var restoreConfirmed = false
     /// Which links the user has confirmed the first save of this run over (each asks on its own).
     private var saveConfirmations = SaveConfirmations()
     /// Keyboards Tecla recognises but cannot configure, AULA's first (`IOKitPresenceWatcher`, never opened).
@@ -226,6 +230,90 @@ final class AppModel {
         saveResults.start(.keys)
         guard let outcome = await cable.applyKeymap(changes, beforeSending: beforeSending) else { return }
         finishSave(outcome, via: .cable, current: cable === self.cable, subject: .keys)
+    }
+
+    // MARK: Macros («Macros») and restore («Copias»)
+
+    /// The keyboard's macro page, by cable only (`.unknown` otherwise).
+    var macroPage: MacroPageState { saveLink == .cable ? cable?.macroPage ?? .unknown : .unknown }
+
+    /// Whether «Aplicar» in «Macros» can save now: by cable only.
+    var macroSaveAvailability: CableSaveAvailability {
+        if saveBusy { return .saving }
+        return switch saveLink {
+        case .cable?: cable?.macroSaveAvailability ?? .needsCable
+        case .receiver?, nil: .needsCable
+        }
+    }
+
+    /// The user said yes to the first macro save; `false` unless it can still go by cable.
+    func confirmMacroSave() -> Bool {
+        guard saveLink == .cable else { return false }
+        macroSaveConfirmed = true
+        return true
+    }
+
+    /// «Aplicar» in «Macros»: starts the save as a task of `saves`.
+    func startMacroSave(_ page: MacroPage, beforeSending: @escaping @MainActor () async -> Void) {
+        saves.start { [weak self] in await self?.applyMacros(page, beforeSending: beforeSending) }
+    }
+
+    /// Saves `page` as the keyboard's macro page by cable: backup, fresh read, checks against the
+    /// keys that use macros, reread and compare (`CableConnection.applyMacros`).
+    private func applyMacros(_ page: MacroPage, beforeSending: @MainActor () async -> Void) async {
+        guard saveStillGoes(over: .cable, subject: .macros), macroSaveAvailability == .ready, let cable else { return }
+        saveResults.start(.macros)
+        guard let outcome = await cable.applyMacros(page, beforeSending: beforeSending) else { return }
+        finishSave(outcome, via: .cable, current: cable === self.cable, subject: .macros)
+    }
+
+    /// Whether a backup can be restored now: by cable only.
+    var restoreAvailability: CableSaveAvailability {
+        if saveBusy { return .saving }
+        return switch saveLink {
+        case .cable?: cable?.restoreAvailability ?? .needsCable
+        case .receiver?, nil: .needsCable
+        }
+    }
+
+    /// The model code of the keyboard on the cable (`ModelCode.hex`), for telling a backup of
+    /// another model.
+    var cableModelCode: String? { saveLink == .cable ? cable?.identity?.code.hex : nil }
+
+    /// The user said yes to the first restore; `false` unless it can still go by cable.
+    func confirmRestore() -> Bool {
+        guard saveLink == .cable else { return false }
+        restoreConfirmed = true
+        return true
+    }
+
+    /// «Restaurar» in «Copias»: starts the restore as a task of `saves`. The last restore result
+    /// goes at once, so the sheet waits for this one's.
+    func startRestore(_ source: RestoreSource, keys: Bool, macros: Bool,
+                      beforeSending: @escaping @MainActor () async -> Void) {
+        saveResults.start(.restore)
+        saves.start { [weak self] in
+            await self?.restore(source, keys: keys, macros: macros, beforeSending: beforeSending)
+        }
+    }
+
+    /// Puts back the key map and/or macros of a backup by cable (`CableConnection.restore`).
+    private func restore(_ source: RestoreSource, keys: Bool, macros: Bool,
+                         beforeSending: @MainActor () async -> Void) async {
+        guard saveStillGoes(over: .cable, subject: .restore) else { return }
+        // The sheet waits for a result: a restore that cannot start says why.
+        let notReady = restoreAvailability.note(via: .cable) ?? tr("No se ha enviado nada.")
+        guard restoreAvailability == .ready, let cable else {
+            saveResults.refuse(notReady, subject: .restore)
+            return
+        }
+        guard let result = await cable.restore(source, keys: keys, macros: macros, beforeSending: beforeSending) else {
+            saveResults.refuse(cable.restoreAvailability.note(via: .cable) ?? tr("No se ha enviado nada."), subject: .restore)
+            return
+        }
+        saveResults.finish(result, current: cable === self.cable)
+        lastSave = "\(Self.timestamp()) · \(tr("por cable")) · \(result.outcome.summary)"
+        lastSaveEcho = result.outcome.echo
     }
 
     /// The first save over `saveLink` of this run asks first.
@@ -897,7 +985,9 @@ final class AppModel {
 
 /// What a save writes: each tab shows only the result of its own saves.
 enum SaveSubject: Equatable {
-    case lighting, keys
+    case lighting, keys, macros
+    /// «Restaurar…» in «Copias»: key map and macros from a backup.
+    case restore
 }
 
 /// The result line of the last save and the confirmed-save counters, by what each save wrote.
@@ -908,6 +998,8 @@ struct SaveResults: Equatable {
         let text: String
         let isError: Bool
         let subject: SaveSubject
+        /// For a restore: the key entries the library left as they were (`CableRestoreOutcome.skipped`).
+        var skipped: [Int] = []
     }
 
     /// «Guardado y comprobado», or the error of the last save; kept until the next save starts.
@@ -915,9 +1007,14 @@ struct SaveResults: Equatable {
     /// Grow by one with each confirmed save of that subject on the connection shown.
     private(set) var confirmedSaves = 0
     private(set) var confirmedKeymapSaves = 0
+    private(set) var confirmedMacroSaves = 0
 
-    var lightingResult: Shown? { shown?.subject == .lighting ? shown : nil }
-    var keysResult: Shown? { shown?.subject == .keys ? shown : nil }
+    var lightingResult: Shown? { result(of: .lighting) }
+    var keysResult: Shown? { result(of: .keys) }
+    var macrosResult: Shown? { result(of: .macros) }
+    var restoreResult: Shown? { result(of: .restore) }
+
+    private func result(of subject: SaveSubject) -> Shown? { shown?.subject == subject ? shown : nil }
 
     /// A save of `subject` passed its checks and starts: the last result goes.
     mutating func start(_ subject: SaveSubject) {
@@ -935,8 +1032,17 @@ struct SaveResults: Equatable {
             switch subject {
             case .lighting: confirmedSaves += 1
             case .keys: confirmedKeymapSaves += 1
+            case .macros: confirmedMacroSaves += 1
+            // The editors follow the key map and the macro page the restore leaves.
+            case .restore: break
             }
         }
         shown = Shown(text: outcome.text, isError: outcome.isError, subject: subject)
+    }
+
+    /// A restore ended: its result, with the keys it left alone.
+    mutating func finish(_ outcome: CableRestoreOutcome, current: Bool) {
+        finish(outcome.outcome, subject: .restore, current: current)
+        shown?.skipped = outcome.skipped
     }
 }

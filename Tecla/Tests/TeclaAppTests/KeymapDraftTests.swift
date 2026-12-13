@@ -141,3 +141,21 @@ private let capsLock = KeyAction.key(usage: 0x39)
     #expect(draft.changes.isEmpty)
     #expect(KeymapDraft(base: reference, reference: reference).isPlausible)
 }
+
+/// A macro on the keyboard can go on a key, 1 to 20 times; one that is not there cannot.
+@Test func macrosOnTheKeyboardCanBeAssigned() throws {
+    let base = try realBlock()
+    var draft = KeymapDraft(base: base, reference: base, macroCount: 2)
+    draft.assign(.macro(index: 2, count: 1), to: 3)
+    draft.assign(.macro(index: 0, count: 21), to: 3)
+    #expect(draft.changes.isEmpty)
+    draft.assign(.macro(index: 1, count: 20), to: 3)
+    #expect(draft.changes == [KeymapChange(index: 3, action: .macro(index: 1, count: 20), expected: capsLock)])
+    // Fewer macros on the keyboard after a new read: the draft starts again with the new count.
+    draft.follow(base: base, reference: base, macroCount: 1)
+    #expect(draft.changes.isEmpty && draft.macroCount == 1)
+    #expect(!draft.canAssign(.macro(index: 1, count: 1), to: 3))
+    #expect(draft.canAssign(.macro(index: 0, count: 1), to: 3))
+    // Fn stays locked.
+    #expect(!draft.canAssign(.macro(index: 0, count: 1), to: 59))
+}

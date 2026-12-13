@@ -128,6 +128,37 @@ struct SettingsWindow: View {
             connection: model.saveConnection)
     }
 
+    /// «Aplicar» in «Macros»: by cable only; the receiver preview stops before the first send.
+    private var macroSave: MacroSave {
+        MacroSave(
+            link: model.saveLink, availability: model.macroSaveAvailability,
+            result: model.saveResults.macrosResult?.text, resultIsError: model.saveResults.macrosResult?.isError == true,
+            confirmedSaves: model.saveResults.confirmedMacroSaves, needsConfirmation: !model.macroSaveConfirmed,
+            confirm: { [model] in model.confirmMacroSave() },
+            apply: { [model, preview] page in
+                model.startMacroSave(page) { await preview.stopAndWait() }
+            },
+            connection: model.saveConnection)
+    }
+
+    /// «Restaurar…» in «Copias»: by cable only; the receiver preview stops before the first send.
+    private func restoreContext(keys: [KeyCap]) -> RestoreContext {
+        let keyMap = model.saveKeyMaps[keyLabels.physical]
+        return RestoreContext(
+            keymap: model.saveLink == .cable ? model.keymapBlock : nil, reference: model.keymapReference,
+            macroPage: model.macroPage, keyboardCode: model.cableModelCode,
+            availability: model.restoreAvailability, needsConfirmation: !model.restoreConfirmed,
+            confirm: { [model] in model.confirmRestore() },
+            start: { [model, preview] source, keys, macros in
+                model.startRestore(source, keys: keys, macros: macros) { await preview.stopAndWait() }
+            },
+            result: model.saveResults.restoreResult,
+            keyName: { index in
+                keys.first { key in key.keyCode.flatMap { keyMap?.index(of: $0) } == index }?.label
+                    ?? tr("posición %ld", index)
+            })
+    }
+
     /// The section, or for «Iluminación» with another brand's keyboard in the header, why there
     /// is no editor.
     @ViewBuilder private var content: some View {
@@ -152,13 +183,14 @@ struct SettingsWindow: View {
         case .keys:
             KeysView(keys: keys, keyboard: keyboard ?? model.cableModel, block: model.keymapBlock,
                      reference: model.keymapReference, keyMap: model.saveKeyMaps[keyLabels.physical],
-                     save: keymapSave)
+                     macros: model.macroPage.page?.macros ?? [], save: keymapSave)
         case .macros:
-            PendingSectionView(keys: keys, keyboard: keyboard)
+            MacrosView(state: model.macroPage, keymap: model.saveLink == .cable ? model.keymapBlock : nil,
+                       physical: keyLabels.physical, save: macroSave)
         case .keyboard:
             KeyboardInfoView(model: model, keyLabels: keyLabels)
         case .backups:
-            BackupsView(model: model)
+            BackupsView(model: model, restore: restoreContext(keys: keys))
         case .diagnostics:
             DiagnosticsView(model: model)
         }
@@ -302,29 +334,6 @@ struct SettingsCard<Content: View>: View {
                     RoundedRectangle(cornerRadius: 12, style: .continuous)
                         .strokeBorder(Color(nsColor: .separatorColor), lineWidth: 0.5)
                 }
-        }
-    }
-}
-
-/// «Macros»: the drawing, still, until the cable session.
-private struct PendingSectionView: View {
-    let keys: [KeyCap]
-    let keyboard: KeyboardModel?
-
-    var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 22) {
-                KeyboardStage(keys: keys, notes: KeyboardLayout.isApproximate(for: keyboard)
-                              ? [StageNote(text: tr("Dibujo aproximado"), symbol: "info.circle")] : [])
-                Label(tr("Pendiente de la sesión por cable (plan 2)"), systemImage: "cable.connector")
-                    .font(.title3)
-                    .foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity)
-                    .padding(.top, 8)
-            }
-            .padding(24)
-            .frame(maxWidth: 1000)
-            .frame(maxWidth: .infinity)
         }
     }
 }

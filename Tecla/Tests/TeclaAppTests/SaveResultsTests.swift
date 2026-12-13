@@ -53,3 +53,17 @@ private let failed = CableSaveOutcome(text: "No se pudo", isError: true, summary
     results.start(.lighting)
     #expect(results.lightingResult == nil && results.keysResult == nil)
 }
+
+/// Macro saves and restores show only in their own place.
+@Test func macroSavesAndRestoresHaveTheirOwnResults() {
+    var results = SaveResults()
+    results.start(.macros)
+    results.finish(saved, subject: .macros, current: true)
+    #expect(results.confirmedMacroSaves == 1 && results.confirmedKeymapSaves == 0 && results.confirmedSaves == 0)
+    #expect(results.macrosResult?.text == "Guardado y comprobado")
+    #expect(results.keysResult == nil && results.restoreResult == nil)
+    results.start(.restore)
+    results.finish(CableRestoreOutcome(outcome: saved, skipped: [59, 6]), current: true)
+    #expect(results.restoreResult?.skipped == [59, 6])
+    #expect(results.macrosResult == nil && results.lightingResult == nil)
+}

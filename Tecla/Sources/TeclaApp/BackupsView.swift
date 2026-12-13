@@ -2,15 +2,27 @@ import AppKit
 import SwiftUI
 import TeclaKit
 
-/// «Copias»: the backups on disk (newest first) and a manual backup (reads only).
+/// «Copias»: the backups on disk (newest first) and a manual backup (reads only). A backup that
+/// holds the key map or the macros can be restored by cable («Restaurar…», `RestoreSheet`).
 struct BackupsView: View {
     let model: AppModel
+    /// What «Restaurar…» needs, wired to the model.
+    var restore = RestoreContext(availability: .needsCable)
 
     @State private var backups: [BackupManifest] = []
     /// Why the list could not be read (`ErrorText`), instead of showing «Sin copias».
     @State private var listError: String?
     @State private var working = false
     @State private var result: String?
+    @State private var selected: Row.ID?
+    /// The backup «Restaurar…» was opened for, with its blocks read.
+    @State private var restoring: Restoring?
+
+    private struct Restoring: Identifiable {
+        let id = UUID()
+        let manifest: BackupManifest
+        let source: RestoreSource
+    }
 
     private var store: BackupStore { BackupStore(root: BackupStore.defaultRoot) }
 
@@ -59,6 +71,9 @@ struct BackupsView: View {
                         .lineLimit(2)
                 }
                 Spacer()
+                Button(tr("Restaurar…")) { selectedManifest.map(openRestore) }
+                    .disabled(selectedManifest.map(Self.canRestore) != true || working)
+                    .help(tr("Pone en el teclado, por el cable, las teclas o las macros de la copia elegida"))
                 Button(tr("Mostrar en Finder")) { showInFinder() }
             }
             .padding(.horizontal, 24)
@@ -71,12 +86,19 @@ struct BackupsView: View {
                 ContentUnavailableView(tr("Sin copias"), systemImage: "clock.arrow.circlepath",
                                        description: Text(tr("La primera copia se hace sola al conectar el teclado.")))
             } else {
-                Table(Row.rows(backups)) {
+                Table(Row.rows(backups), selection: $selected) {
                     TableColumn(tr("Fecha")) { row in
                         Text(row.manifest.date.formatted(date: .abbreviated, time: .shortened))
                     }
                     TableColumn(tr("Modelo")) { row in Text(row.manifest.model ?? tr("Desconocido")) }
                     TableColumn(tr("Canal")) { row in Text(Self.channelName(row.manifest.channel)) }
+                    TableColumn(tr("Se puede restaurar")) { row in Text(Self.contents(row.manifest)) }
+                }
+                .contextMenu(forSelectionType: Row.ID.self) { ids in
+                    if let id = ids.first, let manifest = Row.rows(backups).first(where: { $0.id == id })?.manifest,
+                       Self.canRestore(manifest) {
+                        Button(tr("Restaurar…")) { openRestore(manifest) }
+                    }
                 }
             }
 
@@ -87,6 +109,41 @@ struct BackupsView: View {
                 .padding(.vertical, 12)
         }
         .task { await reload() }
+        .sheet(item: $restoring) { item in
+            RestoreSheet(manifest: item.manifest, source: item.source, context: restore) { restoring = nil }
+        }
+    }
+
+    private var selectedManifest: BackupManifest? {
+        guard let selected else { return nil }
+        return Row.rows(backups).first { $0.id == selected }?.manifest
+    }
+
+    /// Holds the key map or the macros.
+    private static func canRestore(_ manifest: BackupManifest) -> Bool {
+        manifest.blocks.contains(BackupStore.CableBlock.keymap.rawValue)
+            || manifest.blocks.contains(BackupStore.CableBlock.macros.rawValue)
+    }
+
+    /// «Teclas, Macros»: what a restore could put back; «—» for none.
+    private static func contents(_ manifest: BackupManifest) -> String {
+        var parts: [String] = []
+        if manifest.blocks.contains(BackupStore.CableBlock.keymap.rawValue) { parts.append(tr("Teclas")) }
+        if manifest.blocks.contains(BackupStore.CableBlock.macros.rawValue) { parts.append(tr("Macros")) }
+        return parts.isEmpty ? "—" : parts.joined(separator: ", ")
+    }
+
+    /// Reads the backup's blocks, then opens the sheet; a backup that cannot be read says why.
+    private func openRestore(_ manifest: BackupManifest) {
+        let store = store
+        Task {
+            switch await Task.detached(operation: { Result { try store.blocks(of: manifest) } }).value {
+            case .success(let blocks):
+                restoring = Restoring(manifest: manifest, source: RestoreSource(manifest: manifest, blocks: blocks))
+            case .failure(let error):
+                result = ErrorText.message(for: error)
+            }
+        }
     }
 
     private static func channelName(_ channel: String) -> String {

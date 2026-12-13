@@ -1,0 +1,144 @@
+import Testing
+@testable import TeclaApp
+import TeclaKit
+
+private func tap(_ code: UInt8, delay: UInt32 = 50) -> [MacroEvent] {
+    [MacroEvent(kind: .key, down: true, code: code, delay: delay), MacroEvent(kind: .key, down: false, code: code, delay: delay)]
+}
+
+private func page(_ macros: [(String, [MacroEvent])]) throws -> MacroPage {
+    try MacroPage(macros: macros.map { try Macro(name: $0.0, events: $0.1) })
+}
+
+/// Layer 0 of the user's F99 Pro with key 3 pointing at macro `index`.
+private func keymap(pointingAt index: UInt8) throws -> KeymapBlock {
+    var bytes = realData("f99pro-receptor-keymap0.bin")
+    bytes.replaceSubrange(12 ..< 16, with: [0x03, 0x01, 0x01, index])
+    return try #require(KeymapBlock(bytes))
+}
+
+@Test func aNewDraftShowsThePageAndHasNoChanges() throws {
+    let draft = MacroDraft(base: try page([("M1", tap(0x04)), ("M2", tap(0x05))]))
+    #expect(draft.items.map(\.name) == ["M1", "M2"])
+    #expect(draft.selection == 0)
+    #expect(!draft.hasChanges)
+    #expect(try draft.page() == draft.base)
+    #expect(MacroDraft(base: try page([])).selection == nil)
+}
+
+@Test func addingGoesAtTheEndWithAFreeNameUpToFour() throws {
+    var draft = MacroDraft(base: try page([("M2", tap(0x04))]))
+    draft.add()
+    #expect(draft.items.map(\.name) == ["M2", "M1"])
+    #expect(draft.selection == 1 && draft.hasChanges)
+    draft.add()
+    draft.add()
+    #expect(draft.items.map(\.name) == ["M2", "M1", "M3", "M4"])
+    #expect(!draft.canAdd)
+    draft.add()
+    #expect(draft.items.count == 4)
+}
+
+@Test func onlyTheLastCanBeRemovedAndNotWhenAKeyUsesIt() throws {
+    var draft = MacroDraft(base: try page([("M1", tap(0x04)), ("M2", tap(0x05))]), selection: 0)
+    #expect(draft.keyUsingLast(keymap: try keymap(pointingAt: 1)) == 3)
+    #expect(draft.keyUsingLast(keymap: try keymap(pointingAt: 0)) == nil)
+    #expect(draft.keyUsingLast(keymap: nil) == nil)
+    draft.removeLast()
+    #expect(draft.items.map(\.name) == ["M1"])
+    #expect(draft.selection == 0)
+    draft.removeLast()
+    #expect(draft.items.isEmpty && draft.selection == nil)
+    #expect(try draft.page().macros.isEmpty)
+}
+
+@Test func namesAreCheckedAsTheyAreTyped() throws {
+    var draft = MacroDraft(base: try page([("M1", tap(0x04)), ("M2", tap(0x05))]))
+    draft.rename(0, to: "Copiar")
+    #expect(draft.nameIsValid(0))
+    for bad in ["", "Demasiado", "Añadir", "M2"] {
+        draft.rename(0, to: bad)
+        #expect(!draft.nameIsValid(0), "\(bad)")
+        #expect(draft.problem(keymap: nil) == .badName(macro: 0))
+    }
+}
+
+@Test func addingAKeyAddsAPressAndARelease() throws {
+    var draft = MacroDraft(base: try page([]))
+    draft.add()
+    #expect(draft.problem(keymap: nil) == .noSteps(macro: 0))
+    draft.addPress(.key, code: 0x04, to: 0)
+    draft.addPress(.modifier, code: 0xE1, to: 0)
+    #expect(draft.items[0].events == tap(0x04) + [MacroEvent(kind: .modifier, down: true, code: 0xE1, delay: 50),
+                                                   MacroEvent(kind: .modifier, down: false, code: 0xE1, delay: 50)])
+    #expect(draft.problem(keymap: nil) == nil)
+    #expect(try draft.page().macros.first?.events.count == 4)
+}
+
+/// Removing one step removes its partner too, so the macro stays balanced.
+@Test func removingAStepRemovesItsPair() throws {
+    let shiftA: [MacroEvent] = [MacroEvent(kind: .modifier, down: true, code: 0xE1, delay: 20)] + tap(0x04)
+        + [MacroEvent(kind: .modifier, down: false, code: 0xE1, delay: 10)] + tap(0x04)
+    var draft = MacroDraft(base: try page([("M1", shiftA)]))
+    #expect(draft.partner(of: 0, in: 0) == 3)
+    #expect(draft.partner(of: 2, in: 0) == 1)
+    #expect(draft.partner(of: 5, in: 0) == 4)
+    draft.removePair(at: 3, in: 0)
+    #expect(draft.items[0].events == tap(0x04) + tap(0x04))
+    draft.removePair(at: 2, in: 0)
+    #expect(draft.items[0].events == tap(0x04))
+    _ = try draft.page()
+}
+
+@Test func delaysAreClampedAndStepsMoveOnlyIfStillBalanced() throws {
+    var draft = MacroDraft(base: try page([("M1", tap(0x04) + tap(0x05))]))
+    draft.setDelay(3, at: 0, in: 0)
+    #expect(draft.items[0].events[0].delay == MacroEvent.minDelay)
+    draft.setDelay(5_000_000, at: 0, in: 0)
+    #expect(draft.items[0].events[0].delay == MacroEvent.maxDelay)
+    // A down before its own release cannot move past it.
+    #expect(!draft.canMove(0, by: 1, in: 0))
+    // A's release and B's press can swap: A, B held together.
+    #expect(draft.canMove(1, by: 1, in: 0))
+    draft.move(1, by: 1, in: 0)
+    #expect(draft.items[0].events.map(\.down) == [true, true, false, false])
+    #expect(!draft.canMove(0, by: -1, in: 0))
+    _ = try draft.page()
+}
+
+@Test func bytesAreCountedAsThePageWouldUseThem() throws {
+    var draft = MacroDraft(base: try page([("M1", tap(0x04))]))
+    #expect(draft.usedBytes == 4 + 1 + 2 + 8)
+    #expect(draft.usedBytes == draft.base.usedBytes)
+    // What one macro's events may take with everything else as it is.
+    #expect(draft.eventCapacity(of: 0) == MacroPage.safeCapacity - (4 + 1 + 2))
+    for _ in 0 ..< 14 { draft.addPress(.key, code: 0x05, to: 0) }
+    #expect(draft.problem(keymap: nil) == .tooLong(used: draft.usedBytes))
+}
+
+@Test func recordedStepsReplaceTheMacros() throws {
+    var draft = MacroDraft(base: try page([("M1", tap(0x04))]))
+    draft.setEvents(tap(0x05) + tap(0x06), in: 0)
+    #expect(draft.items[0].events == tap(0x05) + tap(0x06))
+    draft.discard()
+    #expect(!draft.hasChanges && draft.items[0].events == tap(0x04))
+}
+
+/// A key pointing past the macros on the keyboard would start running a macro added there.
+@Test func aMacroAKeyAlreadyPointsAtCannotBeAdded() throws {
+    var draft = MacroDraft(base: try page([("M1", tap(0x04))]))
+    draft.add()
+    draft.addPress(.key, code: 0x05, to: 1)
+    #expect(draft.problem(keymap: try keymap(pointingAt: 1)) == .inUse(macro: 1))
+    #expect(draft.problem(keymap: try keymap(pointingAt: 0)) == nil)
+}
+
+@Test func aNewReadStartsAgainOnlyWhenThePageChanged() throws {
+    let first = try page([("M1", tap(0x04))])
+    var draft = MacroDraft(base: first)
+    draft.rename(0, to: "X")
+    draft.follow(base: first)
+    #expect(draft.items[0].name == "X")
+    draft.follow(base: try page([("M1", tap(0x04)), ("M2", tap(0x05))]))
+    #expect(draft.items.map(\.name) == ["M1", "M2"] && !draft.hasChanges && draft.selection == 0)
+}

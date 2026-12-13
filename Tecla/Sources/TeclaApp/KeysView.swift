@@ -45,6 +45,8 @@ struct KeysView: View {
     /// The keyboard's index of each drawn key, from the reference map, so a remapped key keeps
     /// its place.
     let keyMap: KeyIndexMap?
+    /// The macros on the keyboard (its macro page, by cable), which a key may run.
+    let macros: [Macro]
     let save: KeymapSave
 
     @State private var draft: KeymapDraft?
@@ -53,14 +55,17 @@ struct KeysView: View {
 
     /// `draft`: a draft to start from instead of `block` as it is (for captures).
     init(keys: [KeyCap], keyboard: KeyboardModel?, block: KeymapBlock?, reference: KeymapBlock?,
-         keyMap: KeyIndexMap?, save: KeymapSave = .unavailable, draft: KeymapDraft? = nil) {
+         keyMap: KeyIndexMap?, macros: [Macro] = [], save: KeymapSave = .unavailable, draft: KeymapDraft? = nil) {
         self.keys = keys
         self.keyboard = keyboard
         self.block = block
         self.reference = reference
         self.keyMap = keyMap
+        self.macros = macros
         self.save = save
-        _draft = State(initialValue: draft ?? block.map { KeymapDraft(base: $0, reference: reference) })
+        _draft = State(initialValue: draft ?? block.map {
+            KeymapDraft(base: $0, reference: reference, macroCount: macros.count)
+        })
     }
 
     /// Changes can be made now (they are saved with «Aplicar» once it is ready).
@@ -83,13 +88,16 @@ struct KeysView: View {
         .safeAreaInset(edge: .bottom, spacing: 0) { footer }
         .onChange(of: block) { follow() }
         .onChange(of: reference) { follow() }
+        .onChange(of: macros.count) { follow() }
         .onChange(of: save.connection) {
             // Another keyboard, or the same one again: start from what it holds.
-            draft = block.map { KeymapDraft(base: $0, reference: reference) }
+            draft = block.map { KeymapDraft(base: $0, reference: reference, macroCount: macros.count) }
         }
         .onChange(of: save.confirmedSaves) {
             // Saved and read back: start again from the keyboard, on the same key.
-            draft = block.map { KeymapDraft(base: $0, reference: reference, selection: draft?.selection) }
+            draft = block.map {
+                KeymapDraft(base: $0, reference: reference, macroCount: macros.count, selection: draft?.selection)
+            }
         }
     }
 
@@ -98,8 +106,8 @@ struct KeysView: View {
             draft = nil
             return
         }
-        if draft == nil { draft = KeymapDraft(base: block, reference: reference) }
-        draft?.follow(base: block, reference: reference)
+        if draft == nil { draft = KeymapDraft(base: block, reference: reference, macroCount: macros.count) }
+        draft?.follow(base: block, reference: reference, macroCount: macros.count)
     }
 
     // MARK: - Drawing
@@ -238,16 +246,17 @@ struct KeysView: View {
                             Section {
                                 ForEach(entry.actions, id: \.raw) { action in actionRow(action) }
                             } header: {
-                                Text(entry.group.title)
-                                    .font(.subheadline.weight(.semibold))
-                                    .foregroundStyle(.secondary)
-                                    .frame(maxWidth: .infinity, alignment: .leading)
-                                    .padding(.top, 8)
-                                    .padding(.bottom, 2)
-                                    .padding(.horizontal, 8)
+                                groupHeader(entry.group.title)
                             }
                         }
-                        if filteredGroups.isEmpty {
+                        if !filteredMacros.isEmpty || search.isEmpty {
+                            Section {
+                                macroRows
+                            } header: {
+                                groupHeader(tr("Macros"))
+                            }
+                        }
+                        if filteredGroups.isEmpty && filteredMacros.isEmpty && !search.isEmpty {
                             Text(tr("Ninguna acción coincide con «%@»", search))
                                 .foregroundStyle(.secondary)
                                 .padding(8)
@@ -260,6 +269,76 @@ struct KeysView: View {
             }
             .disabled(!canAssign)
         }
+    }
+
+    private func groupHeader(_ title: String) -> some View {
+        Text(title)
+            .font(.subheadline.weight(.semibold))
+            .foregroundStyle(.secondary)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.top, 8)
+            .padding(.bottom, 2)
+            .padding(.horizontal, 8)
+    }
+
+    /// The macros on the keyboard whose name matches the search, by index.
+    private var filteredMacros: [(index: Int, macro: Macro)] {
+        macros.enumerated().compactMap { index, macro in
+            guard search.isEmpty || macro.name.localizedStandardContains(search)
+                    || tr("Macros").localizedStandardContains(search) else { return nil }
+            return (index, macro)
+        }
+    }
+
+    /// One row per macro on the keyboard; the one the key runs has a stepper for how many times.
+    /// With none, a line saying where to make one.
+    @ViewBuilder private var macroRows: some View {
+        if macros.isEmpty {
+            Text(tr("Crea primero una macro en «Macros»"))
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 4)
+        } else {
+            ForEach(filteredMacros, id: \.index) { entry in macroRow(entry.index, entry.macro) }
+        }
+    }
+
+    private func macroRow(_ macro: Int, _ entry: Macro) -> some View {
+        let index = draft?.selection
+        let count: Int? = index.flatMap { key in
+            if case .macro(let at, let count) = draft?.action(at: key), Int(at) == macro { Int(count) } else { nil }
+        }
+        let isCurrent = count != nil
+        let shape = RoundedRectangle(cornerRadius: 6, style: .continuous)
+        return HStack(spacing: 8) {
+            Button {
+                if let index, !isCurrent { draft?.assign(.macro(index: UInt8(macro), count: 1), to: index) }
+            } label: {
+                HStack(spacing: 8) {
+                    Text(entry.name)
+                        .lineLimit(1)
+                    Spacer(minLength: 4)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            if let count, let index {
+                Stepper(value: Binding(get: { count }, set: { new in
+                    draft?.assign(.macro(index: UInt8(macro), count: UInt8(new)), to: index)
+                }), in: 1...KeymapDraft.maxMacroRepeat) {
+                    Text(tr("%ld veces", count))
+                        .font(.callout)
+                        .monospacedDigit()
+                }
+                .help(tr("Cuántas veces se ejecuta la macro con cada pulsación"))
+            }
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 4)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(shape.fill(isCurrent ? AnyShapeStyle(Color.accentColor.opacity(0.16)) : AnyShapeStyle(.clear)))
+        .overlay(shape.strokeBorder(isCurrent ? Color.accentColor : .clear, lineWidth: 1))
+        .accessibilityAddTraits(isCurrent ? .isSelected : [])
     }
 
     /// Something can be put on the key picked now.

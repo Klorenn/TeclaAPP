@@ -204,7 +204,7 @@ private let sameAsSpanish: [AppLanguage: Set<String>] = [
           "Pintar", "%ld min", "%ld h %ld min", "menos de 1 h", "menos de 1 hora", "Teclado %@", "Teclado %@ (%@)",
           "Teclado (%@:%@)", "Receptor %@", "Bluetooth", "USB", "%@ (experimental)", "Original", "Macro %ld ×%ld",
           "Restaurar esta tecla", "Restaurar todas", "Buscar", "Modificadores", "Teclado numérico", "Tecla de código %@",
-          "Silenciar", "Calculadora"],
+          "Silenciar", "Calculadora", "Restaurar", "Restaurar…", "Restaurando…", "Soltar %@"],
     .zhHans: ["Tab", "Fn", "USB"],
     .ja: ["Tab", "Fn", "Bluetooth", "USB"],
 ]
