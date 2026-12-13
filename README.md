@@ -266,7 +266,7 @@ Everything is in `~/Library/Application Support/Tecla/`:
 | File | What it is |
 |---|---|
 | `Backups/` | Copies of the configuration; never deleted. |
-| `Referencias/` | The original key map of each keyboard model (`keymap-0-<model code>.bin`): the base layer as Tecla first read it over the cable, written once and never overwritten. It is each key's "Original" in Keys, what "Restore This Key" and "Restore All" put back, and which key each color lights. To reset it: quit Tecla, delete the file, and plug the keyboard in again. |
+| `Referencias/` | The original key map of each keyboard model (`keymap-0-<model code>.bin`): the base layer as Tecla first read it, by cable or through the receiver, written once and never overwritten. It is each key's "Original" in Keys, what "Restore This Key" and "Restore All" put back, and which key each color lights. To reset it: quit Tecla, delete the file, and plug the keyboard in again. |
 | `bateria.json` | Battery history per keyboard and learned charging speeds. |
 | `estado.txt` | Current state as text, useful for diagnosing. |
 

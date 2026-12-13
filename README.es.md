@@ -266,7 +266,7 @@ Todo está en `~/Library/Application Support/Tecla/`:
 | Archivo | Qué es |
 |---|---|
 | `Backups/` | Copias de la configuración; nunca se borran. |
-| `Referencias/` | El mapa de teclas original de cada modelo de teclado (`keymap-0-<código del modelo>.bin`): la capa base tal como Tecla la leyó por primera vez por cable; se escribe una vez y nunca se sobrescribe. Es el «Original» de cada tecla en Teclas, lo que vuelven a poner «Restaurar esta tecla» y «Restaurar todas», y qué tecla enciende cada color. Para reiniciarlo: cierra Tecla, borra el archivo y vuelve a conectar el teclado. |
+| `Referencias/` | El mapa de teclas original de cada modelo de teclado (`keymap-0-<código del modelo>.bin`): la capa base tal como Tecla la leyó por primera vez, por cable o por el receptor; se escribe una vez y nunca se sobrescribe. Es el «Original» de cada tecla en Teclas, lo que vuelven a poner «Restaurar esta tecla» y «Restaurar todas», y qué tecla enciende cada color. Para reiniciarlo: cierra Tecla, borra el archivo y vuelve a conectar el teclado. |
 | `bateria.json` | Historial de batería por teclado y velocidades de carga aprendidas. |
 | `estado.txt` | Estado actual en texto, útil para diagnosticar. |
 

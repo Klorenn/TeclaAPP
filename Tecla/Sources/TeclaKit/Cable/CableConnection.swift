@@ -185,7 +185,8 @@ public final class CableConnection {
     @ObservationIgnored private let references: KeymapReference?
     @ObservationIgnored private var lastBattery: Duration?
     @ObservationIgnored private var closed = false
-    @ObservationIgnored private var macroReadFailures = 0
+    /// Observed: `macroReadStopped` must reach «Macros» even when the error text repeats.
+    private var macroReadFailures = 0
     /// A save that did not go through: `keymap` / `macroPage` are still the last ones known and
     /// stay published, so the editors keep their drafts, until the reread replaces them. No save
     /// can start meanwhile (`.reading`).
