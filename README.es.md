@@ -36,8 +36,8 @@ Para los teclados AULA es una alternativa al software oficial (AULA HUB): sin na
 ## Qué hace
 
 - **Reconoce el teclado solo**, por el receptor 2.4G o por el cable USB. Muestra el modelo y cómo está conectado.
-  - Reconoce 110 teclados del catálogo oficial de AULA; los que no puede manejar solo los nombra, sin abrirlos.
-  - También nombra teclados de Logitech G, Razer, Corsair, SteelSeries, HyperX, Keychron, Redragon, Royal Kludge y Apple, sin abrirlos.
+  - Reconoce unos 70 modelos del catálogo oficial de AULA (110 identificadores: el cable y el receptor cuentan aparte); los que no puede manejar solo los nombra, sin abrirlos.
+  - También nombra 91 modelos de Logitech G, Razer, Corsair, SteelSeries, HyperX, Redragon y Royal Kludge, y los teclados Keychron y Apple por su marca, sin abrirlos.
 - **Batería, siempre con un tiempo:**
   - **Descargando:** «Quedan unas 53 h (aprox.)» desde el primer momento, con la duración del manual de cada modelo y según cómo tengas las luces. Cuando ve bajar la batería, usa lo que mide.
   - **Cargando:** «Lleno en unos 25 min (aprox.)» desde que enchufas, con una cuenta atrás. Aprende la velocidad de carga de cada modelo.
@@ -89,7 +89,7 @@ Con los teclados AULA, Tecla hace todo. Los de otras marcas los reconoce y muest
 
 | Qué | Modelos |
 |---|---|
-| Reconoce el nombre (por IOKit, sin abrirlo) | 110 teclados del catálogo de AULA |
+| Reconoce el nombre (por IOKit, sin abrirlo) | Unos 70 modelos del catálogo de AULA (110 identificadores) |
 | Lee modelo, batería e iluminación (receptor 2.4G y cable) | AULA F75, F87, F87 Pro, F99, F99 Pro, H108 |
 | Guarda iluminación y pinta teclas (por cable; por el receptor, **experimental**) | AULA F75, F87, F87 Pro, F99, F99 Pro |
 

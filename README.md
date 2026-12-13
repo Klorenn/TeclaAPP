@@ -36,8 +36,8 @@ For AULA keyboards it's an alternative to the official software (AULA HUB): no b
 ## What it does
 
 - **Recognizes the keyboard on its own**, through the 2.4G receiver or the USB cable. It shows the model and how it's connected.
-  - It recognizes 110 keyboards from the official AULA catalog; the ones it can't handle it only names, without opening them.
-  - It also names keyboards from Logitech G, Razer, Corsair, SteelSeries, HyperX, Keychron, Redragon, Royal Kludge and Apple, without opening them.
+  - It recognizes about 70 models from the official AULA catalog (110 device IDs: the cable and the receiver count separately); the ones it can't handle it only names, without opening them.
+  - It also names 91 models from Logitech G, Razer, Corsair, SteelSeries, HyperX, Redragon and Royal Kludge, and Keychron and Apple keyboards by brand, without opening them.
 - **Battery, always with a time:**
   - **Discharging:** "About 53 h left (approx.)" from the very first moment, using the battery life from each model's manual and adjusted to how you have the lights set. Once it sees the battery drop, it uses what it measures.
   - **Charging:** "Full in about 25 min (approx.)" from the moment you plug in, with a countdown. It learns each model's charging speed.
@@ -89,7 +89,7 @@ Tecla does the most with AULA keyboards. Keyboards from other brands are recogni
 
 | What | Models |
 |---|---|
-| Recognizes the name (through IOKit, without opening it) | 110 keyboards from the AULA catalog |
+| Recognizes the name (through IOKit, without opening it) | About 70 models from the AULA catalog (110 device IDs) |
 | Reads model, battery and lighting (2.4G receiver and cable) | AULA F75, F87, F87 Pro, F99, F99 Pro, H108 |
 | Saves lighting and paints keys (over the cable; over the receiver, **experimental**) | AULA F75, F87, F87 Pro, F99, F99 Pro |
 
