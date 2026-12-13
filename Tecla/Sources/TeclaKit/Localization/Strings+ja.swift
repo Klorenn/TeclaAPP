@@ -297,5 +297,11 @@ extension Strings {
         "Marca desconocida": "不明なブランド",
         "Tecla aún no puede cambiar las luces de este teclado": "Teclaではまだこのキーボードのライトを変更できません",
         "%@ está conectado y Tecla lo reconoce, pero de momento solo puede cambiar las luces de los teclados AULA compatibles.": "%@は接続されていてTeclaが認識していますが、現在ライトを変更できるのは対応するAULAキーボードだけです。",
+        "batería llena": "バッテリー満タン",
+        "batería media": "バッテリー残量中",
+        "batería baja": "バッテリー残量低",
+        "batería crítica": "バッテリー残量わずか",
+        "cargado": "充電完了",
+        "%@ (experimental)": "%@（試験的）",
     ]
 }

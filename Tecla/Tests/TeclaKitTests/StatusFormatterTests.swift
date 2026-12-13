@@ -120,6 +120,10 @@ private let full100 = BatteryStatus(percent: 100, isCharging: true, isFull: true
     let g915 = RecognizedKeyboard(vendorID: 0x046D, productID: 0xC33E, product: "G915", name: "Logitech G915",
                                   link: .bluetooth, brand: .logitech, source: .catalog)
     #expect(StatusFormatter.detail(.recognized(g915), battery: nil) == "Logitech G915 · Bluetooth")
+    // Its battery, when the system or HID++ gave one; the AULA battery is not its.
+    #expect(StatusFormatter.detail(.recognized(g915), battery: BatteryStatus(percent: 50, isCharging: false),
+                                   recognizedBattery: RecognizedBattery(percent: 81, source: .hidpp))
+            == "Logitech G915 · Bluetooth · 81 % (experimental)")
     let other = RecognizedKeyboard(vendorID: 0x1234, productID: 0x5678, product: "USB Keyboard", name: "USB Keyboard",
                                    link: .usb, brand: nil, source: .generic)
     #expect(StatusFormatter.detail(.recognized(other), battery: nil) == "USB Keyboard · USB")

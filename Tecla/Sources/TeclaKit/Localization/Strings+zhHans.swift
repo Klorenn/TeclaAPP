@@ -297,5 +297,11 @@ extension Strings {
         "Marca desconocida": "未知品牌",
         "Tecla aún no puede cambiar las luces de este teclado": "Tecla 暂时无法更改此键盘的灯光",
         "%@ está conectado y Tecla lo reconoce, pero de momento solo puede cambiar las luces de los teclados AULA compatibles.": "%@ 已连接，Tecla 能识别它，但目前只能更改受支持的 AULA 键盘的灯光。",
+        "batería llena": "电量满",
+        "batería media": "电量中等",
+        "batería baja": "电量低",
+        "batería crítica": "电量极低",
+        "cargado": "已充满",
+        "%@ (experimental)": "%@（实验性）",
     ]
 }

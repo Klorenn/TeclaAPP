@@ -42,6 +42,9 @@ final class AppModel {
     var cableSaveConfirmed = false
     /// Keyboards Tecla recognises but cannot configure, AULA's first (`IOKitPresenceWatcher`, never opened).
     private(set) var recognizedKeyboards: [RecognizedKeyboard] = []
+    /// Their battery, when the system or Logitech's HID++ gives one (`RecognizedKeyboardsFeed`).
+    /// Only shown: not in the battery history, the estimate or the alerts.
+    private(set) var recognizedBatteries: [RecognizedKeyboard: RecognizedBattery] = [:]
     /// The time the battery texts are written for (menu and `estado.txt`): moved at every
     /// reading and every minute, so «cargando desde hace…» and the countdown keep up.
     private(set) var batteryClock = Date()
@@ -62,7 +65,7 @@ final class AppModel {
     @ObservationIgnored private var lastAttempt = Date.distantPast
     @ObservationIgnored private var alertPolicy = BatteryAlertPolicy()
     @ObservationIgnored private var diagnosticsLog = DiagnosticsLog()
-    @ObservationIgnored private let presenceWatcher = IOKitPresenceWatcher()
+    @ObservationIgnored private let recognizedFeed = RecognizedKeyboardsFeed()
     @ObservationIgnored private var presenceTask: Task<Void, Never>?
     @ObservationIgnored private var batteryHistory = BatteryHistory(url: BatteryHistory.defaultURL)
     @ObservationIgnored private var chargePolicy = ChargeCompletePolicy()
@@ -105,6 +108,11 @@ final class AppModel {
     /// The battery of whichever link `state` shows.
     var currentBattery: BatteryStatus? {
         if case .cable = state { cableBattery } else { battery }
+    }
+
+    /// The battery of the other brand's keyboard the header shows, if it has one.
+    var recognizedBattery: RecognizedBattery? {
+        if case .recognized(let keyboard) = state { recognizedBatteries[keyboard] } else { nil }
     }
 
     /// Whether the state shown comes from the cable.
@@ -192,9 +200,14 @@ final class AppModel {
             forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.recheckPermission() }
         }
-        let keyboards = presenceWatcher.keyboards()
+        let keyboards = recognizedFeed.keyboards()
         presenceTask = Task { [weak self] in
-            for await list in keyboards { self?.recognizedKeyboards = list }
+            for await list in keyboards {
+                self?.recognizedKeyboards = list.map(\.keyboard)
+                self?.recognizedBatteries = Dictionary(list.compactMap { present in
+                    present.battery.map { (present.keyboard, $0) }
+                }, uniquingKeysWith: { first, _ in first })
+            }
         }
         clockTask = Task { [weak self] in
             while (try? await Task.sleep(for: .seconds(60))) != nil {

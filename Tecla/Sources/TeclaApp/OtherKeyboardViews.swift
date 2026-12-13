@@ -18,9 +18,10 @@ struct OtherBrandLightingNote: View {
 }
 
 /// «Otros teclados conectados»: every recognised keyboard Tecla cannot configure, with its
-/// brand and connection.
+/// brand, connection and battery if one is known.
 struct OtherKeyboardsSection: View {
     let keyboards: [RecognizedKeyboard]
+    var batteries: [RecognizedKeyboard: RecognizedBattery] = [:]
 
     var body: some View {
         Section(tr("Otros teclados conectados")) {
@@ -28,7 +29,7 @@ struct OtherKeyboardsSection: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(keyboard.name)
                         .textSelection(.enabled)
-                    Text(Self.details(keyboard))
+                    Text(Self.details(keyboard, battery: batteries[keyboard]))
                         .font(.callout)
                         .foregroundStyle(.secondary)
                 }
@@ -37,8 +38,9 @@ struct OtherKeyboardsSection: View {
         }
     }
 
-    /// «Logitech · Bluetooth», «Marca desconocida · USB».
-    static func details(_ keyboard: RecognizedKeyboard) -> String {
-        [keyboard.brand?.name ?? tr("Marca desconocida"), keyboard.link.label].joined(separator: " · ")
+    /// «Logitech · Bluetooth · 81 %», «Marca desconocida · USB».
+    static func details(_ keyboard: RecognizedKeyboard, battery: RecognizedBattery? = nil) -> String {
+        ([keyboard.brand?.name ?? tr("Marca desconocida"), keyboard.link.label] + [battery?.text].compactMap { $0 })
+            .joined(separator: " · ")
     }
 }

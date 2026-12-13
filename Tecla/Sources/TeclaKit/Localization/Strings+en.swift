@@ -297,5 +297,11 @@ extension Strings {
         "Marca desconocida": "Unknown brand",
         "Tecla aún no puede cambiar las luces de este teclado": "Tecla Can’t Change This Keyboard’s Lights Yet",
         "%@ está conectado y Tecla lo reconoce, pero de momento solo puede cambiar las luces de los teclados AULA compatibles.": "%@ is connected and Tecla recognizes it, but for now Tecla can only change the lights of supported AULA keyboards.",
+        "batería llena": "battery full",
+        "batería media": "battery medium",
+        "batería baja": "battery low",
+        "batería crítica": "battery critical",
+        "cargado": "charged",
+        "%@ (experimental)": "%@ (experimental)",
     ]
 }

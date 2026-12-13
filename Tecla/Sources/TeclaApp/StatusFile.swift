@@ -16,7 +16,8 @@ enum StatusFile {
                $0.brightness, $0.speed)
         }
         var lines = [
-            tr("Estado: %@", StatusFormatter.detail(model.state, battery: model.currentBattery)),
+            tr("Estado: %@", StatusFormatter.detail(model.state, battery: model.currentBattery,
+                                                         recognizedBattery: model.recognizedBattery)),
             tr("Batería: %@", StatusFormatter.batteryText(model.currentBattery, estimate: model.batteryEstimate,
                                                           now: model.batteryClock)),
             tr("Modelo: %@", model.currentIdentity.map { tr("%@ · firmware %@", $0.code.hex, firmware($0)) } ?? "—"),

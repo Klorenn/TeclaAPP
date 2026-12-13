@@ -16,7 +16,7 @@ struct KeyboardInfoView: View {
                 LabeledContent(tr("Modo de iluminación actual"), value: lighting)
             }
             if !model.recognizedKeyboards.isEmpty {
-                OtherKeyboardsSection(keyboards: model.recognizedKeyboards)
+                OtherKeyboardsSection(keyboards: model.recognizedKeyboards, batteries: model.recognizedBatteries)
             }
             Section {
                 Picker(tr("Distribución de teclas"), selection: $keyLabels.choice) {

@@ -27,7 +27,10 @@ public enum StatusFormatter {
         tr("%ld %%", value)
     }
 
-    public static func detail(_ s: KeyboardState, battery: BatteryStatus?) -> String {
+    /// `recognizedBattery`: the battery of a recognised keyboard of another brand, shown after it
+    /// («Logitech G915 · Bluetooth · 81 %»); `battery` is AULA's and is never shown for it.
+    public static func detail(_ s: KeyboardState, battery: BatteryStatus?,
+                              recognizedBattery: RecognizedBattery? = nil) -> String {
         switch s {
         case .noPermission: return tr("Falta permiso de Monitorización de entrada")
         case .noReceiver: return tr("Sin receptor")
@@ -41,7 +44,10 @@ public enum StatusFormatter {
                 .joined(separator: " · ")
         case .recognized(let keyboard):
             // Another brand: «Logitech G915 · Bluetooth».
-            guard keyboard.isAula else { return [keyboard.name, keyboard.link.label].joined(separator: " · ") }
+            guard keyboard.isAula else {
+                return ([keyboard.name, keyboard.link.label] + [recognizedBattery?.text].compactMap { $0 })
+                    .joined(separator: " · ")
+            }
             return tr("%@ · reconocido · Tecla aún no puede configurarlo", keyboard.name)
         }
     }

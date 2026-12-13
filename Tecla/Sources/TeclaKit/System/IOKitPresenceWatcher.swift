@@ -22,18 +22,6 @@ public final class IOKitPresenceWatcher: Sendable {
         return stream
     }
 
-    /// `presences()`, keyboards only.
-    public func keyboards() -> AsyncStream<[RecognizedKeyboard]> {
-        let presences = presences()
-        let (stream, sink) = AsyncStream.makeStream(of: [RecognizedKeyboard].self, bufferingPolicy: .bufferingNewest(1))
-        let task = Task {
-            for await list in presences { sink.yield(list.map(\.keyboard)) }
-            sink.finish()
-        }
-        sink.onTermination = { _ in task.cancel() }
-        return stream
-    }
-
     /// Dictionaries for `IOHIDManagerSetDeviceMatchingMultiple`: every interface with a keyboard
     /// collection, every one with a mouse collection (to tell a mouse with macro keys from a
     /// keyboard), and the catalogued VID:PIDs (their vendor interfaces too).

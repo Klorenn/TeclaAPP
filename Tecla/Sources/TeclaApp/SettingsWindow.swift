@@ -75,7 +75,7 @@ struct SettingsWindow: View {
         } detail: {
             VStack(spacing: 0) {
                 StatusHeader(state: model.state, battery: model.currentBattery, message: model.currentMessage,
-                             estimate: model.batteryEstimate)
+                             estimate: model.batteryEstimate, recognizedBattery: model.recognizedBattery)
                 Divider()
                 content
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -150,6 +150,8 @@ struct StatusHeader: View {
     let battery: BatteryStatus?
     let message: String?
     var estimate: BatteryEstimate? = nil
+    /// The battery of another brand's keyboard, in the subtitle (the gauge is AULA's).
+    var recognizedBattery: RecognizedBattery? = nil
 
     var body: some View {
         HStack(alignment: .center, spacing: 14) {
@@ -202,7 +204,8 @@ struct StatusHeader: View {
             keyboard.wireless ? tr("Receptor inalámbrico · reconocido · Tecla aún no puede configurarlo")
                               : tr("Cable USB · reconocido · Tecla aún no puede configurarlo")
         case .recognized(let keyboard):
-            tr("%@ · reconocido · Tecla aún no puede configurarlo", keyboard.link.label)
+            ([tr("%@ · reconocido · Tecla aún no puede configurarlo", keyboard.link.label)]
+                + [recognizedBattery?.text].compactMap { $0 }).joined(separator: " · ")
         }
     }
 }
