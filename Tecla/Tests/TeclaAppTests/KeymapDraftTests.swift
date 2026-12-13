@@ -159,3 +159,33 @@ private let capsLock = KeyAction.key(usage: 0x39)
     // Fn stays locked.
     #expect(!draft.canAssign(.macro(index: 0, count: 1), to: 59))
 }
+
+/// A key whose original is a macro can always get it back while that macro is on the keyboard,
+/// as the library allows; when it is not, the draft says why.
+@Test func anOriginalMacroComesBackOnlyIfTheMacroIsThere() throws {
+    let base = try realBlock()
+    let reference = try block(base, setting: 9, to: .macro(index: 1, count: 30))
+    var draft = KeymapDraft(base: base, reference: reference, macroCount: 2)
+    draft.restore(9)
+    #expect(draft.changes == [KeymapChange(index: 9, action: .macro(index: 1, count: 30), expected: base[9])])
+    #expect(draft.originalRefusal(at: 9) == nil)
+    var missing = KeymapDraft(base: base, reference: reference, macroCount: 1)
+    missing.restore(9)
+    #expect(missing.changes.isEmpty)
+    #expect(missing.originalRefusal(at: 9) == .macroMissing(index: 9))
+}
+
+/// When only the number of macros changes, the key edits stay; only those pointing at a macro
+/// that is gone are dropped.
+@Test func aNewMacroCountKeepsTheEditsThatStillHold() throws {
+    let base = try realBlock()
+    var draft = KeymapDraft(base: base, reference: base, macroCount: 2, selection: 3)
+    draft.assign(control, to: 3)
+    draft.assign(.macro(index: 1, count: 2), to: 9)
+    draft.assign(.macro(index: 0, count: 1), to: 10)
+    draft.follow(base: base, reference: base, macroCount: 1)
+    #expect(draft.macroCount == 1 && draft.selection == 3)
+    #expect(draft.changes.map(\.index) == [3, 10])
+    draft.follow(base: base, reference: base, macroCount: 3)
+    #expect(draft.changes.map(\.index) == [3, 10])
+}

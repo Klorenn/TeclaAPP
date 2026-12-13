@@ -142,3 +142,62 @@ private func keymap(pointingAt index: UInt8) throws -> KeymapBlock {
     draft.follow(base: try page([("M1", tap(0x04)), ("M2", tap(0x05))]))
     #expect(draft.items.map(\.name) == ["M1", "M2"] && !draft.hasChanges && draft.selection == 0)
 }
+
+@Test func delaysAreParsedOnlyWhenInRange() {
+    #expect(MacroDraft.parseDelay("500") == 500)
+    #expect(MacroDraft.parseDelay(" 1048575 ") == MacroEvent.maxDelay)
+    #expect(MacroDraft.parseDelay("10") == MacroEvent.minDelay)
+    for bad in ["", " ", "9", "1048576", "abc", "1.000", "-50", "99999999999999999999"] {
+        #expect(MacroDraft.parseDelay(bad) == nil, "\(bad)")
+    }
+}
+
+/// Every keystroke in a wait field reaches the draft; text that is not a valid wait keeps
+/// «Aplicar» off with the step named, never the old value.
+@Test func typedWaitsReachTheDraftAtOnce() throws {
+    var draft = MacroDraft(base: try page([("M1", tap(0x04))]))
+    draft.setDelayText("5", at: 1, in: 0)
+    #expect(draft.delayText(at: 1, in: 0) == "5")
+    #expect(draft.problem(keymap: nil) == .badDelay(macro: 0, step: 1))
+    #expect(draft.hasChanges)
+    draft.setDelayText("500", at: 1, in: 0)
+    #expect(draft.delayText(at: 1, in: 0) == "500")
+    #expect(draft.items[0].events[1].delay == 500)
+    #expect(draft.problem(keymap: nil) == nil)
+    #expect(try draft.page().macros[0].events[1].delay == 500)
+    draft.setDelayText("", at: 1, in: 0)
+    #expect(draft.problem(keymap: nil) == .badDelay(macro: 0, step: 1))
+    // Removing the step drops what was typed in it.
+    draft.removePair(at: 1, in: 0)
+    #expect(draft.problem(keymap: nil) == .noSteps(macro: 0))
+    draft.discard()
+    #expect(!draft.hasChanges && draft.delayText(at: 1, in: 0) == "50")
+}
+
+/// The draft refuses exactly what the library refuses: removing B and renaming A to «B»
+/// would move a macro, which the library calls deleting one that is not the last.
+@Test func theDraftAndTheLibraryAgree() throws {
+    let keymap = try #require(KeymapBlock(realData("f99pro-receptor-keymap0.bin")))
+    var draft = MacroDraft(base: try page([("A", tap(0x04)), ("B", tap(0x05))]))
+    draft.removeLast()
+    draft.rename(0, to: "B")
+    let built = try draft.page()
+    #expect(throws: MacroError.notLast) { try MacroPlan.check(built, replacing: draft.base, keymap: keymap) }
+    #expect(draft.problem(keymap: keymap) == .refused(.notLast))
+    #expect(draft.problem(keymap: nil) == .refused(.notLast))
+    // Agreement on a few drafts: no problem exactly when the library takes the page.
+    var drafts: [MacroDraft] = [draft]
+    var renamed = MacroDraft(base: try page([("A", tap(0x04)), ("B", tap(0x05))]))
+    renamed.rename(1, to: "C")
+    drafts.append(renamed)
+    var added = MacroDraft(base: try page([("A", tap(0x04))]))
+    added.add()
+    added.addPress(.key, code: 0x06, to: 1)
+    drafts.append(added)
+    for draft in drafts {
+        let accepted = (try? draft.page()).map { built in
+            (try? MacroPlan.check(built, replacing: draft.base, keymap: keymap)) != nil
+        } ?? false
+        #expect((draft.problem(keymap: keymap) == nil) == accepted)
+    }
+}

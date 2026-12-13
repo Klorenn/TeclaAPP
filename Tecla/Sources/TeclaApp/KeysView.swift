@@ -45,8 +45,8 @@ struct KeysView: View {
     /// The keyboard's index of each drawn key, from the reference map, so a remapped key keeps
     /// its place.
     let keyMap: KeyIndexMap?
-    /// The macros on the keyboard (its macro page, by cable), which a key may run.
-    let macros: [Macro]
+    /// The keyboard's macro page (by cable): its macros are the ones a key may run.
+    let macroPage: MacroPageState
     let save: KeymapSave
 
     @State private var draft: KeymapDraft?
@@ -55,18 +55,22 @@ struct KeysView: View {
 
     /// `draft`: a draft to start from instead of `block` as it is (for captures).
     init(keys: [KeyCap], keyboard: KeyboardModel?, block: KeymapBlock?, reference: KeymapBlock?,
-         keyMap: KeyIndexMap?, macros: [Macro] = [], save: KeymapSave = .unavailable, draft: KeymapDraft? = nil) {
+         keyMap: KeyIndexMap?, macroPage: MacroPageState = .unknown, save: KeymapSave = .unavailable,
+         draft: KeymapDraft? = nil) {
         self.keys = keys
         self.keyboard = keyboard
         self.block = block
         self.reference = reference
         self.keyMap = keyMap
-        self.macros = macros
+        self.macroPage = macroPage
         self.save = save
         _draft = State(initialValue: draft ?? block.map {
-            KeymapDraft(base: $0, reference: reference, macroCount: macros.count)
+            KeymapDraft(base: $0, reference: reference, macroCount: macroPage.page?.macros.count ?? 0)
         })
     }
+
+    /// The macros on the keyboard, in page order.
+    private var macros: [Macro] { macroPage.page?.macros ?? [] }
 
     /// Changes can be made now (they are saved with «Aplicar» once it is ready).
     private var canEdit: Bool { save.isByCable && save.availability != .saving && draft != nil }
@@ -211,8 +215,14 @@ struct KeysView: View {
                     .fixedSize(horizontal: false, vertical: true)
             } else {
                 Button(tr("Restaurar esta tecla")) { self.draft?.restore(index) }
-                    .disabled(!canEdit || !draft.differsFromReference(index))
+                    .disabled(!canEdit || !draft.differsFromReference(index) || draft.originalRefusal(at: index) != nil)
                     .help(tr("Vuelve a poner lo que hacía esta tecla al principio; se guarda con «Aplicar»"))
+                if canEdit, draft.differsFromReference(index), let refusal = draft.originalRefusal(at: index) {
+                    Label(Self.text(for: refusal), systemImage: "info.circle")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -222,6 +232,14 @@ struct KeysView: View {
         Text(text)
             .foregroundStyle(.secondary)
             .gridColumnAlignment(.trailing)
+    }
+
+    /// Why the original cannot be put back, as the library would refuse it.
+    private static func text(for refusal: KeymapError) -> String {
+        if case .macroMissing = refusal {
+            return tr("Su original es una macro que el teclado ya no tiene; créala en «Macros» para poder volver a ponerla.")
+        }
+        return ErrorText.message(for: refusal)
     }
 
     private static func text(for lock: KeymapDraft.Lock) -> String {
@@ -293,13 +311,24 @@ struct KeysView: View {
     /// One row per macro on the keyboard; the one the key runs has a stepper for how many times.
     /// With none, a line saying where to make one.
     @ViewBuilder private var macroRows: some View {
-        if macros.isEmpty {
-            Text(tr("Crea primero una macro en «Macros»"))
+        if let note = macroNote {
+            Text(note)
                 .foregroundStyle(.secondary)
                 .padding(.horizontal, 8)
                 .padding(.vertical, 4)
+                .fixedSize(horizontal: false, vertical: true)
         } else {
             ForEach(filteredMacros, id: \.index) { entry in macroRow(entry.index, entry.macro) }
+        }
+    }
+
+    /// The line in place of the macros: still being read, a page Tecla cannot read, or none yet.
+    private var macroNote: String? {
+        switch macroPage {
+        case .unknown:
+            save.isByCable ? tr("Leyendo las macros del teclado por el cable…") : tr("Conecta el cable para cambiar macros")
+        case .unreadable: tr("Este teclado tiene macros que Tecla no sabe leer. No las tocará.")
+        case .empty, .page: macros.isEmpty ? tr("Crea primero una macro en «Macros»") : nil
         }
     }
 

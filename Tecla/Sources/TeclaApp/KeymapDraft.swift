@@ -64,14 +64,37 @@ struct KeymapDraft: Equatable {
 
     func isLocked(_ index: Int) -> Bool { lock(at: index) != nil }
 
-    /// Whether `action` may be put on the key at `index`: one of `KeyActionCatalog`, a macro the
-    /// keyboard has (1…`maxMacroRepeat` times), or its own original.
+    /// Whether `action` may be put on the key at `index`: exactly what the library would take
+    /// (`KeymapPlan.apply` on this key alone: one of `KeyActionCatalog`, its own original, or a
+    /// macro the keyboard has), and a macro Tecla offers only 1…`maxMacroRepeat` times unless it
+    /// is the key's own original.
     func canAssign(_ action: KeyAction, to index: Int) -> Bool {
-        guard !isLocked(index) else { return false }
-        if case .macro(let macro, let count) = action {
-            return Int(macro) < macroCount && (1...Self.maxMacroRepeat).contains(Int(count))
+        guard KeymapBlock.indices.contains(index), !isLocked(index) else { return false }
+        if case .macro(_, let count) = action, Int(count) > Self.maxMacroRepeat, action.raw != reference?[index].raw {
+            return false
         }
-        return KeyActionCatalog.isAssignable(action) || action.raw == reference?[index].raw
+        return refusal(of: action, at: index) == nil
+    }
+
+    /// Why the library would refuse `action` on the key at `index` on its own; `nil` if it takes
+    /// it, or if it is what the keyboard already has.
+    private func refusal(of action: KeyAction, at index: Int) -> KeymapError? {
+        guard let reference else { return .locked(index: index) }
+        guard action.raw != base[index].raw else { return nil }
+        do {
+            _ = try KeymapPlan.apply([KeymapChange(index: index, action: action, expected: base[index])],
+                                     to: base, reference: reference, macroCount: macroCount)
+            return nil
+        } catch {
+            return error
+        }
+    }
+
+    /// Why the key's original cannot be put back (for example a macro the keyboard does not
+    /// have); `nil` when it can, or when it is not locked out for another reason.
+    func originalRefusal(at index: Int) -> KeymapError? {
+        guard !isLocked(index), let original = original(at: index) else { return nil }
+        return refusal(of: original, at: index)
     }
 
     /// Puts `action` on the key; nothing if it is locked or `action` may not be written there.
@@ -101,7 +124,13 @@ struct KeymapDraft: Equatable {
     /// one changes nothing.
     mutating func follow(base: KeymapBlock, reference: KeymapBlock?, macroCount: Int = 0) {
         guard base != self.base || reference != self.reference || macroCount != self.macroCount else { return }
+        let kept = assigned
+        let sameMap = base == self.base && reference == self.reference
         self = KeymapDraft(base: base, reference: reference, macroCount: macroCount, selection: selection)
+        // Only the number of macros changed: keep the edits that still hold.
+        if sameMap {
+            for (index, action) in kept.sorted(by: { $0.key < $1.key }) { assign(action, to: index) }
+        }
     }
 
     /// The change to send, by index.

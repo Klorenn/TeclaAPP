@@ -29,7 +29,7 @@ struct MacroSave {
 /// «Macros»: the macros on the keyboard on the left (name and steps; «+» adds one at the end,
 /// «−» removes the last), the one picked on the right (name, steps as press and release with
 /// their waits, a key added from a menu, «Grabar» from the Mac's keyboard) and how many of the
-/// page's 126 bytes they use. «Aplicar» saves the page by cable, after a backup.
+/// page's bytes they use (`MacroPage.safeCapacity`). «Aplicar» saves the page by cable, after a backup.
 struct MacrosView: View {
     /// The keyboard's macro page (by cable).
     let state: MacroPageState
@@ -173,7 +173,7 @@ struct MacrosView: View {
                         .frame(width: 16, height: 16)
                 }
                 .disabled(!canEdit || !draft.canAdd || recording != nil)
-                .help(draft.canAdd ? tr("Añade una macro al final") : tr("Caben 4 macros como mucho"))
+                .help(draft.canAdd ? tr("Añade una macro al final") : tr("Caben %ld macros como mucho", MacroPage.maxMacros))
                 .accessibilityLabel(tr("Añade una macro al final"))
                 Button {
                     self.draft?.removeLast()
@@ -235,7 +235,7 @@ struct MacrosView: View {
                         .disabled(!canEdit || recording != nil)
                 }
                 if !draft.nameIsValid(macro) {
-                    Label(tr("De 1 a 8 caracteres sin acentos, distinto en cada macro"), systemImage: "exclamationmark.circle")
+                    Label(Self.nameRule, systemImage: "exclamationmark.circle")
                         .font(.callout)
                         .foregroundStyle(.red)
                 }
@@ -292,14 +292,23 @@ struct MacrosView: View {
             Text(Self.label(event))
                 .lineLimit(1)
             Spacer(minLength: 8)
-            TextField(tr("Espera"), value: Binding(get: { Int(event.delay) }, set: { new in
-                self.draft?.setDelay(UInt32(clamping: new), at: step, in: macro)
-            }), format: .number)
+            // Text, so every keystroke reaches the draft: «Aplicar» never sends a wait other
+            // than the one shown (a number field only commits on Return or losing focus).
+            TextField(tr("Espera"), text: Binding(get: { draft.delayText(at: step, in: macro) }, set: { text in
+                self.draft?.setDelayText(text, at: step, in: macro)
+            }))
                 .textFieldStyle(.roundedBorder)
                 .multilineTextAlignment(.trailing)
+                .monospacedDigit()
                 .frame(width: 80)
+                .overlay {
+                    if MacroDraft.parseDelay(draft.delayText(at: step, in: macro)) == nil {
+                        RoundedRectangle(cornerRadius: 5).strokeBorder(.red, lineWidth: 1)
+                    }
+                }
                 .disabled(!editable)
-                .help(tr("Espera tras este paso, en milisegundos (de 10 a 1048575)"))
+                .help(tr("Espera tras este paso, en milisegundos (de %ld a %ld)",
+                         Int(MacroEvent.minDelay), Int(MacroEvent.maxDelay)))
             Text(verbatim: "ms")
                 .foregroundStyle(.secondary)
             Button {
@@ -332,7 +341,7 @@ struct MacrosView: View {
     }
 
     /// «Pulsar ⇧ Mayús», «Soltar A».
-    static func label(_ event: MacroEvent) -> String {
+    nonisolated static func label(_ event: MacroEvent) -> String {
         let name = keyName(event.kind, code: event.code)
         return event.down ? tr("Pulsar %@", name) : tr("Soltar %@", name)
     }
@@ -340,7 +349,7 @@ struct MacrosView: View {
     /// The key's name as «Teclas» writes it (`KeyActionText`). Modifier codes are the library's
     /// (`MacroEvent.modifierCodes`, HID order: E0 ⌃ … E3 ⌘, E4…E6 the right ones), each the
     /// keymap's modifier bit of the same place.
-    static func keyName(_ kind: MacroEvent.Kind, code: UInt8) -> String {
+    nonisolated static func keyName(_ kind: MacroEvent.Kind, code: UInt8) -> String {
         switch kind {
         case .key: KeyActionText.label(.key(usage: code))
         case .modifier:
@@ -371,13 +380,13 @@ struct MacrosView: View {
         .help(tr("Añade una pulsación y su suelta al final"))
     }
 
-    private struct AddableKey {
+    struct AddableKey {
         let kind: MacroEvent.Kind
         let code: UInt8
     }
 
     /// `KeyActionText.groups` narrowed to the keys and modifiers the library writes in a macro.
-    private static var addableGroups: [(title: String, keys: [AddableKey])] {
+    nonisolated static var addableGroups: [(title: String, keys: [AddableKey])] {
         KeyActionText.groups.compactMap { entry in
             let keys: [AddableKey] = entry.actions.compactMap { action in
                 switch action {
@@ -429,7 +438,7 @@ struct MacrosView: View {
                     recordNote = tr("Se dejó fuera una tecla que las macros no pueden guardar (por ejemplo, ⌘ derecho o la tecla junto a ⇧ izquierdo).")
                 }
             case .full:
-                recordNote = tr("La grabación se detuvo: no caben más pasos en los 126 bytes.")
+                recordNote = tr("La grabación se detuvo: no caben más pasos en los %ld bytes.", MacroPage.safeCapacity)
                 stopRecording()
             case .recorded, .ignored:
                 break
@@ -437,9 +446,15 @@ struct MacrosView: View {
         } ended: {
             recording = nil
         }
+        // Only with a window to stop on when it stops being key: never a capture with no
+        // automatic end.
+        guard let window = NSApp.keyWindow else {
+            recordNote = tr("Haz clic en la ventana de Tecla y vuelve a pulsar «Grabar».")
+            return
+        }
         self.draft?.setEvents([], in: macro)
         recording = session
-        session.start()
+        session.start(in: window)
     }
 
     private func stopRecording() {
@@ -461,10 +476,13 @@ struct MacrosView: View {
                 ProgressView(value: Double(min(used, capacity)), total: Double(capacity))
                     .tint(used > capacity ? .red : .accentColor)
             }
-            Text(tr("Por ahora caben 126 bytes, hasta comprobar en un teclado real que puede usar los 512."))
-                .font(.caption)
-                .foregroundStyle(.tertiary)
-                .fixedSize(horizontal: false, vertical: true)
+            if MacroPage.safeCapacity < MacroPage.byteCount {
+                Text(tr("Por ahora caben %ld bytes, hasta comprobar en un teclado real que puede usar los %ld.",
+                        MacroPage.safeCapacity, MacroPage.byteCount))
+                    .font(.caption)
+                    .foregroundStyle(.tertiary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         }
         .font(.callout)
     }
@@ -535,11 +553,32 @@ struct MacrosView: View {
             self.draft.flatMap { $0.items.indices.contains(macro) ? $0.items[macro].name : nil } ?? ""
         }
         return switch problem {
-        case .badName: tr("De 1 a 8 caracteres sin acentos, distinto en cada macro")
+        case .badName: Self.nameRule
         case .noSteps(let macro): tr("La macro «%@» no tiene pasos todavía.", name(macro))
-        case .tooLong(let used): tr("Las macros ocupan %ld bytes y, por ahora, caben 126.", used)
-        case .inUse(let macro): tr("Una tecla ya apunta a la macro %ld; cámbiala en «Teclas» antes de crear esta.", macro + 1)
+        case .badDelay(let macro, let step):
+            tr("La espera del paso %ld de «%@» tiene que ser un número de %ld a %ld ms.",
+               step + 1, name(macro), Int(MacroEvent.minDelay), Int(MacroEvent.maxDelay))
+        case .tooLong(let used): tr("Las macros ocupan %ld bytes y, por ahora, caben %ld.", used, MacroPage.safeCapacity)
+        case .inUse(let macro):
+            tr("Una tecla apunta a la macro %ld y así cambiaría lo que hace; cambia esa tecla en «Teclas» antes.", macro + 1)
+        case .refused(let error): Self.text(for: error)
         }
+    }
+
+    /// The other reasons the library refuses a page, said before saving (not «No se ha escrito nada»).
+    private static func text(for error: MacroError) -> String {
+        switch error {
+        case .notLast: tr("Así una macro cambiaría de lugar; solo se puede quitar la última y sin mover las demás.")
+        case .badName: nameRule
+        case .tooManyMacros: tr("Caben %ld macros como mucho", MacroPage.maxMacros)
+        case .unbalanced: tr("En una macro, cada tecla pulsada se suelta después, y solo una vez.")
+        default: ErrorText.message(for: error)
+        }
+    }
+
+    /// The name rule, with the library's own limit.
+    private static var nameRule: String {
+        tr("De 1 a %ld caracteres sin acentos, distinto en cada macro", Macro.maxNameLength)
     }
 
     /// Why «Aplicar» cannot save, in the words of macros.
@@ -570,8 +609,9 @@ final class MacroRecording {
     private var recorder: MacroRecorder
     private let update: @MainActor ([MacroEvent], MacroRecorder.Outcome) -> Void
     private let ended: @MainActor () -> Void
-    private var monitor: Any?
-    private var observer: (any NSObjectProtocol)?
+    // Also removed in `deinit`, which is not on the main actor: both calls may be made from any thread.
+    nonisolated(unsafe) private var monitor: Any?
+    nonisolated(unsafe) private var observer: (any NSObjectProtocol)?
 
     init(macro: Int, recorder: MacroRecorder,
          update: @escaping @MainActor ([MacroEvent], MacroRecorder.Outcome) -> Void,
@@ -582,8 +622,13 @@ final class MacroRecording {
         self.ended = ended
     }
 
-    func start() {
-        let window = NSApp.keyWindow
+    deinit {
+        if let monitor { NSEvent.removeMonitor(monitor) }
+        if let observer { NotificationCenter.default.removeObserver(observer) }
+    }
+
+    /// Starts listening while `window` is key.
+    func start(in window: NSWindow) {
         monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .keyUp, .flagsChanged]) { [weak self] event in
             // Local monitors run on the main thread. While recording, every key event is kept.
             let kept = MainActor.assumeIsolated { () -> Bool in
@@ -593,13 +638,11 @@ final class MacroRecording {
             }
             return kept ? nil : event
         }
-        if let window {
-            observer = NotificationCenter.default.addObserver(forName: NSWindow.didResignKeyNotification, object: window,
-                                                              queue: .main) { [weak self] _ in
-                MainActor.assumeIsolated {
-                    self?.stop()
-                    self?.ended()
-                }
+        observer = NotificationCenter.default.addObserver(forName: NSWindow.didResignKeyNotification, object: window,
+                                                          queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.stop()
+                self?.ended()
             }
         }
     }

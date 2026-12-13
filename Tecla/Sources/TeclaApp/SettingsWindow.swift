@@ -183,7 +183,7 @@ struct SettingsWindow: View {
         case .keys:
             KeysView(keys: keys, keyboard: keyboard ?? model.cableModel, block: model.keymapBlock,
                      reference: model.keymapReference, keyMap: model.saveKeyMaps[keyLabels.physical],
-                     macros: model.macroPage.page?.macros ?? [], save: keymapSave)
+                     macroPage: model.macroPage, save: keymapSave)
         case .macros:
             MacrosView(state: model.macroPage, keymap: model.saveLink == .cable ? model.keymapBlock : nil,
                        physical: keyLabels.physical, save: macroSave)

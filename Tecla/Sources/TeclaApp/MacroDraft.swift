@@ -1,3 +1,4 @@
+import Foundation
 import TeclaKit
 
 /// «Macros»: the macro page being edited, starting from the one read from the keyboard
@@ -17,8 +18,18 @@ struct MacroDraft: Equatable {
         case noSteps(macro: Int)
         /// More than `MacroPage.safeCapacity` bytes.
         case tooLong(used: Int)
-        /// A key of layer 0 points at this macro index and would start running another macro.
+        /// The text typed as the wait of a step is not a whole number of ms in the library's range.
+        case badDelay(macro: Int, step: Int)
+        /// A key of layer 0 points at this macro index, and the page would move, remove or
+        /// newly create the macro there.
         case inUse(macro: Int)
+        /// Any other reason the library refuses the page (`MacroPage`, `MacroPlan.check`).
+        case refused(MacroError)
+    }
+
+    private struct StepID: Hashable {
+        let macro: Int
+        let step: Int
     }
 
     /// The wait each step added by hand gets, in ms.
@@ -29,6 +40,9 @@ struct MacroDraft: Equatable {
     private(set) var items: [Item]
     /// The macro being edited.
     var selection: Int?
+    /// Wait texts as typed that are not a valid wait, by step. A valid one goes straight into
+    /// the step's event.
+    private var badDelays: [StepID: String] = [:]
 
     init(base: MacroPage, selection: Int? = nil) {
         self.base = base
@@ -40,7 +54,7 @@ struct MacroDraft: Equatable {
         page.macros.map { Item(name: $0.name, events: $0.events) }
     }
 
-    var hasChanges: Bool { items != Self.items(of: base) }
+    var hasChanges: Bool { items != Self.items(of: base) || !badDelays.isEmpty }
 
     // MARK: - Macros
 
@@ -64,6 +78,7 @@ struct MacroDraft: Equatable {
 
     mutating func removeLast() {
         guard !items.isEmpty else { return }
+        forgetTyping(in: items.count - 1)
         items.removeLast()
         if let selection, selection >= items.count { self.selection = items.isEmpty ? nil : items.count - 1 }
     }
@@ -106,6 +121,7 @@ struct MacroDraft: Equatable {
     /// The step and its partner.
     mutating func removePair(at step: Int, in macro: Int) {
         guard items.indices.contains(macro), items[macro].events.indices.contains(step) else { return }
+        forgetTyping(in: macro)
         let indices = [step, partner(of: step, in: macro)].compactMap { $0 }.sorted(by: >)
         for index in indices { items[macro].events.remove(at: index) }
     }
@@ -116,6 +132,41 @@ struct MacroDraft: Equatable {
         let event = items[macro].events[step]
         items[macro].events[step] = MacroEvent(kind: event.kind, down: event.down, code: event.code,
                                                delay: min(max(ms, MacroEvent.minDelay), MacroEvent.maxDelay))
+    }
+
+    /// What the wait field of a step shows: the text typed if it is not a valid wait yet,
+    /// otherwise the step's delay.
+    func delayText(at step: Int, in macro: Int) -> String {
+        if let typed = badDelays[StepID(macro: macro, step: step)] { return typed }
+        guard items.indices.contains(macro), items[macro].events.indices.contains(step) else { return "" }
+        return String(items[macro].events[step].delay)
+    }
+
+    /// Each keystroke in a wait field: a valid wait goes into the step at once; anything else
+    /// is kept as typed and keeps the draft from being saved (`Problem.badDelay`).
+    mutating func setDelayText(_ text: String, at step: Int, in macro: Int) {
+        guard items.indices.contains(macro), items[macro].events.indices.contains(step) else { return }
+        let id = StepID(macro: macro, step: step)
+        if let delay = Self.parseDelay(text) {
+            badDelays[id] = nil
+            setDelay(delay, at: step, in: macro)
+        } else {
+            badDelays[id] = text
+        }
+    }
+
+    /// A wait as typed: digits only (spaces around are ignored), within the library's range;
+    /// `nil` otherwise.
+    static func parseDelay(_ text: String) -> UInt32? {
+        let digits = text.trimmingCharacters(in: .whitespaces)
+        guard !digits.isEmpty, digits.unicodeScalars.allSatisfy({ (48...57).contains($0.value) }), digits.count <= 10,
+              let value = UInt64(digits), value >= MacroEvent.minDelay, value <= MacroEvent.maxDelay else { return nil }
+        return UInt32(value)
+    }
+
+    /// Steps moved or went: what was typed in their fields no longer belongs to them.
+    private mutating func forgetTyping(in macro: Int) {
+        badDelays = badDelays.filter { $0.key.macro != macro }
     }
 
     /// The step can swap places with the one `offset` (±1) away and the macro stays balanced.
@@ -129,12 +180,16 @@ struct MacroDraft: Equatable {
 
     mutating func move(_ step: Int, by offset: Int, in macro: Int) {
         guard canMove(step, by: offset, in: macro) else { return }
+        // What was typed moves with its step.
+        let here = StepID(macro: macro, step: step), there = StepID(macro: macro, step: step + offset)
+        (badDelays[here], badDelays[there]) = (badDelays[there], badDelays[here])
         items[macro].events.swapAt(step, step + offset)
     }
 
     /// The recorded steps, in place of the macro's.
     mutating func setEvents(_ events: [MacroEvent], in macro: Int) {
         guard items.indices.contains(macro) else { return }
+        forgetTyping(in: macro)
         items[macro].events = events
     }
 
@@ -166,21 +221,30 @@ struct MacroDraft: Equatable {
         return MacroPage.safeCapacity - (usedBytes - 4 * items[macro].events.count)
     }
 
-    /// The first thing that keeps the draft from being saved; `keymap` (layer 0 on the keyboard)
-    /// for the keys that point at macros.
+    /// The first thing that keeps the draft from being saved: the draft's own checks, then
+    /// whatever the library refuses (`MacroPage`, then `MacroPlan.check` against `keymap`, layer
+    /// 0 on the keyboard; without it, against a map with no macro keys, which still catches a
+    /// macro that moves). `nil` exactly when the library would take the page.
     func problem(keymap: KeymapBlock?) -> Problem? {
         if let bad = items.indices.first(where: { !nameIsValid($0) }) { return .badName(macro: bad) }
         if let empty = items.indices.first(where: { items[$0].events.isEmpty }) { return .noSteps(macro: empty) }
+        if let typed = badDelays.keys.min(by: { ($0.macro, $0.step) < ($1.macro, $1.step) }) {
+            return .badDelay(macro: typed.macro, step: typed.step)
+        }
         if usedBytes > MacroPage.safeCapacity { return .tooLong(used: usedBytes) }
-        if let keymap, let page = try? page() {
-            do {
-                try MacroPlan.check(page, replacing: base, keymap: keymap)
-            } catch {
-                if case .inUse(let index) = error { return .inUse(macro: index) }
-            }
+        do {
+            let page = try page()
+            try MacroPlan.check(page, replacing: base, keymap: keymap ?? Self.noMacroKeys)
+        } catch {
+            if case .inUse(let index) = error { return .inUse(macro: index) }
+            if case .tooLong(let used) = error { return .tooLong(used: used) }
+            return .refused(error)
         }
         return nil
     }
+
+    /// A layer 0 where no key points at a macro.
+    private static let noMacroKeys = KeymapBlock([UInt8](repeating: 0, count: KeymapBlock.byteCount))!
 
     /// The page to save, as the library builds and checks it.
     func page() throws(MacroError) -> MacroPage {
@@ -191,6 +255,7 @@ struct MacroDraft: Equatable {
 
     /// Back to the page read; the selection stays where it can.
     mutating func discard() {
+        badDelays = [:]
         items = Self.items(of: base)
         if let selection, selection >= items.count { self.selection = items.isEmpty ? nil : items.count - 1 }
     }

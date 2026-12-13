@@ -6,13 +6,15 @@ import TeclaKit
 /// next one (10 ms at least, the library's maximum at most), the last one 10 ms. Keys the library
 /// cannot write (`MacroEvent.keyCodes`, `modifierCodes`: the ISO key beside ⇧, Right ⌘, Fn…)
 /// are left out, press and release. A press is only taken if it and the release of everything
-/// held fit in `capacity`; otherwise recording is full. Whatever is still held at the end is
+/// held fit in `capacity`; otherwise recording is full. A key pressed again while held is
+/// released first. Whatever is still held at the end is
 /// released then, so every sequence is balanced.
 struct MacroRecorder {
     enum Outcome: Equatable {
         /// A step was added.
         case recorded
-        /// Nothing to add: an auto-repeat, a release of a key not recorded, or after `full`.
+        /// Nothing to add: a release of a key not recorded, or after `full`. (Auto-repeats are
+        /// left out before: `NSEvent.isARepeat`.)
         case ignored
         /// A key the library cannot write was pressed and is left out.
         case leftOut
@@ -58,7 +60,13 @@ struct MacroRecorder {
         }
         let id = Held(kind: kind, code: code)
         if down {
-            guard !held.contains(id) else { return .ignored }
+            // Pressed again while still held: its key-up never came (AppKit may hold some back
+            // while ⌘ is down). It is released first, so both presses stay and the macro balances.
+            // Its room was reserved with the press.
+            if let at = held.firstIndex(of: id) {
+                held.remove(at: at)
+                steps.append(Step(kind: kind, code: code, down: false, time: time))
+            }
             guard 4 * steps.count + 4 + 4 * (held.count + 1) <= capacity else {
                 isFull = true
                 return .full

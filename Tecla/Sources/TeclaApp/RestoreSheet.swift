@@ -75,7 +75,20 @@ struct RestoreSheet: View {
 
     // MARK: - Before
 
-    private var choices: some View {
+    @ViewBuilder private var choices: some View {
+        if otherKeyboard {
+            // Only the library's own error: nothing here is about this keyboard.
+            Label(ErrorText.message(for: RestoreError.otherKeyboard), systemImage: "exclamationmark.triangle.fill")
+                .foregroundStyle(.red)
+                .fixedSize(horizontal: false, vertical: true)
+        } else {
+            ticks
+        }
+    }
+
+    private var macrosBlocked: Bool { choice.macrosBlocked(macrosNow: context.macroPage) }
+
+    private var ticks: some View {
         VStack(alignment: .leading, spacing: 12) {
             if choice.offersKeys {
                 VStack(alignment: .leading, spacing: 4) {
@@ -85,8 +98,14 @@ struct RestoreSheet: View {
             }
             if choice.offersMacros {
                 VStack(alignment: .leading, spacing: 4) {
-                    Toggle(tr("Macros"), isOn: $choice.macros)
-                    if choice.macros { note(macrosLine) }
+                    Toggle(tr("Macros"), isOn: macrosBlocked ? .constant(false) : $choice.macros)
+                        .disabled(macrosBlocked)
+                    if macrosBlocked {
+                        note(tr("Este teclado tiene macros que Tecla no sabe leer. No las tocará."),
+                             symbol: "exclamationmark.triangle")
+                    } else if choice.macros {
+                        note(macrosLine)
+                    }
                 }
             }
             if choice.keysUnusable || choice.macrosUnusable {
@@ -96,11 +115,7 @@ struct RestoreSheet: View {
                      symbol: "exclamationmark.triangle")
             }
             Divider()
-            if otherKeyboard {
-                Label(ErrorText.message(for: RestoreError.otherKeyboard), systemImage: "exclamationmark.triangle.fill")
-                    .foregroundStyle(.red)
-                    .fixedSize(horizontal: false, vertical: true)
-            } else if let cable = availabilityNote {
+            if let cable = availabilityNote {
                 note(cable, symbol: "cable.connector")
             }
             note(tr("Se restaura por el cable. Antes se hace una copia de lo que tiene ahora el teclado."), symbol: "arrow.down.doc")
@@ -211,14 +226,16 @@ struct RestoreSheet: View {
                 }
                 .buttonStyle(.borderedProminent)
                 .keyboardShortcut(.defaultAction)
-                .disabled(running || !choice.canRestore || otherKeyboard || context.availability != .ready)
+                .disabled(running || !choice.canRestore(macrosNow: context.macroPage) || otherKeyboard
+                          || context.availability != .ready)
             }
         }
     }
 
     private func restore() {
-        guard choice.canRestore, !otherKeyboard, context.availability == .ready else { return }
+        guard choice.canRestore(macrosNow: context.macroPage), !otherKeyboard, context.availability == .ready
+        else { return }
         started = true
-        context.start(choice.source, choice.restoresKeys, choice.restoresMacros)
+        context.start(choice.source, choice.restoresKeys, choice.restoresMacros(macrosNow: context.macroPage))
     }
 }

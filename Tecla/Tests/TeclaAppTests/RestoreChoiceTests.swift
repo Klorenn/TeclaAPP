@@ -26,14 +26,14 @@ private let real = realData("f99pro-receptor-keymap0.bin")
 
 @Test func choicesStartTickedForWhatTheBackupHas() throws {
     let both = RestoreChoice(source: source(["keymap-0": real, "macros": [UInt8](repeating: 0, count: 512)]))
-    #expect(both.offersKeys && both.offersMacros && both.keys && both.macros && both.canRestore)
+    #expect(both.offersKeys && both.offersMacros && both.keys && both.macros && both.canRestore(macrosNow: .empty))
     var keysOnly = RestoreChoice(source: source(["keymap-0": real, "lighting": [1, 2, 3]]))
     #expect(keysOnly.offersKeys && !keysOnly.offersMacros && keysOnly.keys && !keysOnly.macros)
     keysOnly.keys = false
-    #expect(!keysOnly.canRestore)
+    #expect(!keysOnly.canRestore(macrosNow: .empty))
     // A page Tecla cannot read is not offered, and said so.
     let garbage = RestoreChoice(source: source(["macros": [UInt8](repeating: 0xAB, count: 512)]))
-    #expect(!garbage.offersMacros && !garbage.canRestore && garbage.macrosUnusable)
+    #expect(!garbage.offersMacros && !garbage.canRestore(macrosNow: .empty) && garbage.macrosUnusable)
 }
 
 @Test func anotherModelIsTold() {
@@ -62,4 +62,19 @@ private let real = realData("f99pro-receptor-keymap0.bin")
     #expect(choice.keyPreview(current: nil, reference: reference, macrosNow: .empty) == nil)
     choice.keys = false
     #expect(choice.keyPreview(current: reference, reference: reference, macrosNow: .empty) == nil)
+}
+
+/// With a macro page on the keyboard Tecla cannot read, the library refuses to restore macros:
+/// they are not offered, and keys alone still are.
+@Test func anUnreadablePageOnTheKeyboardBlocksMacros() throws {
+    let page = try MacroPage(macros: [try Macro(name: "M1", events: tap(0x04))])
+    let choice = RestoreChoice(source: source(["keymap-0": real, "macros": page.bytes]))
+    #expect(choice.restoresMacros(macrosNow: .page(page)))
+    #expect(!choice.restoresMacros(macrosNow: .unreadable))
+    #expect(choice.macrosBlocked(macrosNow: .unreadable) && !choice.macrosBlocked(macrosNow: .empty))
+    #expect(choice.canRestore(macrosNow: .unreadable))
+    var macrosOnly = RestoreChoice(source: source(["macros": page.bytes]))
+    #expect(!macrosOnly.canRestore(macrosNow: .unreadable))
+    macrosOnly.macros = false
+    #expect(!macrosOnly.canRestore(macrosNow: .empty))
 }
