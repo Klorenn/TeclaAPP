@@ -9,14 +9,19 @@ import IOKit.hid
 /// location) and never opens anything (no `IOHIDDeviceOpen`, no `IOHIDManagerOpen`), so it needs
 /// no permission and nothing ever reaches the keyboard.
 public final class IOKitPresenceWatcher: Sendable {
-    public init() {}
+    /// Whether presences carry HID++ targets (`KnownKeyboards.presences(in:hidppBattery:)`).
+    private let hidppBattery: Bool
+
+    public init(hidppBattery: Bool = false) {
+        self.hidppBattery = hidppBattery
+    }
 
     /// The recognised keyboards present, one entry per keyboard with the interfaces it showed
     /// up as: a list after the first arrival, then one after every change. Ending the stream
     /// stops the watch.
     public func presences() -> AsyncStream<[KeyboardPresence]> {
         let (stream, sink) = AsyncStream.makeStream(of: [KeyboardPresence].self, bufferingPolicy: .bufferingNewest(1))
-        let watch = PresenceWatch(sink: sink)
+        let watch = PresenceWatch(sink: sink, hidppBattery: hidppBattery)
         sink.onTermination = { _ in watch.stop() }
         watch.start()
         return stream
@@ -69,9 +74,11 @@ private final class PresenceWatch: @unchecked Sendable {
     private var devices: [(device: IOHIDDevice, info: HIDInterfaceInfo)] = []
     private var reported: [KeyboardPresence]?
     private var stopped = false
+    private let hidppBattery: Bool
 
-    init(sink: AsyncStream<[KeyboardPresence]>.Continuation) {
+    init(sink: AsyncStream<[KeyboardPresence]>.Continuation, hidppBattery: Bool) {
         self.sink = sink
+        self.hidppBattery = hidppBattery
     }
 
     /// The callback context holds a retain on `self` until the manager's cancel handler.
@@ -119,7 +126,7 @@ private final class PresenceWatch: @unchecked Sendable {
 
     /// Only when the recognised keyboards change: mice and other devices come and go unseen.
     private func report() {
-        let presences = KnownKeyboards.presences(in: devices.map(\.info))
+        let presences = KnownKeyboards.presences(in: devices.map(\.info), hidppBattery: hidppBattery)
         guard presences != reported else { return }
         reported = presences
         sink.yield(presences)

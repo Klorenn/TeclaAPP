@@ -5,16 +5,21 @@ import Testing
 
 /// Hands out the scripted link for each registry ID (none: it cannot be opened), counting opens.
 private final class FakeOpener: HIDPPOpening {
-    private let links: [UInt64: FakeHIDPPLink]
+    private let links: Mutex<[UInt64: FakeHIDPPLink]>
     private let opened = Mutex<[UInt64]>([])
 
     init(_ links: [UInt64: FakeHIDPPLink]) {
-        self.links = links
+        self.links = Mutex(links)
     }
 
     func open(registryID: UInt64) -> (any HIDPPLink)? {
         opened.withLock { $0.append(registryID) }
-        return links[registryID]
+        return links.withLock { $0[registryID] }
+    }
+
+    /// From now on, `registryID` does not open.
+    func breakLink(_ registryID: UInt64) {
+        _ = links.withLock { $0.removeValue(forKey: registryID) }
     }
 
     var opens: [UInt64] { opened.withLock { $0 } }
@@ -37,7 +42,7 @@ private let magic = KeyboardPresence(
 
 private func g915(_ hidppID: UInt64) -> KeyboardPresence {
     KeyboardPresence(
-        keyboard: RecognizedKeyboard(vendorID: 0x046D, productID: 0xC547, product: "USB Receiver",
+        keyboard: RecognizedKeyboard(vendorID: 0x046D, productID: 0xC545, product: "USB Receiver",
                                      name: "Receptor Logitech LIGHTSPEED", link: .receiver, brand: .logitech,
                                      source: .catalog),
         registryIDs: [hidppID - 1, hidppID], hidpp: HIDPPTarget(registryID: hidppID, deviceIndex: 0x01))
@@ -46,9 +51,9 @@ private func g915(_ hidppID: UInt64) -> KeyboardPresence {
 /// A LIGHTSPEED keyboard at index 1 with UNIFIED_BATTERY at index 6 and `percent`.
 private func lightspeedLink(percent: UInt8) -> FakeHIDPPLink {
     FakeHIDPPLink([
-        HIDPPRequest.getFeature(.unifiedBattery, device: 0x01).bytes: [long([0x11, 0x01, 0x00, 0x0B, 0x06])],
+        HIDPPRequest.getFeature(.unifiedBattery, device: 0x01).bytes: [long([0x11, 0x01, 0x00, 0x0E, 0x06])],
         HIDPPRequest.readBattery(.unifiedBattery, index: 0x06, device: 0x01).bytes:
-            [long([0x11, 0x01, 0x06, 0x1B, percent, 0x04, 0x00])],
+            [long([0x11, 0x01, 0x06, 0x1E, percent, 0x04, 0x00])],
     ])
 }
 
@@ -57,7 +62,7 @@ private func lightspeedLink(percent: UInt8) -> FakeHIDPPLink {
     let link = lightspeedLink(percent: 0x40)
     let opener = FakeOpener([11: link])
     let monitor = RecognizedBatteryMonitor(registry: FakeRegistry([100: ["BatteryPercent": 81]]), hidpp: opener,
-                                           sink: reports.append)
+                                           hidppBattery: true, sink: reports.append)
     await monitor.update([magic, g915(11)])
     let keyboards = await monitor.keyboards
     #expect(keyboards.map(\.battery) == [RecognizedBattery(percent: 81, source: .system),
@@ -70,10 +75,12 @@ private func lightspeedLink(percent: UInt8) -> FakeHIDPPLink {
 @Test func pollAllReadsAgainWithTheKnownIndex() async {
     let link = lightspeedLink(percent: 0x40)
     let registry = FakeRegistry([100: ["BatteryPercent": 81]])
-    let monitor = RecognizedBatteryMonitor(registry: registry, hidpp: FakeOpener([11: link]), sink: { _ in })
+    let monitor = RecognizedBatteryMonitor(registry: registry, hidpp: FakeOpener([11: link]),
+                                           hidppBattery: true, sink: { _ in })
     await monitor.update([magic, g915(11)])
     await monitor.pollAll()
     #expect(link.sent == [HIDPPRequest.getFeature(.unifiedBattery, device: 0x01).bytes,
+                          HIDPPRequest.getFeature(.unifiedBattery, device: 0x01).bytes,
                           HIDPPRequest.readBattery(.unifiedBattery, index: 0x06, device: 0x01).bytes,
                           HIDPPRequest.readBattery(.unifiedBattery, index: 0x06, device: 0x01).bytes])
     #expect(registry.reads.filter { $0 == 100 }.count == 2)
@@ -82,10 +89,11 @@ private func lightspeedLink(percent: UInt8) -> FakeHIDPPLink {
 /// An error stops HID++ for that device; attached again (new registry ID), it is tried anew.
 @Test func errorStopsHIDPPUntilTheDeviceIsAttachedAgain() async {
     let failing = FakeHIDPPLink([
-        HIDPPRequest.getFeature(.unifiedBattery, device: 0x01).bytes: [[0x10, 0x01, 0x8F, 0x00, 0x0B, 0x09, 0x00]],
+        HIDPPRequest.getFeature(.unifiedBattery, device: 0x01).bytes: [[0x10, 0x01, 0x8F, 0x00, 0x0E, 0x09, 0x00]],
     ])
     let opener = FakeOpener([11: failing, 21: lightspeedLink(percent: 0x30)])
-    let monitor = RecognizedBatteryMonitor(registry: FakeRegistry([:]), hidpp: opener, sink: { _ in })
+    let monitor = RecognizedBatteryMonitor(registry: FakeRegistry([:]), hidpp: opener, hidppBattery: true,
+                                           sink: { _ in })
     await monitor.update([g915(11)])
     await monitor.pollAll()
     await monitor.pollAll()
@@ -102,7 +110,8 @@ private func lightspeedLink(percent: UInt8) -> FakeHIDPPLink {
 /// quietly, never tried again in this attachment.
 @Test func anInterfaceThatDoesNotOpenIsLeftAlone() async {
     let opener = FakeOpener([:])
-    let monitor = RecognizedBatteryMonitor(registry: FakeRegistry([:]), hidpp: opener, sink: { _ in })
+    let monitor = RecognizedBatteryMonitor(registry: FakeRegistry([:]), hidpp: opener, hidppBattery: true,
+                                           sink: { _ in })
     await monitor.update([g915(11)])
     await monitor.pollAll()
     #expect(opener.opens == [11])
@@ -125,4 +134,44 @@ private func lightspeedLink(percent: UInt8) -> FakeHIDPPLink {
                                            hidpp: FakeOpener([:]), sink: { _ in })
     await monitor.update([magic])
     #expect(await monitor.keyboards == [PresentKeyboard(keyboard: magic.keyboard, battery: nil)])
+}
+
+/// Off (the default): no interface is ever opened, on attach or at any poll; the system
+/// battery still shows.
+@Test func hidppOffNeverOpensAnything() async {
+    let opener = FakeOpener([11: lightspeedLink(percent: 0x40)])
+    let monitor = RecognizedBatteryMonitor(registry: FakeRegistry([100: ["BatteryPercent": 81]]), hidpp: opener,
+                                           sink: { _ in })
+    await monitor.update([magic, g915(11)])
+    await monitor.pollAll()
+    await monitor.pollAll()
+    await monitor.update([g915(21)])
+    await monitor.pollAll()
+    #expect(opener.opens.isEmpty)
+    #expect(await monitor.keyboards.map(\.battery) == [nil])
+    let explicit = RecognizedBatteryMonitor(registry: FakeRegistry([100: ["BatteryPercent": 81]]), hidpp: opener,
+                                            hidppBattery: false, sink: { _ in })
+    await explicit.update([magic, g915(11)])
+    await explicit.pollAll()
+    #expect(opener.opens.isEmpty)
+    #expect(await explicit.keyboards.map(\.battery) == [RecognizedBattery(percent: 81, source: .system), nil])
+}
+
+/// A later poll whose open fails gives up and takes the old reading off the screen at once.
+@Test func aLaterFailedOpenClearsTheBattery() async {
+    let reports = Reports()
+    let opener = FakeOpener([11: lightspeedLink(percent: 0x40)])
+    let monitor = RecognizedBatteryMonitor(registry: FakeRegistry([:]), hidpp: opener, hidppBattery: true,
+                                           sink: reports.append)
+    await monitor.update([g915(11)])
+    #expect(await monitor.keyboards.first?.battery?.percent == 64)
+    opener.breakLink(11)
+    let before = reports.count
+    await monitor.pollAll()
+    #expect(await monitor.keyboards.first?.battery == nil)
+    #expect(reports.count > before)
+    #expect(reports.last?.first?.battery == nil)
+    // Given up: not opened again.
+    await monitor.pollAll()
+    #expect(opener.opens == [11, 11])
 }

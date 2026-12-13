@@ -96,8 +96,14 @@ Tecla also recognises keyboards of other brands, without opening them: Logitech 
 | What | Keyboards |
 |---|---|
 | Battery from macOS (IORegistry, nothing opened) | Apple keyboards, and Bluetooth keyboards that give their battery to macOS |
-| Battery over Logitech HID++ 2.0 (read only, experimental) | G915 and G915 TKL on the cable, and through a LIGHTSPEED receiver |
+| Battery over Logitech HID++ 2.0 (read only, experimental, **off by default**) | G915 and G915 TKL on the cable, and through their LIGHTSPEED receiver |
 | Lighting | AULA only, for now |
+
+The battery from macOS opens nothing and is always on. The Logitech HID++ read sends frames to the keyboard, has not been tested on real hardware, and is off by default. To turn it on, run this and then reopen Tecla:
+
+```
+defaults write local.tecla.Tecla bateriaLogitechExperimental -bool YES
+```
 
 Details, the HID++ frames Tecla may send, and what the research found for each brand: [`docs/otras-marcas.md`](docs/otras-marcas.md) (Spanish).
 

@@ -76,7 +76,10 @@ final class AppModel {
     @ObservationIgnored private var wakeRetryScheduled = false
     @ObservationIgnored private var alertPolicy = BatteryAlertPolicy()
     @ObservationIgnored private var diagnosticsLog = DiagnosticsLog()
-    @ObservationIgnored private let recognizedFeed = RecognizedKeyboardsFeed()
+    /// The experimental Logitech HID++ battery read, read once at launch; off unless set with
+    /// `defaults write local.tecla.Tecla bateriaLogitechExperimental -bool YES` (no UI).
+    @ObservationIgnored private let recognizedFeed = RecognizedKeyboardsFeed(
+        hidppBattery: UserDefaults.standard.bool(forKey: "bateriaLogitechExperimental"))
     @ObservationIgnored private var presenceTask: Task<Void, Never>?
     @ObservationIgnored private var batteryHistory = BatteryHistory(url: BatteryHistory.defaultURL)
     @ObservationIgnored private var chargePolicy = ChargeCompletePolicy()

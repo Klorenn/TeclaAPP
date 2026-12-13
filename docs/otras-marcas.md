@@ -9,11 +9,11 @@ Qué hace Tecla hoy con los teclados que no son AULA, qué encontró la investig
 
 ### 1.1 Reconocer el teclado, sin abrirlo
 
-`IOKitPresenceWatcher` solo lee las propiedades de cada interfaz HID: VendorID, ProductID, Product, Transport, Built-In y los usos. **No abre nada.** El catálogo `KnownKeyboards` (en `Catalog/`) tiene 114 pares VID:PID:
+`IOKitPresenceWatcher` solo lee las propiedades de cada interfaz HID: VendorID, ProductID, Product, Transport, Built-In y los usos. **No abre nada.** El catálogo `KnownKeyboards` (en `Catalog/`) tiene 113 pares VID:PID:
 
 | Marca | VID | Pares | Fuente | Conf. |
 |---|---|---|---|---|
-| Logitech G | 046D | 8: G213, G813, G815, G915, G915 TKL y 3 receptores LIGHTSPEED | OpenRGB `LogitechControllerDetect.cpp` | alta |
+| Logitech G | 046D | 7: G213, G813, G815, G915, G915 TKL y 2 receptores LIGHTSPEED (C541, C545) | OpenRGB `LogitechControllerDetect.cpp` | alta |
 | Razer | 1532 | 40, con 7 receptores HyperSpeed (cada uno es de un modelo) | OpenRazer `keyboards.py` | alta |
 | Corsair | 1B1C | 31 (22 de la familia antigua y 9 Bragi) | OpenRGB y ckb-next | alta/media |
 | SteelSeries | 1038 | 19, con 4 receptores | OpenRGB | alta |
@@ -32,6 +32,7 @@ Además:
   - Y los teclados virtuales (Karabiner) y las llaves de seguridad (YubiKey).
 - **Los ID compartidos no dan marca.** 258A:0049 y los 3151 los usan muchas marcas con firmwares distintos. Tecla dice «Teclado SinoWealth (nombre del producto)», salvo que el nombre del producto diga la marca (Akko, Epomaker, MonsGeek, Redragon…).
 - **Un receptor no es un teclado.** Un receptor LIGHTSPEED se muestra como «Receptor Logitech LIGHTSPEED», porque puede llevar varios dispositivos.
+  - 046D:C547 no está en el catálogo: la investigación lo da como receptor compartido, que también puede venir con ratones. Pasa por las comprobaciones genéricas, y su colección de ratón lo deja fuera de la lista. Nunca se le envía HID++.
 - **AULA sigue primero.** El receptor 3554:FA09 y el cable 258A:010C siguen siendo de AULA, como antes. Cuando hay un receptor o un cable AULA, la cabecera es suya.
 
 En la app:
@@ -48,28 +49,43 @@ En la app:
 - **No dice si está cargando.** Ninguna fuente explica qué propiedad lo lleva (`BatteryStatusFlags` no está documentada), así que no se interpreta.
 - No entra en el historial, ni en las estimaciones, ni en los avisos. Son solo de AULA.
 
-### 1.3 Batería de Logitech por HID++ 2.0 (experimental)
+### 1.3 Batería de Logitech por HID++ 2.0 (experimental, apagada)
 
-Solo para los Logitech del catálogo que tienen batería: el G915 y el G915 TKL por cable (dispositivo 0xFF) y los receptores LIGHTSPEED (dispositivo 1).
+**Está apagada por defecto y no se ha probado con un teclado real.** Envía tramas a un hardware que nadie ha podido probar aquí, y las apps de Logitech usan la misma interfaz. Para encenderla:
+
+```
+defaults write local.tecla.Tecla bateriaLogitechExperimental -bool YES
+```
+
+Después hay que volver a abrir Tecla: el valor se lee una vez, al arrancar. No hay opción en la interfaz. Apagada, Tecla no prepara ningún destino HID++ y no abre ninguna interfaz. La batería del sistema (1.2) sigue encendida siempre: no abre nada.
+
+Encendida, solo funciona con los Logitech del catálogo que tienen batería: el G915 y el G915 TKL por cable (dispositivo 0xFF) y los receptores LIGHTSPEED C541 y C545 (dispositivo 1), que son de esos teclados.
 - **Interfaz:** solo la de vendedor, con la colección larga (página 0xFF00, uso 2, report 0x11). La colección de teclado no se toca.
 - **Sin exclusividad:** se abre con `kIOHIDOptionsTypeNone` para una lectura y se cierra al terminar. El teclado, el receptor y G HUB siguen funcionando.
+- **Software ID 0x0E.** Ningún cliente conocido lo usa. El `base.py` de Solaar lista 0x01 (kernel de Linux), 0x07 (OpenRGB), 0x0A (LGSTrayEx), 0x0B (Solaar), 0x0D (G HUB) y 0x0F (firmware). logiops usa 0x02 y 0x03, y libratbag 0x08.
 - **Al conectar:** se pregunta por 0x1004 (UNIFIED_BATTERY). Si no está (índice 0), por 0x1000 (BATTERY_STATUS) y después por 0x1001 (BATTERY_VOLTAGE). Es el mismo orden que Solaar.
+- **El índice es la respuesta del teclado, comprobada dos veces.** Otro cliente HID++ en la misma interfaz puede provocar una respuesta con la misma cabecera, así que:
+  - cada getFeature se pregunta dos veces, y Tecla solo sigue si las dos respuestas dan el mismo índice;
+  - cada pregunta escucha toda su ventana (2 s): si llega más de una respuesta con la cabecera de getFeature, se para sin enviar la lectura;
+  - un índice 0xFF para la lectura. Un 0x00 en las dos preguntas quiere decir «no está»: se pasa a la siguiente función. Nunca se envía nada al índice 0.
 - **Cada 5 minutos:** solo la lectura de batería, con el índice ya conocido.
-- **Si algo falla, se para.** Un error (0xFF en HID++ 2.0, 0x8F en HID++ 1.0), un tiempo agotado (2 s) o una trama rechazada paran el HID++ de ese dispositivo hasta que se vuelva a conectar. Nunca se reintenta.
+- **Si algo falla, se para.** Un error (0xFF en HID++ 2.0, 0x8F en HID++ 1.0), un tiempo agotado, una trama rechazada, una duda de las de arriba o una interfaz que no se abre paran el HID++ de ese dispositivo hasta que se vuelva a conectar, y la lectura anterior deja de mostrarse. Nunca se reintenta.
 - En la app se ve como la del sistema, con «(experimental)» al final: «Receptor Logitech LIGHTSPEED · Receptor 2.4G · 64 % (experimental)».
 
-**Las únicas tramas que pueden salir** (20 bytes, report 0x11, software ID 0x0B como Solaar, `dd` = 0xFF por cable o 0x01 por receptor, `ii` = el índice que respondió el teclado):
+**Las únicas tramas que pueden salir** (20 bytes, report 0x11, software ID 0x0E, `dd` = 0xFF por cable o 0x01 por receptor, `ii` = el índice que respondió el teclado, igual las dos veces):
 
 | Trama | Qué es |
 |---|---|
-| `11 dd 00 0B 10 04` + 14 ceros | root getFeature(0x1004). Función 0, no 1: Solaar hace `request(0x0000, pack("!H", id))` |
-| `11 dd 00 0B 10 00` + 14 ceros | root getFeature(0x1000) |
-| `11 dd 00 0B 10 01` + 14 ceros | root getFeature(0x1001) |
-| `11 dd ii 1B` + 16 ceros | 0x1004, función 1 (get_status), como `feature_request(UNIFIED_BATTERY, 0x10)` en Solaar |
-| `11 dd ii 0B` + 16 ceros | 0x1000 o 0x1001, función 0 |
+| `11 dd 00 0E 10 04` + 14 ceros | root getFeature(0x1004), dos veces. Función 0, no 1: Solaar hace `request(0x0000, pack("!H", id))` |
+| `11 dd 00 0E 10 00` + 14 ceros | root getFeature(0x1000), dos veces |
+| `11 dd 00 0E 10 01` + 14 ceros | root getFeature(0x1001), dos veces |
+| `11 dd ii 1E` + 16 ceros | 0x1004, función 1 (get_status), como `feature_request(UNIFIED_BATTERY, 0x10)` en Solaar |
+| `11 dd ii 0E` + 16 ceros | 0x1000 o 0x1001, función 0 |
 
-`HIDPPSafetyGate` deja pasar solo esas formas exactas. Las pruebas recorren los 256 valores de función, los 256 índices, los 256 dispositivos y los 65 536 ID de función.
-- Nunca deja pasar DFU (0x00C0–0x00D0), FIRMWARE_PROPERTIES 0x1F1F, ONBOARD_PROFILES 0x8100, luces (0x1300, 0x8070, 0x8071, 0x8080, 0x8081) ni FORCE_PAIRING 0x1500, aunque un dispositivo dijera que están en un índice resuelto.
+**Qué fija `HIDPPSafetyGate`:** el report ID, la longitud, el dispositivo, el software ID, la función y los parámetros a cero. Las pruebas recorren los 256 valores de función, los 256 índices, los 256 dispositivos y los 65 536 ID de función.
+- En la raíz solo deja preguntar por 0x1004, 0x1000 y 0x1001. Nunca por DFU (0x00C0–0x00D0), FIRMWARE_PROPERTIES 0x1F1F, ONBOARD_PROFILES 0x8100, luces (0x1300, 0x8070, 0x8071, 0x8080, 0x8081) ni FORCE_PAIRING 0x1500.
+- En un índice, solo deja la lectura de la función de batería que nombra la petición. Rechaza el índice 0xFF siempre y el 0x00 como índice de una función.
+- **Lo que no puede comprobar es qué hay de verdad en ese índice:** es la respuesta del propio teclado. Por eso el lector lo pregunta dos veces, como se explica arriba.
 - getCapabilities (0x1004, función 0) tampoco se envía: Solaar no lo usa.
 - `IOKitHIDPPLink` vuelve a pasar cada trama por la puerta justo antes de `IOHIDDeviceSetReport`. En la entrada, descarta todo lo que no sea report 0x10 o 0x11, como las notificaciones DJ 0x20 y 0x21 del receptor.
 
@@ -86,7 +102,7 @@ Por qué no hay más:
 
 | Marca | Qué hay público | Por qué no se ha hecho aún | Conf. |
 |---|---|---|---|
-| Logitech G | HID++ 2.0 bien documentado (Solaar). Luces por 0x8071/0x8081 con trama por tecla y commit, pero los índices cambian con el firmware (OpenRGB los fija a mano) | Batería hecha (1.3). Luces no: el byte de «storage» no está documentado, los efectos nativos pueden quedarse guardados y G HUB reescribe las luces | alta (batería), media (luces) |
+| Logitech G | HID++ 2.0 bien documentado (Solaar). El receptor C547 es compartido (también ratones). Luces por 0x8071/0x8081 con trama por tecla y commit, pero los índices cambian con el firmware (OpenRGB los fija a mano) | Batería hecha, pero apagada por defecto (1.3). Luces no: el byte de «storage» no está documentado, los efectos nativos pueden quedarse guardados y G HUB reescribe las luces | alta (batería), media (luces) |
 | Razer | Feature reports de 90 bytes. Batería: clase 0x07, ID 0x80 (nivel) y 0x84 (cargando), con un ID de transacción y un índice de report que cambian con el modelo | OpenRazer y uchroma no coinciden en el rango del CRC. Falta probar la tabla por modelo con un teclado real. En las luces, el byte «variable storage» no está claro | alta (formato), media (CRC) |
 | Corsair | Bragi: propiedades 0x0F (nivel) y 0x10 (estado). El modo software de luces (0x02, volver con 0x01) es el mejor documentado | La escala del nivel y los valores del estado no aparecen en las fuentes. Hay que comprobarlos antes. iCUE pelea por las luces | alta (paquete), baja (escala) |
 | SteelSeries | Nada público sobre la batería de los Apex. Luces: OpenRGB, pero no se obtuvieron los ID numéricos de los paquetes | Sin fuente para la batería. Las luces son de confianza baja en los bytes exactos | alta (que no hay fuente) |
@@ -102,9 +118,11 @@ Batería por el sistema en teclados Bluetooth de otras marcas: solo aparece si e
 ## 3. Lo que no se envía nunca
 
 - **Logitech:** las funciones 0x00C0–0x00C3, 0x00D0, 0x1F1F, 0x1500, las escrituras en 0x8100, las tramas de modo de arranque (`11 ff 0d 5a`, `11 ff 10 5e`, `11 ff 11 1a`) y cualquier función de luces.
-- **Resto de marcas:** nada. Ningún teclado que no sea AULA o Logitech se abre.
+- **Resto de marcas:** nada. Ningún teclado que no sea AULA o Logitech se abre, y los Logitech solo si se enciende 1.3.
 
 ## 4. Pendiente de comprobar con un teclado real
+
+Nada de 1.3 se ha probado con hardware. Queda por comprobar:
 
 - Si abrir la interfaz de vendedor (0xFF00) pide el permiso de Monitorización de entrada. Si macOS no la deja abrir, Tecla no muestra la batería y no lo vuelve a intentar hasta la próxima conexión.
 - Si un receptor LIGHTSPEED con el teclado en la ranura 1 responde como espera Tecla. Si el teclado está en otra ranura, el receptor da error y Tecla se para.
@@ -113,7 +131,7 @@ Batería por el sistema en teclados Bluetooth de otras marcas: solo aparece si e
 
 ## 5. Fuentes
 
-- Solaar (HID++): https://github.com/pwr-Solaar/Solaar. Ficheros leídos: `lib/logitech_receiver/base.py` (tramas, respuestas y errores), `hidpp20.py` (batería), `hidpp20_constants.py` (funciones y estados) y `common.py` (niveles).
+- Solaar (HID++): https://github.com/pwr-Solaar/Solaar. Ficheros leídos: `lib/logitech_receiver/base.py` (tramas, respuestas, errores y los software ID de otros clientes), `hidpp20.py` (batería), `hidpp20_constants.py` (funciones y estados) y `common.py` (niveles).
 - OpenRGB: https://gitlab.com/CalcProgrammer1/OpenRGB
   - Logitech: https://gitlab.com/CalcProgrammer1/OpenRGB/-/raw/master/Controllers/LogitechController/LogitechControllerDetect.cpp y https://gitlab.com/CalcProgrammer1/OpenRGB/-/raw/master/Controllers/LogitechController/LogitechG815Controller/LogitechG815Controller.cpp
   - EVision (Redragon): https://gitlab.com/CalcProgrammer1/OpenRGB/-/raw/master/Controllers/EVisionKeyboardController/EVisionKeyboardController/EVisionKeyboardControllerDetect.cpp

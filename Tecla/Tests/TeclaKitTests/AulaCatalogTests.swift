@@ -145,8 +145,8 @@ private func hex<T: FixedWidthInteger>(_ value: Any?) -> T? {
 
 @Test func presenceWatcherMatchesByIDsAndNeverOpens() throws {
     let matching = IOKitPresenceWatcher.matching
-    // Keyboard and mouse collections, AULA's 74 pairs and the 114 of `KnownKeyboards`.
-    #expect(matching.count == 2 + 74 + 114)
+    // Keyboard and mouse collections, AULA's 74 pairs and the 113 of `KnownKeyboards`.
+    #expect(matching.count == 2 + 74 + 113)
     #expect(Array(matching.prefix(3)) == [["DeviceUsagePage": 0x01, "DeviceUsage": 0x06],
                                           ["DeviceUsagePage": 0x01, "DeviceUsage": 0x02],
                                           ["VendorID": 0x1CA5, "ProductID": 0x0407]])

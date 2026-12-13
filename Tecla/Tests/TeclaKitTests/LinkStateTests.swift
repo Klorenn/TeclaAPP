@@ -74,3 +74,22 @@ private let hero = RecognizedKeyboard(vendorID: 0x258A, productID: 0x010C, produ
     #expect(KeyboardState.combined(receiver: .noReceiver, receiverSeen: false, cablePlugged: true, cableOpen: true,
                                    cablePermissionDenied: false, cableModel: .f99Pro, recognized: g915) == .cable(.f99Pro))
 }
+
+/// Without permission and before any receiver was seen, only a recognised AULA keyboard takes
+/// the header: another brand's keyboard leaves the permission header (and its button) in place.
+/// With no receiver at all, any recognised keyboard shows.
+@Test func otherBrandNeverHidesTheMissingPermission() {
+    let magic = RecognizedKeyboard(vendorID: 0x004C, productID: 0x029C, product: "Magic Keyboard",
+                                   name: "Apple Magic Keyboard", link: .bluetooth, brand: .apple, source: .vendor)
+    #expect(KeyboardState.combined(receiver: .noPermission, receiverSeen: false, cablePlugged: false, cableOpen: false,
+                                   cablePermissionDenied: false, cableModel: nil, recognized: magic) == .noPermission)
+    #expect(KeyboardState.combined(receiver: .noPermission, receiverSeen: true, cablePlugged: false, cableOpen: false,
+                                   cablePermissionDenied: false, cableModel: nil, recognized: magic) == .noPermission)
+    #expect(KeyboardState.combined(receiver: .noReceiver, receiverSeen: false, cablePlugged: false, cableOpen: false,
+                                   cablePermissionDenied: false, cableModel: nil, recognized: magic) == .recognized(magic))
+    #expect(KeyboardState.combined(receiver: .noReceiver, receiverSeen: true, cablePlugged: false, cableOpen: false,
+                                   cablePermissionDenied: false, cableModel: nil, recognized: magic) == .recognized(magic))
+    // The AULA keyboard keeps the old rule.
+    #expect(KeyboardState.combined(receiver: .noPermission, receiverSeen: false, cablePlugged: false, cableOpen: false,
+                                   cablePermissionDenied: false, cableModel: nil, recognized: hero) == .recognized(hero))
+}

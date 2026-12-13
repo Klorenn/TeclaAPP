@@ -4,22 +4,28 @@ public enum HIDPPSafetyError: Error, Equatable, Sendable {
     case deviceNotAllowed(UInt8)
     case softwareIDNotAllowed(UInt8)
     case featureNotAllowed(UInt16)
-    /// A feature index the device did not give for a battery feature.
+    /// The request names no battery feature for this index.
     case indexNotResolved(UInt8)
+    /// 0xFF anywhere, or 0x00 named as a battery feature's index.
+    case indexNotAllowed(UInt8)
     case functionNotAllowed(feature: UInt16, function: UInt8)
     case parametersNotAllowed
 }
 
 /// Every HID++ frame must pass this gate before it leaves; anything else is refused. Read
-/// only, by exact shape:
+/// only, by exact shape. It pins the report ID (0x11), the length (20), the device (0xFF on the
+/// cable, 1 behind a receiver), Tecla's software ID, the function and zero parameters:
 ///
 /// 1. Root getFeature (index 0, function 0) for 0x1004, 0x1000 or 0x1001, nothing after the ID.
-/// 2. At an index the device answered for one of them, only its read: function 1 (getStatus)
-///    of 0x1004, function 0 of 0x1000 and 0x1001, with no parameters.
+/// 2. At the index the request names for one of them, only its read: function 1 (getStatus) of
+///    0x1004, function 0 of 0x1000 and 0x1001, with no parameters.
 ///
-/// Long report 0x11, 20 bytes, device 0xFF (cable) or 1 (receiver), Solaar's software ID.
-/// DFU, firmware, onboard profiles, lighting and pairing features are refused even if a
-/// device were to claim one sits at a resolved index.
+/// What the gate cannot check is which feature really sits at that index: it is the device's own
+/// answer to getFeature. `HIDPPBatteryReader` asks for it twice and goes on only if both answers
+/// agree, no other reply with the same header arrived meanwhile, and the index is neither 0x00
+/// nor 0xFF. The gate refuses index 0xFF everywhere and 0x00 as a feature's index. DFU, firmware,
+/// onboard profiles, lighting and pairing can never be asked for at the root, and a request
+/// that names one for its index is refused.
 public enum HIDPPSafetyGate {
     public static let deviceIndices: Set<UInt8> = [HIDPP.wiredDevice, HIDPP.receiverSlot]
     /// The battery features and their only function.
@@ -37,6 +43,7 @@ public enum HIDPPSafetyGate {
         guard frame[3] & 0x0F == HIDPP.softwareID else { throw .softwareIDNotAllowed(frame[3] & 0x0F) }
         let index = frame[2]
         let function = frame[3] >> 4
+        guard index != 0xFF, resolved[0x00] == nil else { throw .indexNotAllowed(index) }
         func zero(from start: Int) -> Bool { frame[start...].allSatisfy { $0 == 0 } }
 
         if index == 0x00 {
