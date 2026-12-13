@@ -28,3 +28,18 @@ import Testing
 @Test func errorBit() {
     #expect(ReceiverFrame(decoding: frame([0x13, 0x44, 0x81], sum: 0xD8))?.isError == true)
 }
+
+/// The HUB's last 0x04 chunk says `len` 2 and still carries 14 data bytes (PRE 4.4).
+@Test func encodesADeclaredLengthShorterThanThePayload() {
+    let data: [UInt8] = [0x5A, 0xA5, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
+    let chunk = ReceiverFrame(command: 0x04, total: 10, index: 9, payload: data, length: 2)
+    #expect(chunk.length == 2)
+    let bytes = chunk.encoded()
+    #expect(Array(bytes[0..<5]) == [0x13, 0x04, 0x0A, 0x09, 0x02])
+    #expect(Array(bytes[5..<19]) == data)
+    #expect(bytes[19] == ReceiverFrame.checksum(bytes[0..<19]))
+    let decoded = ReceiverFrame(decoding: bytes)
+    #expect(decoded?.length == 2 && decoded?.payload == data)
+    // Without it, `len` is the payload's count, as before.
+    #expect(ReceiverFrame(command: 0x04, total: 10, index: 0, payload: data).encoded()[4] == 0x0E)
+}

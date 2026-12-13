@@ -42,12 +42,13 @@ final class AppModel {
     private(set) var saveResultIsError = false
     /// The last save in this run, with its time and link, for `estado.txt`.
     private(set) var lastSave: String?
+    /// What the keyboard echoed during the last save, if it sent something over the receiver
+    /// (`ReceiverBlockEcho.summary`), for `estado.txt` and «Diagnóstico».
+    private(set) var lastSaveEcho: String?
     /// Counts confirmed saves, so the window can reset its draft to what was saved.
     private(set) var confirmedSaves = 0
-    /// The user confirmed the first save by cable of this run.
-    var cableSaveConfirmed = false
-    /// The user confirmed the first save over the receiver (by radio) of this run.
-    var receiverSaveConfirmed = false
+    /// Which links the user has confirmed the first save of this run over (each asks on its own).
+    private var saveConfirmations = SaveConfirmations()
     /// Keyboards Tecla recognises but cannot configure, AULA's first (`IOKitPresenceWatcher`, never opened).
     private(set) var recognizedKeyboards: [RecognizedKeyboard] = []
     /// Their battery, when the system or Logitech's HID++ gives one (`RecognizedKeyboardsFeed`).
@@ -127,9 +128,9 @@ final class AppModel {
     /// Where «Aplicar» saves: by cable whenever one is open (it is preferred), otherwise over the
     /// receiver while it reaches a keyboard it has identified.
     var saveLink: SaveLink? {
-        if cable != nil { return .cable }
-        if receiverSave != nil, case .connected = receiverState { return .receiver }
-        return nil
+        var receiverReaches = false
+        if receiverSave != nil, case .connected = receiverState { receiverReaches = true }
+        return SaveLink.preferred(cableOpen: cable != nil, receiverReaches: receiverReaches)
     }
 
     /// Whether «Aplicar» can save the lighting now, over `saveLink`.
@@ -166,11 +167,30 @@ final class AppModel {
                               : "cable \(cableConnections) \(cableIdentity?.code.hex ?? "")"
     }
 
-    /// The first save over `saveLink` of this run asks first.
-    var saveNeedsConfirmation: Bool { saveLink == .receiver ? !receiverSaveConfirmed : !cableSaveConfirmed }
+    /// Why the lighting could not be read over the receiver, while «Aplicar» waits for that read
+    /// (it is tried again at the next tick, every 5 min).
+    var saveReadError: String? {
+        guard saveLink == .receiver, saveAvailability == .reading else { return nil }
+        return receiverSave?.message
+    }
 
-    func confirmSaves() {
-        if saveLink == .receiver { receiverSaveConfirmed = true } else { cableSaveConfirmed = true }
+    /// The first save over `saveLink` of this run asks first.
+    var saveNeedsConfirmation: Bool { saveConfirmations.needsConfirmation(saveLink) }
+
+    /// The user said yes to the question that spoke of `asked`. If `saveLink` is another one by
+    /// now (the cable was plugged in or pulled out meanwhile), nothing is confirmed or saved and
+    /// the question is put again for it (`SaveConfirmations`).
+    func confirmSave(asked: SaveLink) -> SaveConfirmations.Answer {
+        saveConfirmations.confirm(asked: asked, current: saveLink)
+    }
+
+    /// A save asked for over `link` is only made over it: with another link by now, nothing is
+    /// sent and the result says so.
+    private func saveStillGoes(over link: SaveLink) -> Bool {
+        guard !link.isStill(saveLink) else { return true }
+        saveResult = tr("La conexión con el teclado cambió antes de guardar y no se ha enviado nada. Vuelve a pulsar «Aplicar».")
+        saveResultIsError = true
+        return false
     }
 
     /// The battery of whichever link `state` shows.
@@ -220,19 +240,19 @@ final class AppModel {
     /// otherwise the receiver's while the state shows the receiver.
     var savedLighting: LightingSummary? { cableLighting ?? (isOnCable ? nil : lighting) }
 
-    /// Saves the per-key colours over `saveLink`, switching the keyboard to «Personalizado» first
-    /// if it is on another effect (`CableConnection.applyPerKey`, `ReceiverConnection.applyPerKey`).
-    /// `beforeSending` runs once the save is marked busy and before the first send (it stops the
-    /// receiver preview).
-    func applyPerKey(_ colors: PerKeyColors, beforeSending: @MainActor () async -> Void) async {
-        guard perKeySaveAvailability == .ready else { return }
-        switch saveLink {
-        case .cable?:
+    /// Saves the per-key colours over `link` (the `saveLink` the user saw when asking for it),
+    /// switching the keyboard to «Personalizado» first if it is on another effect
+    /// (`CableConnection.applyPerKey`, `ReceiverConnection.applyPerKey`). `beforeSending` runs
+    /// once the save is marked busy and before the first send (it stops the receiver preview).
+    func applyPerKey(_ colors: PerKeyColors, over link: SaveLink, beforeSending: @MainActor () async -> Void) async {
+        guard saveStillGoes(over: link), perKeySaveAvailability == .ready else { return }
+        switch link {
+        case .cable:
             guard let cable else { return }
             saveResult = nil
             guard let outcome = await cable.applyPerKey(colors, beforeSending: beforeSending) else { return }
             finishSave(outcome, via: .cable, current: cable === self.cable)
-        case .receiver?:
+        case .receiver:
             guard let receiverSave else { return }
             saveResult = nil
             // Counted as a request of this connection: no identify retry or poll meanwhile.
@@ -240,24 +260,22 @@ final class AppModel {
                 await receiverSave.applyPerKey(colors, beforeSending: beforeSending)
             }) else { return }
             finishSave(outcome, via: .receiver, current: receiverSave === self.receiverSave)
-        case nil:
-            return
         }
     }
 
-    /// Saves the lighting over `saveLink` (the cable if one is open): backup, write, reread and
-    /// compare (`CableConnection`, `ReceiverConnection`).
-    func applyLighting(_ change: LightingChange, color: KeyColor?,
+    /// Saves the lighting over `link` (the `saveLink` the user saw when asking for it): backup,
+    /// write, reread and compare (`CableConnection`, `ReceiverConnection`).
+    func applyLighting(_ change: LightingChange, color: KeyColor?, over link: SaveLink,
                        beforeSending: @MainActor () async -> Void) async {
-        guard saveAvailability == .ready else { return }
-        switch saveLink {
-        case .cable?:
+        guard saveStillGoes(over: link), saveAvailability == .ready else { return }
+        switch link {
+        case .cable:
             guard let cable else { return }
             saveResult = nil
             guard let outcome = await cable.applyLighting(change, color: color, beforeSending: beforeSending)
             else { return }
             finishSave(outcome, via: .cable, current: cable === self.cable)
-        case .receiver?:
+        case .receiver:
             guard let receiverSave else { return }
             saveResult = nil
             // Counted as a request of this connection: no identify retry or poll meanwhile.
@@ -265,8 +283,6 @@ final class AppModel {
                 await receiverSave.applyLighting(change, color: color, beforeSending: beforeSending)
             }) else { return }
             finishSave(outcome, via: .receiver, current: receiverSave === self.receiverSave)
-        case nil:
-            return
         }
     }
 
@@ -277,6 +293,7 @@ final class AppModel {
         saveResult = outcome.text
         saveResultIsError = outcome.isError
         lastSave = "\(Self.timestamp()) · \(link == .cable ? tr("por cable") : tr("por el receptor")) · \(outcome.summary)"
+        lastSaveEcho = outcome.echo
     }
 
     private static func timestamp() -> String {
@@ -669,18 +686,22 @@ final class AppModel {
     // MARK: - Periodic work
 
     /// One tick every 300 s: battery poll when connected, `identify()` retry when asleep for
-    /// 10 min or when the first identify was interrupted. A busy session skips the tick.
+    /// 10 min or when the first identify was interrupted. A busy session skips the tick, and so
+    /// does a save by cable: nothing is asked of the keyboard by radio while it is being written
+    /// by cable.
     private func tickLoop(_ session: KeyboardSession, _ current: Int) async {
         while !Task.isCancelled, current == generation {
             do { try await Task.sleep(for: Self.pollInterval) } catch { return }
-            guard current == generation, requestsInFlight == 0 else { continue }
+            guard current == generation,
+                  ReceiverTick.mayAsk(requestsInFlight: requestsInFlight, cableSaving: cableBusy) else { continue }
             switch receiverState {
             case .connected:
                 await pollBattery(session, current)
                 // What saving needs (the lighting, the keymap, the per-key colours), if it could
-                // not be read yet (or a save left it unknown).
-                if current == generation, let receiverSave, receiverSave.perKeySaveAvailability == .reading,
-                   receiverState != .keyboardAsleep {
+                // not be read yet (or a save left it unknown). Not if a save by cable began
+                // meanwhile: the next tick reads.
+                if current == generation, ReceiverTick.mayAsk(requestsInFlight: requestsInFlight, cableSaving: cableBusy),
+                   let receiverSave, receiverSave.perKeySaveAvailability == .reading, receiverState != .keyboardAsleep {
                     await tracked { await receiverSave.round() }
                 }
             case .keyboardAsleep:

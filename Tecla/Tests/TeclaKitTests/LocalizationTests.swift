@@ -338,17 +338,45 @@ private let sameAsSpanish: [AppLanguage: Set<String>] = [
     let backup = FileManager.default.homeDirectoryForCurrentUser
         .appendingPathComponent("Library/Application Support/Tecla/Backups/2026-12-12_180000-f99Pro-receptor")
     let path = "~/Library/Application Support/Tecla/Backups/2026-12-12_180000-f99Pro-receptor"
-    let noAck = ReceiverSaveError.writeNotConfirmed(backup: backup, reason: .noAck, reread: nil)
+    let interrupted = ReceiverSaveError.writeNotConfirmed(backup: backup, reason: .interrupted, reread: nil, echoes: [])
+    let echoes = [ReceiverBlockEcho(command: 0x04, sent: 10, echoed: 10, deviceError: false),
+                  ReceiverBlockEcho(command: 0x09, sent: 37, echoed: 36, deviceError: true)]
     Localization.withLanguage(.en) {
-        #expect(ErrorText.message(for: noAck)
-                == "Not confirmed: the keyboard stopped acknowledging what was sent wirelessly and the save stopped. "
+        #expect(ErrorText.message(for: interrupted)
+                == "Not confirmed: the wireless save was interrupted and couldn’t be verified. "
                 + "Nothing was retried or restored. The backup of what it had before is in “\(path)”.")
         #expect(CableSaveAvailability.reading.note(via: .receiver) == "Reading the keyboard’s lighting through the receiver…")
+        #expect(ReceiverBlockEcho.summary(echoes)
+                == "10 of 10 pieces of 0x04 · 36 of 37 pieces of 0x09 (the keyboard replied with an error)")
+    }
+    Localization.withLanguage(.pt) {
+        #expect(ReceiverBlockEcho.summary(echoes) == "10 de 10 partes de 0x04 · 36 de 37 partes de 0x09 (o teclado respondeu com um erro)")
+    }
+    Localization.withLanguage(.zhHans) {
+        #expect(ReceiverBlockEcho.summary(echoes) == "0x04：10段中的10段 · 0x09：37段中的36段（键盘返回了错误）")
     }
     Localization.withLanguage(.ja) {
-        #expect(ErrorText.message(for: noAck)
-                == "未確認：キーボードが無線で送信内容を確認しなくなったため、保存を中止しました。"
+        #expect(ErrorText.message(for: interrupted)
+                == "未確認：無線での保存が中断され、確認できませんでした。"
                 + "再試行も復元もしていません。以前の設定のバックアップは「\(path)」にあります。")
+        #expect(ReceiverBlockEcho.summary(echoes) == "0x04：10個中10個 · 0x09：37個中36個（キーボードがエラーを返しました）")
+    }
+}
+
+/// The first save by radio asks first, and says not to type meanwhile, in every language.
+@Test func radioConfirmationAsksNotToType() {
+    let keys = Strings.allKeys.filter { $0.contains("por radio, a través del receptor, trozo a trozo") }
+    #expect(keys.count == 2)
+    for key in keys {
+        #expect(key.hasSuffix(" No escribas con el teclado durante unos segundos, mientras se guarda."))
+        #expect(Localization.lookup(key, in: .en).hasSuffix(" Don’t type on the keyboard for a few seconds while it saves."))
+        #expect(Localization.lookup(key, in: .pt).hasSuffix(" Não digite no teclado por alguns segundos, até o salvamento terminar."))
+        #expect(Localization.lookup(key, in: .zhHans).hasSuffix("存储期间的几秒钟内请不要在键盘上打字。"))
+        #expect(Localization.lookup(key, in: .ja).hasSuffix("保存中の数秒間はキーボードで入力しないでください。"))
+    }
+    // No text speaks of confirmations by the keyboard or of sending again: there are none.
+    for key in Strings.allKeys {
+        #expect(!key.contains("dejó de confirmar") && !key.contains("el guardado se paró"), "«\(key)»")
     }
 }
 

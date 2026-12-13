@@ -8,9 +8,28 @@ extension Notification.Name {
 /// Opening Tecla again (Finder, Spotlight, `open`) shows the settings window: on a Mac with a
 /// notch the menu-bar icon can be hidden, and this is the way in that never depends on it.
 final class AppDelegate: NSObject, NSApplicationDelegate {
+    /// Whether a save to the keyboard is running (`AppModel.saveBusy`); `TeclaApp.init` sets it.
+    @MainActor static var isSaving: @MainActor () -> Bool = { false }
+    /// A quit is waiting for a save: it is answered once.
+    private var waitingToQuit = false
+
     /// `NSApp` may not exist yet in `TeclaApp.init`.
     func applicationDidFinishLaunching(_ notification: Notification) {
         Appearance.stored().apply()
+    }
+
+    /// Quitting in the middle of a save would cut a block halfway: the quit waits for the save
+    /// to end (`QuitWhileSaving`, 15 s at most) and then goes ahead. `willTerminate` comes after
+    /// the answer, as with any quit.
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        if waitingToQuit { return .terminateLater }
+        guard Self.isSaving() else { return .terminateNow }
+        waitingToQuit = true
+        Task { @MainActor in
+            _ = await QuitWhileSaving.wait { Self.isSaving() }
+            sender.reply(toApplicationShouldTerminate: true)
+        }
+        return .terminateLater
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
@@ -76,6 +95,7 @@ struct TeclaApp: App {
         _prefs = State(initialValue: prefs)
         let model = AppModel()
         _model = State(initialValue: model)
+        AppDelegate.isSaving = { model.saveBusy }
         model.start()
     }
 

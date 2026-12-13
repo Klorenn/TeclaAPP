@@ -2,7 +2,8 @@ import AppKit
 import SwiftUI
 import TeclaKit
 
-/// «Diagnóstico»: the last 0x13 frames sent (→) and received (←), as hex.
+/// «Diagnóstico»: the last 0x13 frames sent (→) and received (←), as hex; and, after a save
+/// over the receiver, how many of its chunks the keyboard echoed (the log does not hold them all).
 struct DiagnosticsView: View {
     let model: AppModel
 
@@ -26,6 +27,15 @@ struct DiagnosticsView: View {
             }
             .padding(.horizontal, 24)
             .padding(.vertical, 14)
+
+            if let echo = model.lastSaveEcho {
+                Text(tr("Eco del teclado en el último guardado: %@", echo))
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .textSelection(.enabled)
+                    .padding(.horizontal, 24)
+                    .padding(.bottom, 12)
+            }
 
             if lines.isEmpty {
                 ContentUnavailableView(tr("Sin tramas todavía"), systemImage: "stethoscope",
@@ -64,6 +74,7 @@ struct DiagnosticsView: View {
         if let identity = model.identity {
             text.append(tr("Código %@ · firmware %@", identity.code.hex, ModelCode(bytes: identity.firmware).hex))
         }
+        if let echo = model.lastSaveEcho { text.append(tr("Eco del teclado en el último guardado: %@", echo)) }
         text.append("")
         text += lines
         NSPasteboard.general.clearContents()

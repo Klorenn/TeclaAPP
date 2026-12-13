@@ -317,15 +317,26 @@ private func waitUntil(_ condition: () async -> Bool) async throws {
 
 // MARK: - Turns (receiver saves)
 
-private let ledChunks = ReceiverWrite.lighting(realF99ProBlock).chunks!
+private let ledChunks = ReceiverWrite.lighting(realF99ProBlock, padding: zeroPadding).chunks!
 
-/// The chunk sent back with `changes` (checksum fixed), as a keyboard would ack it.
+/// The chunk sent back with `changes` (checksum fixed), as a keyboard would echo it.
 private func echo(_ chunk: ReceiverFrame, _ changes: [Int: UInt8] = [:]) -> [UInt8] {
     var bytes = chunk.encoded()
     for (at, value) in changes { bytes[at] = value }
     bytes[19] = ReceiverFrame.checksum(bytes[0..<19])
     return bytes
 }
+
+/// An unsolicited 0x0A notice with `data` after `13 0A 01 00 04`, as the F99 Pro sends them.
+private func notice(_ data: [UInt8]) -> [UInt8] {
+    var bytes: [UInt8] = [0x13, 0x0A, 0x01, 0x00, 0x04] + data
+    bytes += [UInt8](repeating: 0, count: 19 - bytes.count)
+    return bytes + [ReceiverFrame.checksum(bytes[0..<19])]
+}
+
+/// What the user's F99 Pro sends on its own, at any time: online, offline, a level, and type 07.
+private let realNotices = [notice([0x02, 0x01, 0x00]), notice([0x02, 0x00, 0x00]), notice([0x05, 0x49, 0x01]),
+                           notice([0x07, 0x00, 0x00])]
 
 /// A session that has already identified `code` (0x05 on this connection).
 private func sessionIdentified(as code: [UInt8], idle: FakeIdle = FakeIdle()) async throws -> (FakeTransport, KeyboardSession) {
@@ -335,16 +346,119 @@ private func sessionIdentified(as code: [UInt8], idle: FakeIdle = FakeIdle()) as
     return (fake, session)
 }
 
-@Test func turnWritesEachChunkAndWaitsForItsEcho() async throws {
+/// Each chunk leaves once, in order; what comes back is counted, never waited for.
+@Test func turnSendsEachChunkOnceAndCountsItsEcho() async throws {
     let (fake, session) = try await identifiedSession()
     fake.echoes = [0x04]
-    let acks = try await session.inTurn { turn in
-        var acks: [Bool] = []
-        for chunk in ledChunks { acks.append(try await turn.write(chunk, waitForIdle: false, ackTimeout: .milliseconds(300))) }
-        return acks
+    let echoes = try await session.inTurn { turn in
+        for chunk in ledChunks { try await turn.send(chunk, waitForIdle: false) }
+        try await waitUntil { await turn.echoes(of: 0x04).echoed == 10 }
+        return await turn.echoes(of: 0x04)
     }
-    #expect(acks == Array(repeating: true, count: 10))
+    #expect(echoes == ReceiverBlockEcho(command: 0x04, sent: 10, echoed: 10, deviceError: false))
     #expect(fake.sent == [Request.identity.encoded()] + ledChunks.map { $0.encoded() })
+}
+
+/// A keyboard that never echoes: every chunk still leaves, once, at the session's own pace, and
+/// no send waits for anything.
+@Test func noEchoIsNotWaitedForAndNothingIsResent() async throws {
+    let (fake, session) = try await identifiedSession()
+    let started = ContinuousClock.now
+    let echoes = try await session.inTurn { turn in
+        for chunk in ledChunks { try await turn.send(chunk, waitForIdle: false) }
+        return await turn.echoes(of: 0x04)
+    }
+    // Ten sends 5 ms apart (`SessionTiming.fast`): far less than one old echo wait.
+    #expect(ContinuousClock.now - started < .milliseconds(500))
+    #expect(echoes == ReceiverBlockEcho(command: 0x04, sent: 10, echoed: 0, deviceError: false))
+    #expect(fake.sent == [Request.identity.encoded()] + ledChunks.map { $0.encoded() })
+    let times = fake.sentAt
+    for index in 2..<times.count { #expect(times[index] - times[index - 1] >= .milliseconds(5)) }
+}
+
+/// An echo is a frame of the same command and the index of a chunk that was sent; each chunk
+/// counts once.
+@Test func onlyTheSameCommandAndIndexIsAnEcho() async throws {
+    let (fake, session) = try await identifiedSession()
+    // To chunk 0: another chunk's index, another command, a read's reply; then its own echo, twice.
+    fake.queuedReplies[0x04] = [[echo(ledChunks[0], [3: 0x01]), echo(ledChunks[0], [1: 0x84]),
+                                 echo(ledChunks[0], [1: 0x44])],
+                                [echo(ledChunks[1]), echo(ledChunks[1])]]
+    let log = record(session)
+    let (first, second) = try await session.inTurn { turn in
+        try await turn.send(ledChunks[0], waitForIdle: false)
+        try await waitUntil { await log.events.count >= 4 }  // sent + three frames
+        let first = await turn.echoes(of: 0x04)
+        try await turn.send(ledChunks[1], waitForIdle: false)
+        try await waitUntil { await log.events.count >= 7 }
+        return (first, await turn.echoes(of: 0x04))
+    }
+    #expect(first == ReceiverBlockEcho(command: 0x04, sent: 1, echoed: 0, deviceError: false))
+    #expect(second == ReceiverBlockEcho(command: 0x04, sent: 2, echoed: 1, deviceError: false))
+}
+
+/// A reply with the error bit is noted; the send does not fail and the next chunks still leave.
+@Test func errorBitIsRecordedAndStopsNothing() async throws {
+    let (fake, session) = try await identifiedSession()
+    fake.echoes = [0x04]
+    fake.queuedReplies[0x04] = [[echo(ledChunks[0])], [echo(ledChunks[1])], [echo(ledChunks[2])],
+                                [echo(ledChunks[3], [2: 0x8A])]]
+    let echoes = try await session.inTurn { turn in
+        for chunk in ledChunks { try await turn.send(chunk, waitForIdle: false) }
+        try await waitUntil { await turn.echoes(of: 0x04).echoed == 9 }
+        return await turn.echoes(of: 0x04)
+    }
+    #expect(echoes == ReceiverBlockEcho(command: 0x04, sent: 10, echoed: 9, deviceError: true))
+    #expect(fake.sent == [Request.identity.encoded()] + ledChunks.map { $0.encoded() })
+}
+
+/// The keyboard's own 0x0A notices, in the middle of a block, are neither echoes nor errors:
+/// the count and the sends are the same as without them. They still reach the diagnostics.
+@Test func noticesInTheMiddleOfABlockChangeNothing() async throws {
+    let (fake, session) = try await identifiedSession()
+    fake.echoes = [0x04]
+    let log = record(session)
+    let echoes = try await session.inTurn { turn in
+        for (index, chunk) in ledChunks.enumerated() {
+            if (2...5).contains(index) { fake.push(realNotices[index - 2]) }
+            try await turn.send(chunk, waitForIdle: false)
+        }
+        try await waitUntil { await turn.echoes(of: 0x04).echoed == 10 }
+        return (await turn.echoes(of: 0x04), await turn.echoes(of: 0x0A))
+    }
+    #expect(echoes.0 == ReceiverBlockEcho(command: 0x04, sent: 10, echoed: 10, deviceError: false))
+    #expect(echoes.1 == ReceiverBlockEcho(command: 0x0A, sent: 0, echoed: 0, deviceError: false))
+    #expect(fake.sent == [Request.identity.encoded()] + ledChunks.map { $0.encoded() })
+    let events = await log.events
+    for raw in realNotices { #expect(events.contains(.frame(raw))) }
+    #expect(!events.contains { if case .battery = $0 { true } else { false } })
+}
+
+/// An echo that comes after its send has returned, even much later in the turn, still counts.
+@Test func aLateEchoStillCounts() async throws {
+    let (fake, session) = try await identifiedSession()
+    fake.autoReply[0x44] = lightingBurst()
+    let echoes = try await session.inTurn { turn in
+        for chunk in ledChunks { try await turn.send(chunk, waitForIdle: false) }
+        fake.push(echo(ledChunks[9]))
+        _ = try await turn.read(.lighting)  // while a read waits for its own answer, too
+        fake.push(echo(ledChunks[4]))
+        try await waitUntil { await turn.echoes(of: 0x04).echoed == 2 }
+        return await turn.echoes(of: 0x04)
+    }
+    #expect(echoes == ReceiverBlockEcho(command: 0x04, sent: 10, echoed: 2, deviceError: false))
+}
+
+/// Each turn counts its own chunks.
+@Test func echoesAreCountedPerTurn() async throws {
+    let (fake, session) = try await identifiedSession()
+    fake.echoes = [0x04]
+    try await session.inTurn { turn in
+        try await turn.send(ledChunks[0], waitForIdle: false)
+        try await waitUntil { await turn.echoes(of: 0x04).echoed == 1 }
+    }
+    let fresh = try await session.inTurn { turn in await turn.echoes(of: 0x04) }
+    #expect(fresh == ReceiverBlockEcho(command: 0x04, sent: 0, echoed: 0, deviceError: false))
 }
 
 @Test func turnReadsBlocks() async throws {
@@ -355,41 +469,15 @@ private func sessionIdentified(as code: [UInt8], idle: FakeIdle = FakeIdle()) as
     #expect(fake.sent == [Request.identity.encoded(), Request.read(.lighting).encoded()])
 }
 
-@Test func ackMustBeTheSameChunk() async throws {
-    let (fake, session) = try await identifiedSession()
-    // Another chunk's echo, another total, another command: none of them is this chunk's ack.
-    fake.queuedReplies[0x04] = [[echo(ledChunks[0], [3: 0x01]), echo(ledChunks[0], [2: 0x0B]),
-                                 echo(ledChunks[0], [1: 0x84])]]
-    let started = ContinuousClock.now
-    let acked = try await session.inTurn { turn in
-        try await turn.write(ledChunks[0], waitForIdle: false, ackTimeout: .milliseconds(200))
-    }
-    #expect(!acked)
-    #expect(ContinuousClock.now - started >= .milliseconds(200))
-    // A late echo of the chunk before does not ack the next one either.
-    fake.queuedReplies[0x04] = [[echo(ledChunks[0])]]
-    let next = try await session.inTurn { turn in
-        try await turn.write(ledChunks[1], waitForIdle: false, ackTimeout: .milliseconds(100))
-    }
-    #expect(!next)
-}
-
-@Test func noEchoIsNotAnAck() async throws {
-    let (fake, session) = try await identifiedSession()
-    let acked = try await session.inTurn { turn in
-        try await turn.write(ledChunks[0], waitForIdle: false, ackTimeout: .milliseconds(100))
-    }
-    #expect(!acked)
-    #expect(fake.sent.count == 2)  // sent once: retrying is the writer's call
-}
-
-@Test func errorBitOnTheEchoIsADeviceError() async throws {
-    let (fake, session) = try await identifiedSession()
-    fake.queuedReplies[0x04] = [[echo(ledChunks[3], [2: 0x8A])]]
-    await #expect(throws: SessionError.deviceError) {
-        try await session.inTurn { turn in
-            try await turn.write(ledChunks[3], waitForIdle: false, ackTimeout: .milliseconds(300))
-        }
+/// The raw read keeps what the last 0x44 packet carries after `5A A5` (past its `len` 2): the
+/// real twelve zeros, or anything else.
+@Test func turnReadKeepsTheLastPacketsPadding() async throws {
+    for tail in [zeroPadding, (0..<12).map { UInt8(0xC0 + $0) }] {
+        let (fake, session) = try await identifiedSession()
+        fake.autoReply[0x44] = lightingBurst(tail: tail)
+        let read = try await session.inTurn { turn in try await turn.readRaw(.lighting) }
+        #expect(read == BlockRead(data: realF99ProBlock, raw: realF99ProBlock + tail))
+        #expect(try await session.readBlock(.lighting) == realF99ProBlock)
     }
 }
 
@@ -404,7 +492,7 @@ private func sessionIdentified(as code: [UInt8], idle: FakeIdle = FakeIdle()) as
             enteredSink.yield()
             var wait = proceed.makeAsyncIterator()
             _ = await wait.next()
-            for chunk in ledChunks { _ = try await turn.write(chunk, waitForIdle: false, ackTimeout: .milliseconds(300)) }
+            for chunk in ledChunks { try await turn.send(chunk, waitForIdle: false) }
         }
     }
     var enter = entered.makeAsyncIterator()
@@ -431,67 +519,86 @@ private final class TypingSwitch: @unchecked Sendable {
     }
 }
 
-@Test func onlyTheFirstWriteWaitsForTheKeys() async throws {
+@Test func onlyTheFirstSendWaitsForTheKeys() async throws {
     let typing = TypingSwitch()
     let (fake, session) = try await sessionIdentified(as: [0x03, 0x00, 0x00, 0x00, 0x01, 0x58],
                                                       idle: FakeIdle(live: { typing.isOn ? (true, 0) : (false, 60) }))
-    fake.echoes = [0x04]
     typing.isOn = true
-    // Typing: a write that waits for the keys gives up and sends nothing.
+    // Typing: a send that waits for the keys gives up and sends nothing.
     await #expect(throws: SessionError.userTyping) {
-        try await session.inTurn { turn in
-            try await turn.write(ledChunks[0], waitForIdle: true, ackTimeout: .milliseconds(100))
-        }
+        try await session.inTurn { turn in try await turn.send(ledChunks[0], waitForIdle: true) }
     }
     #expect(fake.sent == [Request.identity.encoded()])
     // Once a save is writing it goes on, typing or not.
-    let acked = try await session.inTurn { turn in
-        try await turn.write(ledChunks[1], waitForIdle: false, ackTimeout: .milliseconds(100))
+    let echoes = try await session.inTurn { turn in
+        try await turn.send(ledChunks[1], waitForIdle: false)
+        return await turn.echoes(of: 0x04)
     }
-    #expect(acked)
+    #expect(echoes.sent == 1)
     #expect(fake.sent == [Request.identity.encoded(), ledChunks[1].encoded()])
 }
 
-@Test func turnWritesGoThroughTheGate() async throws {
+@Test func turnSendsGoThroughTheGate() async throws {
     // A keymap or macro write never leaves, whatever its shape.
     let (fake, session) = try await identifiedSession()
-    for command: UInt8 in [0x01, 0x03, 0x06] {
-        var shaped = ledChunks[0]
-        shaped.command = command
-        let chunk = shaped
-        await #expect(throws: SessionError.blocked(.commandNotAllowed(command: command, channel: .receiver))) {
-            try await session.inTurn { turn in try await turn.write(chunk, waitForIdle: false, ackTimeout: .milliseconds(50)) }
+    for command: UInt8 in [0x01, 0x03, 0x06, 0x07, 0x0B, 0x8E] {
+        for index in [0, 9] {
+            var shaped = ledChunks[index]
+            shaped.command = command
+            let chunk = shaped
+            await #expect(throws: SessionError.blocked(.commandNotAllowed(command: command, channel: .receiver))) {
+                try await session.inTurn { turn in try await turn.send(chunk, waitForIdle: false) }
+            }
         }
     }
-    // A lighting chunk of another shape neither.
-    var shaped = ledChunks[9]
-    shaped.payload = [0x5A, 0xA5, 0x01]
-    let odd = shaped
-    await #expect(throws: SessionError.blocked(.frameShapeNotAllowed(command: 0x04))) {
-        try await session.inTurn { turn in try await turn.write(odd, waitForIdle: false, ackTimeout: .milliseconds(50)) }
+    // A lighting chunk of another shape neither: the last one with `len` 3, or without `5A A5`.
+    let odd = ReceiverFrame(command: 0x04, total: 10, index: 9, payload: [0x5A, 0xA5, 0x01])
+    let unsigned = ReceiverFrame(command: 0x04, total: 10, index: 9, payload: [0x5A, 0x00] + zeroPadding, length: 2)
+    for chunk in [odd, unsigned] {
+        await #expect(throws: SessionError.blocked(.frameShapeNotAllowed(command: 0x04))) {
+            try await session.inTurn { turn in try await turn.send(chunk, waitForIdle: false) }
+        }
     }
     #expect(fake.sent == [Request.identity.encoded()])
+    // The last chunk with the keyboard's own padding after `5A A5` does leave, as it is.
+    let padded = ReceiverWrite.lighting(realF99ProBlock, padding: (1...12).map { UInt8($0) }).chunks![9]
+    try await session.inTurn { turn in try await turn.send(padded, waitForIdle: false) }
+    #expect(fake.sent.last == [0x13, 0x04, 0x0A, 0x09, 0x02, 0x5A, 0xA5, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 0x79])
     // Unidentified, or a model that is not writable: no write at all.
     let (fresh, unidentified) = makeSession()
     await #expect(throws: SessionError.blocked(.commandNotAllowed(command: 0x04, channel: .receiver))) {
-        try await unidentified.inTurn { turn in try await turn.write(ledChunks[0], waitForIdle: false, ackTimeout: .milliseconds(50)) }
+        try await unidentified.inTurn { turn in try await turn.send(ledChunks[0], waitForIdle: false) }
     }
     #expect(fresh.sent.isEmpty)
     let (h108, session108) = try await sessionIdentified(as: [0x03, 0x00, 0x00, 0x00, 0x03, 0x7C])
     #expect(await session108.model == .h108)
     await #expect(throws: SessionError.blocked(.commandNotAllowed(command: 0x04, channel: .receiver))) {
-        try await session108.inTurn { turn in try await turn.write(ledChunks[0], waitForIdle: false, ackTimeout: .milliseconds(50)) }
+        try await session108.inTurn { turn in try await turn.send(ledChunks[0], waitForIdle: false) }
     }
     #expect(h108.sent.count == 1)
+}
+
+/// The receiver pulled out in the middle of a block: the next send fails, nothing more leaves.
+@Test func sendAfterUnplugIsDisconnected() async throws {
+    let (fake, session) = try await identifiedSession()
+    let log = record(session)
+    await #expect(throws: SessionError.disconnected) {
+        try await session.inTurn { turn in
+            try await turn.send(ledChunks[0], waitForIdle: false)
+            fake.unplug()
+            try await waitUntil { await log.finished }
+            try await turn.send(ledChunks[1], waitForIdle: false)
+        }
+    }
+    #expect(fake.sent == [Request.identity.encoded(), ledChunks[0].encoded()])
 }
 
 @Test func aTurnCannotBeUsedOnceOver() async throws {
     let (fake, session) = try await identifiedSession()
     fake.echoes = [0x04]
     let kept = try await session.inTurn { turn in turn }
-    await #expect(throws: CancellationError.self) {
-        try await kept.write(ledChunks[0], waitForIdle: false, ackTimeout: .milliseconds(50))
-    }
+    await #expect(throws: CancellationError.self) { try await kept.send(ledChunks[0], waitForIdle: false) }
     await #expect(throws: CancellationError.self) { try await kept.read(.lighting) }
+    #expect(await kept.echoes(of: 0x04) == ReceiverBlockEcho(command: 0x04, sent: 0, echoed: 0, deviceError: false))
     #expect(fake.sent == [Request.identity.encoded()])
 }

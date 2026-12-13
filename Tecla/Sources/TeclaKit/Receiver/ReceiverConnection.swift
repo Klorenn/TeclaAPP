@@ -36,19 +36,26 @@ public final class ReceiverConnection {
     public private(set) var keyMaps: [PhysicalLayout: KeyIndexMap] = [:]
     /// `KeyIndexMap.note(for:)` of `keymap`, for `estado.txt`.
     public private(set) var keymapNote: String?
-    /// Why the last lighting read failed (`ErrorText`).
+    /// Why the last lighting read (0x44, 0x49) failed (`ErrorText`), until one works: shown
+    /// where «Aplicar» waits for it, so it never just says «Leyendo…» until the next round.
     public private(set) var message: String?
     /// Why the keymap or the per-key colours could not be read yet; tried again every round.
     public private(set) var perKeyReadError: String?
-    /// A save is running.
+    /// A save is running (or, after one that left the keyboard's state unknown, settling).
     public private(set) var busy = false
 
+    /// After a save that could not be read back, before reading again: the keyboard may still
+    /// be busy with what it got (as the writer waits before its own reread, PRE 7.5).
+    public static let settleAfterFailure: Duration = .milliseconds(500)
+
     @ObservationIgnored private let link: any ReceiverSaveLink
+    @ObservationIgnored private let clock: any CableClock
     @ObservationIgnored private var closed = false
 
-    public init(model: KeyboardModel, link: any ReceiverSaveLink) {
+    public init(model: KeyboardModel, link: any ReceiverSaveLink, clock: any CableClock = ContinuousCableClock()) {
         self.model = model
         self.link = link
+        self.clock = clock
     }
 
     /// The model shares the F99 Pro's effect list and block layout.
@@ -81,9 +88,7 @@ public final class ReceiverConnection {
                 remember(block: read.block, palettes: read.palettes)
                 message = nil
             } catch {
-                if !(error is CancellationError), error as? SessionError != .userTyping, !closed {
-                    message = ErrorText.message(for: error)
-                }
+                if !(error is CancellationError), !closed { message = Self.readFailure(error) }
                 return
             }
         }
@@ -104,10 +109,14 @@ public final class ReceiverConnection {
             }
             perKeyReadError = nil
         } catch {
-            if !(error is CancellationError), error as? SessionError != .userTyping, !closed {
-                perKeyReadError = ErrorText.message(for: error)
-            }
+            if !(error is CancellationError), !closed { perKeyReadError = Self.readFailure(error) }
         }
+    }
+
+    /// Why a read failed, to show until the next round tries again. Held back by the typing, it
+    /// says so (the advice of the save's own text, to try again, is not for a read).
+    private static func readFailure(_ error: any Error) -> String {
+        error as? SessionError == .userTyping ? tr("Se estaba usando el teclado.") : ErrorText.message(for: error)
     }
 
     /// The connection went away: nothing in flight changes anything any more.
@@ -120,6 +129,8 @@ public final class ReceiverConnection {
         palettes = nil
         lighting = nil
         perKey = nil
+        message = nil
+        perKeyReadError = nil
     }
 
     /// Saves the lighting (`ReceiverLightingWriter.apply`); `nil`, sending nothing, unless
@@ -147,7 +158,8 @@ public final class ReceiverConnection {
 
     /// Busy, `beforeSending`, the write; then the state is what the save read back: confirmed,
     /// or (not confirmed) what the reread found. A save not confirmed without a reread forgets
-    /// what it may have changed and reads it again at once.
+    /// what it may have changed and reads it again, once the keyboard has had
+    /// `settleAfterFailure` to finish with what it got (still busy meanwhile).
     private func save(_ what: String?, _ beforeSending: @MainActor () async -> Void,
                       _ write: () async throws -> ReceiverSaveReceipt) async -> CableSaveOutcome {
         busy = true
@@ -160,9 +172,12 @@ public final class ReceiverConnection {
             if !closed { remember(receipt.lighting) }
             let text = receipt.wroteAnything ? tr("Guardado por el receptor y comprobado") : tr("Ya estaba así; no se envió nada")
             let backup = receipt.backup.map { " · " + tr("copia previa %@", $0.lastPathComponent) } ?? ""
-            outcome = CableSaveOutcome(text: text, isError: false, summary: prefix + text + backup)
+            outcome = CableSaveOutcome(text: text, isError: false, summary: prefix + text + backup,
+                                       echo: ReceiverBlockEcho.summary(receipt.echoes))
         } catch {
-            if case ReceiverSaveError.writeNotConfirmed(_, _, let reread) = error, !closed {
+            var echo: String?
+            if case ReceiverSaveError.writeNotConfirmed(_, _, _, let echoes) = error { echo = ReceiverBlockEcho.summary(echoes) }
+            if case ReceiverSaveError.writeNotConfirmed(_, _, let reread, _) = error, !closed {
                 if let reread {
                     remember(reread)
                     if what != nil, reread.perKey == nil { perKey = nil }
@@ -175,8 +190,9 @@ public final class ReceiverConnection {
                 unknown = lighting == nil || perKey == nil
             }
             let text = ErrorText.message(for: error)
-            outcome = CableSaveOutcome(text: text, isError: true, summary: prefix + text)
+            outcome = CableSaveOutcome(text: text, isError: true, summary: prefix + text, echo: echo)
         }
+        if unknown { try? await clock.sleep(for: Self.settleAfterFailure) }
         busy = false
         if unknown { await round() }
         return outcome

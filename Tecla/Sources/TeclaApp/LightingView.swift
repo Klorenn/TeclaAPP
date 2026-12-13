@@ -54,10 +54,15 @@ struct KeyboardSave {
     var resultIsError = false
     /// Grows by one with each confirmed save.
     var confirmedSaves = 0
-    /// The first save of the run asks first.
+    /// The first save of the run over `link` asks first.
     var needsConfirmation = true
-    var confirm: @MainActor () -> Void = {}
-    var apply: @MainActor (LightingChange, KeyColor?) async -> Void = { _, _ in }
+    /// The user said yes to the question that spoke of this link: save over it, ask again (the
+    /// link changed while the question was open) or nothing (`SaveConfirmations`).
+    var confirm: @MainActor (SaveLink) -> SaveConfirmations.Answer = { .save($0) }
+    /// Saves over the link given (the one the user saw); nothing is sent if it is another by then.
+    var apply: @MainActor (LightingChange, KeyColor?, SaveLink) async -> Void = { _, _, _ in }
+    /// Why the lighting could not be read over the receiver yet, while «Aplicar» waits for it.
+    var readError: String?
     /// «Personalizado»: also needs the keymap and the per-key colours read over `link`.
     var perKeyAvailability: CableSaveAvailability = .needsKeyboard
     /// Why the keymap or the per-key colours could not be read yet (tried again every 30 s by
@@ -67,7 +72,7 @@ struct KeyboardSave {
     /// or the same one again.
     var connection = ""
     /// Saves the per-key colours, switching the keyboard to «Personalizado» if needed.
-    var applyPerKey: @MainActor (PerKeyColors) async -> Void = { _ in }
+    var applyPerKey: @MainActor (PerKeyColors, SaveLink) async -> Void = { _, _ in }
 
     static let unavailable = KeyboardSave(link: nil, availability: .needsKeyboard)
 
@@ -96,6 +101,8 @@ struct LightingView: View {
     @State private var perKey: PerKeyDraft
     @State private var tool = PerKeyDraft.Tool.paint
     @State private var confirming = false
+    /// The link the open question speaks of: the one there was when it opened.
+    @State private var asked: SaveLink?
 
     init(keys: [KeyCap], keyboard: KeyboardModel?, saved: LightingSummary?, savedPerKey: PerKeyColors? = nil,
          keyMap: KeyIndexMap? = nil, canPreview: Bool, preview: PreviewController, save: KeyboardSave = .unavailable) {
@@ -455,7 +462,8 @@ struct LightingView: View {
             Spacer(minLength: 16)
             footerNote
             Button(tr("Aplicar")) {
-                if save.needsConfirmation { confirming = true } else { apply() }
+                guard let link = save.link else { return }
+                if save.needsConfirmation { ask(link) } else { apply(over: link) }
             }
             .buttonStyle(.borderedProminent)
             .disabled(availability != .ready || !hasChanges)
@@ -466,29 +474,44 @@ struct LightingView: View {
         .padding(.vertical, 12)
         .background(.bar)
         .overlay(alignment: .top) { Divider() }
-        .alert(save.isByRadio ? tr("¿Guardar en el teclado por radio?") : tr("¿Guardar en el teclado?"),
+        .alert(asked == .receiver ? tr("¿Guardar en el teclado por radio?") : tr("¿Guardar en el teclado?"),
                isPresented: $confirming) {
-            Button(tr("Guardar")) {
-                save.confirm()
-                apply()
-            }
+            Button(tr("Guardar")) { confirmed() }
             Button(tr("Cancelar"), role: .cancel) {}
         } message: {
             Text(confirmationText)
         }
     }
 
+    /// Opens the question for a save over `link`; its texts stay those of that link.
+    private func ask(_ link: SaveLink) {
+        asked = link
+        confirming = true
+    }
+
+    /// «Guardar» in the question. The yes only counts for the link the question spoke of: if the
+    /// cable was plugged in or pulled out while it was open, nothing is saved and the question
+    /// opens again with the text of the link there is now.
+    private func confirmed() {
+        guard let asked else { return }
+        switch save.confirm(asked) {
+        case .save(let link): apply(over: link)
+        case .askAgain(let link): Task { @MainActor in ask(link) }  // once this one has closed
+        case .unavailable: break
+        }
+    }
+
     /// What the first save of the run asks; by radio it says so, and that a copy is made first.
     private var confirmationText: String {
-        switch (draft.isCustom, save.isByRadio) {
+        switch (draft.isCustom, asked == .receiver) {
         case (true, false):
             tr("Se guardarán en el teclado «Personalizado» y el color de cada tecla. Antes se hace una copia de lo que tiene ahora.")
         case (false, false):
             tr("Se guardará en el teclado el efecto, el brillo, la velocidad y el color. Antes se hace una copia de lo que tiene ahora.")
         case (true, true):
-            tr("Se guardarán en el teclado «Personalizado» y el color de cada tecla por radio, a través del receptor, trozo a trozo, y después se vuelve a leer para comprobarlo. Antes se hace una copia de lo que tiene ahora. Mantén el teclado cerca del receptor y no lo apagues mientras tanto.")
+            tr("Se guardarán en el teclado «Personalizado» y el color de cada tecla por radio, a través del receptor, trozo a trozo, y después se vuelve a leer para comprobarlo. Antes se hace una copia de lo que tiene ahora. Mantén el teclado cerca del receptor y no lo apagues mientras tanto. No escribas con el teclado durante unos segundos, mientras se guarda.")
         case (false, true):
-            tr("Se guardará en el teclado el efecto, el brillo, la velocidad y el color por radio, a través del receptor, trozo a trozo, y después se vuelve a leer para comprobarlo. Antes se hace una copia de lo que tiene ahora. Mantén el teclado cerca del receptor y no lo apagues mientras tanto.")
+            tr("Se guardará en el teclado el efecto, el brillo, la velocidad y el color por radio, a través del receptor, trozo a trozo, y después se vuelve a leer para comprobarlo. Antes se hace una copia de lo que tiene ahora. Mantén el teclado cerca del receptor y no lo apagues mientras tanto. No escribas con el teclado durante unos segundos, mientras se guarda.")
         }
     }
 
@@ -498,7 +521,7 @@ struct LightingView: View {
         if availability == .saving {
             ProgressView().controlSize(.small)
         }
-        if availability == .saving || save.result == nil, let note = availability.note(via: noteLink) {
+        if availability == .saving || save.result == nil, let note = availability.note(via: noteLink, readError: readError) {
             Text(note)
                 .font(.callout)
                 .foregroundStyle(.secondary)
@@ -515,15 +538,18 @@ struct LightingView: View {
     /// The link the notes speak of.
     private var noteLink: SaveLink { save.link ?? .cable }
 
-    private func apply() {
+    /// The lighting's read error, only while it is the lighting itself that «Aplicar» waits for.
+    private var readError: String? { save.availability == .reading ? save.readError : nil }
+
+    private func apply(over link: SaveLink) {
         if draft.isCustom {
             let colors = perKey.colors
-            Task { await save.applyPerKey(colors) }
+            Task { await save.applyPerKey(colors, link) }
             return
         }
         let change = draft.change(saved: saved)
         let color = draft.colorToSave
-        Task { await save.apply(change, color) }
+        Task { await save.apply(change, color, link) }
     }
 }
 

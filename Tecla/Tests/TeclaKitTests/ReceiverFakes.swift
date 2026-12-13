@@ -1,13 +1,17 @@
 import Foundation
 @testable import TeclaKit
 
+/// What the user's F99 Pro sends after `5A A5` in the last packet of a 0x44 read: twelve zeros.
+let zeroPadding = [UInt8](repeating: 0, count: 12)
+
 /// An F99 Pro behind its receiver, in memory, as a save sees it through the session: every
 /// chunk passes `SafetyGate` with the identified model, a write is applied once its last chunk
 /// arrives (unless told not to), and every call is logged with the virtual time, whether it
-/// waited for the keys, and how many backup folders existed at that moment. It starts with the
-/// real blocks (docs/datos-reales).
+/// waited for the keys, and how many backup folders existed at that moment. It echoes each chunk
+/// it gets (unless told not to), and nothing ever waits for that. It starts with the real blocks
+/// (docs/datos-reales). Like the session, it sends nothing for a cancelled task.
 final class FakeReceiverKeyboard: ReceiverWriteLink, @unchecked Sendable {
-    enum Call: Equatable, CustomStringConvertible {
+    enum Call: Hashable, CustomStringConvertible {
         case read(UInt8), write(UInt8, index: UInt8)
 
         var description: String {
@@ -38,6 +42,11 @@ final class FakeReceiverKeyboard: ReceiverWriteLink, @unchecked Sendable {
     private var _entries: [Entry] = []
     private var pages: [UInt8: [Int: [UInt8]]] = [:]
     private var wrote = false
+    private var unplugged = false
+    /// Per write command, in the running turn: the chunks sent, those echoed, an error reply.
+    private var sentChunks: [UInt8: Set<UInt8>] = [:]
+    private var echoedChunks: [UInt8: Set<UInt8>] = [:]
+    private var errorReplies: Set<UInt8> = []
 
     var identityValue: Identity? = Identity(code: ModelCode(bytes: [0x03, 0x00, 0x00, 0x00, 0x01, 0x58]), firmware: [0x01, 0x00])
     var block: [UInt8] = realF99ProBlock
@@ -46,20 +55,32 @@ final class FakeReceiverKeyboard: ReceiverWriteLink, @unchecked Sendable {
     var perKey: [UInt8] = realF99ProPerKey
     /// 504 bytes of layer 0 (0x41).
     var keymap: [UInt8] = realF99ProKeymap
+    /// What the last packet of a 0x44 read carries after `5A A5`, past its `len`.
+    var lightingPadding = zeroPadding
+    /// The 14 data bytes of every 0x44 packet, when they are not `block + lightingPadding` (a
+    /// reply of another shape).
+    var lightingRaw: [UInt8]?
     /// The keyboard takes the chunks but keeps its old bytes.
     var ignoresWrites = false
     /// Changes one byte of what it stores for a 0x04, a 0x09 or a 0x02 (a corrupted save).
     var corruptsWrite: UInt8?
-    /// Echoes lost: each time a chunk is sent, one is taken off its count and it gets no echo.
-    var lostEchoes: [Chunk: Int] = [:]
-    /// This chunk is answered with the error bit.
+    /// It sends no chunk back.
+    var neverEchoes = false
+    /// Chunks it does not send back.
+    var lostEchoes: Set<Chunk> = []
+    /// This chunk is answered with the error bit instead of its echo.
     var errorOn: Chunk?
+    /// The receiver goes away as this chunk is about to be sent: it does not leave, and neither
+    /// does anything after it.
+    var unpluggedAt: Chunk?
     /// Keys held during this virtual time: a write that waits for the keys gives up then.
     var typing: Range<Duration>?
     /// Every read after the first write throws this.
     var failReadsAfterWrite: (any Error)?
     /// Virtual time each read and each write takes.
     var latency = Duration.zero
+    /// Runs right after each chunk has left, on the task that sent it.
+    var onSend: (@Sendable (Chunk) -> Void)?
 
     init(clock: VirtualClock, backupRoot: URL? = nil) {
         self.clock = clock
@@ -71,44 +92,56 @@ final class FakeReceiverKeyboard: ReceiverWriteLink, @unchecked Sendable {
     /// Every write chunk sent, as 20 bytes, in order.
     var frames: [[UInt8]] { entries.compactMap(\.frame) }
     var writtenCommands: [UInt8] { entries.compactMap { if case .write(let c, _) = $0.call { c } else { nil } } }
+    /// Only the writes, in order.
+    var writes: [Entry] { entries.filter { if case .write = $0.call { true } else { false } } }
 
     var identity: Identity? {
         get async { lock.withLock { identityValue } }
     }
 
     func inTurn<T: Sendable>(_ body: @Sendable (any ReceiverTurn) async throws -> T) async throws -> T {
-        try await body(Turn(keyboard: self))
+        lock.withLock {
+            sentChunks = [:]
+            echoedChunks = [:]
+            errorReplies = []
+        }
+        return try await body(Turn(keyboard: self))
     }
 
     private struct Turn: ReceiverTurn {
         let keyboard: FakeReceiverKeyboard
 
-        func read(_ block: Block) async throws -> [UInt8] { try keyboard.read(block) }
-
-        func write(_ chunk: ReceiverFrame, waitForIdle: Bool, ackTimeout: Duration) async throws -> Bool {
-            try keyboard.write(chunk, waitForIdle: waitForIdle, ackTimeout: ackTimeout)
-        }
+        func readRaw(_ block: Block) async throws -> BlockRead { try keyboard.read(block) }
+        func send(_ chunk: ReceiverFrame, waitForIdle: Bool) async throws { try keyboard.send(chunk, waitForIdle: waitForIdle) }
+        func echoes(of command: UInt8) async -> ReceiverBlockEcho { keyboard.echoes(of: command) }
     }
 
-    private func read(_ requested: Block) throws -> [UInt8] {
-        let result: Result<[UInt8], any Error> = lock.withLock {
+    private func read(_ requested: Block) throws -> BlockRead {
+        try Task.checkCancellation()
+        if lock.withLock({ unplugged }) { throw SessionError.disconnected }
+        let result: Result<BlockRead, any Error> = lock.withLock {
             _entries.append(Entry(call: .read(requested.readCommand), at: clock.now(), backups: backupCount(),
                                   waitedForKeys: true, frame: nil))
             if wrote, let error = failReadsAfterWrite { return .failure(error) }
-            return switch requested {
-            case .lighting: .success(block)
-            case .palettes: .success(palettes)
-            case .perKeyRGB: .success(perKey)
-            case .keymap: .success(keymap)
-            default: .success([])
+            let data: [UInt8] = switch requested {
+            case .lighting: block
+            case .palettes: palettes
+            case .perKeyRGB: perKey
+            case .keymap: keymap
+            default: []
             }
+            if requested == .lighting { return .success(BlockRead(data: data, raw: lightingRaw ?? data + lightingPadding)) }
+            return .success(BlockRead(data: data, raw: data + [UInt8](repeating: 0, count: (14 - data.count % 14) % 14)))
         }
         clock.advance(by: latency)
         return try result.get()
     }
 
-    private func write(_ chunk: ReceiverFrame, waitForIdle: Bool, ackTimeout: Duration) throws -> Bool {
+    private func send(_ chunk: ReceiverFrame, waitForIdle: Bool) throws {
+        try Task.checkCancellation()
         let bytes = chunk.encoded()
+        let id = Chunk(command: chunk.command, index: chunk.index)
+        if lock.withLock({ unplugged }) { throw SessionError.disconnected }
         if waitForIdle, typing?.contains(clock.now()) == true { throw SessionError.userTyping }
         let model = identityValue.flatMap { ModelCatalog.model(for: $0.code) }
         do {
@@ -116,24 +149,35 @@ final class FakeReceiverKeyboard: ReceiverWriteLink, @unchecked Sendable {
         } catch {
             throw SessionError.blocked(error)
         }
-        let id = Chunk(command: chunk.command, index: chunk.index)
-        let lost: Bool = lock.withLock {
+        if unpluggedAt == id {
+            lock.withLock { unplugged = true }
+            throw SessionError.disconnected
+        }
+        lock.withLock {
             _entries.append(Entry(call: .write(chunk.command, index: chunk.index), at: clock.now(),
                                   backups: backupCount(), waitedForKeys: waitForIdle, frame: bytes))
             wrote = true
             store(chunk)
-            guard let count = lostEchoes[id], count > 0 else { return false }
-            lostEchoes[id] = count - 1
-            return true
+            sentChunks[chunk.command, default: []].insert(chunk.index)
+            if errorOn == id {
+                errorReplies.insert(chunk.command)
+            } else if !neverEchoes, !lostEchoes.contains(id) {
+                echoedChunks[chunk.command, default: []].insert(chunk.index)
+            }
         }
+        onSend?(id)
         clock.advance(by: latency)
-        if errorOn == id { throw SessionError.deviceError }
-        if lost { clock.advance(by: ackTimeout) }
-        return !lost
     }
 
-    /// Keeps each chunk's data; with the last one, the block is stored (the gate has already
-    /// checked the shape, so the page is whole).
+    private func echoes(of command: UInt8) -> ReceiverBlockEcho {
+        lock.withLock {
+            ReceiverBlockEcho(command: command, sent: sentChunks[command]?.count ?? 0,
+                              echoed: echoedChunks[command]?.count ?? 0, deviceError: errorReplies.contains(command))
+        }
+    }
+
+    /// Keeps each chunk's data (its `len` bytes: what comes after does not count); with the last
+    /// one, the block is stored (the gate has already checked the shape, so the page is whole).
     private func store(_ chunk: ReceiverFrame) {
         pages[chunk.command, default: [:]][Int(chunk.index)] = Array(chunk.payload.prefix(chunk.length))
         guard Int(chunk.index) == Int(chunk.total) - 1, let page = pages[chunk.command] else { return }
@@ -159,5 +203,29 @@ final class FakeReceiverKeyboard: ReceiverWriteLink, @unchecked Sendable {
         guard let backupRoot,
               let items = try? FileManager.default.contentsOfDirectory(atPath: backupRoot.path) else { return 0 }
         return items.count
+    }
+}
+
+/// A task that can be cancelled from anywhere, once it is known.
+final class TaskHandle: @unchecked Sendable {
+    private let lock = NSLock()
+    private var cancelIt: (@Sendable () -> Void)?
+    private var cancelled = false
+
+    /// The task to cancel; cancels it at once if `cancel()` already ran.
+    func set<T: Sendable>(_ task: Task<T, any Error>) {
+        let already = lock.withLock {
+            cancelIt = { task.cancel() }
+            return cancelled
+        }
+        if already { task.cancel() }
+    }
+
+    func cancel() {
+        let action = lock.withLock {
+            cancelled = true
+            return cancelIt
+        }
+        action?()
     }
 }

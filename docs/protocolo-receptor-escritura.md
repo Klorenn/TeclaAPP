@@ -10,12 +10,13 @@ No se ejecutó nada del JS ni se habló con ningún dispositivo HID. Los ejemplo
 
   | Cmd | Qué | Lectura | Trozos | Cabecera de los trozos 0…n−2 | Último trozo |
   |---|---|---|---|---|---|
-  | `0x04` | bloque de iluminación (128 B) | `0x44` | **10** | `04 0A ii 0E` | `04 0A 09 02`: datos 126–127 (`5A A5`) y 12 ceros |
+  | `0x04` | bloque de iluminación (128 B) | `0x44` | **10** | `04 0A ii 0E` | `04 0A 09 02`: datos 126–127 (`5A A5`) y los 12 bytes que trajo el último paquete de la lectura (ceros en el F99 Pro, 4.4) |
   | `0x09` | paletas (490 B leídos, 512 escritos) | `0x49` | **37** | `09 25 ii 0E` | `09 25 24 08`: `00 00 5A A5` y 10 ceros |
   | `0x02` | colores por tecla (378 B, planos R G B) | `0x42` | **37** | `02 25 ii 0E` | `02 25 24 02`: 14 ceros |
 
 - El HUB **no espera ninguna confirmación**: envía un trozo cada 50 ms y descarta lo que contesta el teclado. No hay trama de «empezar» ni de «guardar».
 - Lo de que el teclado devuelve cada trozo como confirmación (eco) **no está en el HUB**. Viene de la comunidad (aula-f75-hub y OpenKey), que lo vieron en teclados reales.
+- **Tecla envía por radio lo mismo que el HUB, en el mismo orden y al mismo ritmo, y nada más** (§12): no espera el eco ni reenvía ningún trozo. Lo que añade es de su lado: la copia previa y, al final, releer y comparar.
 - Confianza en la forma de las tramas: **alta** para las tres. Los detalles están en §11.
 
 ## 1. Método
@@ -60,7 +61,7 @@ trama = [0x13, ...trozo, suma]
 | 4.1 | Leer, modificar y escribir. El bloque es `St.profileData` (de `0x44`, `[68,0,0,0,0,0,0]`). Se cambian `b[9..10]` (modo, big-endian) y, salvo en los modos `277, 0, 19, 275`, `b[c+2m−2]` = brillo y `b[c+2m−1]` = `(velocidad&15)<<4 \| (tipo==1 ? 0 : 7)`, con `c` = marcador `FF FF`/`FF F0` + 2. Es lo mismo que por cable (PCH §6.2–6.3). | @2036210, crudo: `[68,0,0,0,0,0,0]`; @2043873, desof.: `r[9]=(e.mode&65280)>>8,r[10]=e.mode&255…const c=s+e.mode*2-2,u=s+e.mode*2-1;![277,0,19,275].includes(e.mode)&&(r[c]=e.bright,r[u]=o)` | alta |
 | 4.2 | El bloque leído por el HUB mide 14 × 10 = **140** bytes, porque toma los 14 datos de cada paquete (2.6). El total es `ceil(140/14)` = **10** (`0x0A`): el mismo que trae la respuesta real (`13 44 0A ii 0E …`). | @2044311, crudo: `const l=14,f=Math[t(167)](r[t(221)]/l)`; 2.6 | alta |
 | 4.3 | Trozos 0…8: `13 04 0A ii 0E` + bloque[14i … 14i+13] + suma. | `A(y)` @2044700–2044860 | alta |
-| 4.4 | Trozo 9: `13 04 0A 09 02` + bloque[126], bloque[127] + 12 bytes + suma. El HUB reenvía en esos 12 bytes lo que trajo el último paquete de la lectura (relleno; `len` = 2 dice que no cuentan). Tecla monta el bloque con `len` (128 B) y envía **ceros**. En el bloque real, 126–127 son `5A A5`. | 3.2, 4.2; `docs/datos-reales/f99pro-receptor-lighting.bin` | alta (cabecera y datos 0–1); media (que el HUB mande ceros en esos 12, porque depende de cómo rellene el firmware la respuesta) |
+| 4.4 | Trozo 9: `13 04 0A 09 02` + bloque[126], bloque[127] + 12 bytes + suma. El HUB reenvía en esos 12 bytes lo que trajo el último paquete de la lectura (relleno; `len` = 2 dice que no cuentan): son los bytes 128–139 del bloque de 140 que montó (4.2). **Tecla hace lo mismo**: guarda los 12 bytes que siguen a `5A A5` en el último paquete del `0x44` leído en ese mismo turno y los devuelve sin tocar en el trozo 9, detrás de `len` = 2. En el F99 Pro real ese paquete es `13 44 0A 09 02 5A A5 00 00 00 00 00 00 00 00 00 00 00 00 6B`, así que van 12 ceros; con otro firmware irá lo que él mande. En el bloque real, 126–127 son `5A A5`. | 3.2, 4.2; `docs/datos-reales/f99pro-receptor-lighting.bin`; trama real del F99 Pro (diciembre de 2026) | alta |
 | 4.5 | El HUB **no comprueba** `5A A5` antes de escribir, solo que exista el marcador (si no, «Configuration table is incorrect»). Tecla, además, se niega a escribir un bloque sin `5A A5` en 126–127, y la puerta lo vuelve a exigir en el trozo 9 (§12). | @2039108 / @2066972 `findSecond255Index` | alta |
 
 ## 5. `0x09`: paletas
@@ -164,8 +165,8 @@ Si el teclado no estaba en 277, antes van los 10 trozos `0x04` con `b[9..10] = 0
 
 | # | Afirmación | Fuente | Confianza |
 |---|---|---|---|
-| 10.1 | `ReceiverFrame` ya construye exactamente esta trama: `[13, cmd, total, índice, (sub<<4)\|len, 14 datos con ceros, suma]`. Un trozo de escritura es `ReceiverFrame(command:, total:, index:, payload:)`, con `payload` de 14 bytes (o 2/8 en el último), y `len` = `payload.count`. | `Protocol/ReceiverFrame.swift` | alta |
-| 10.2 | La respuesta real a `0x44` es `13 44 0A ii 0E …`, con total 10 y la misma cabecera que los trozos de escritura salvo el comando (escritura = lectura & ~0x40). `BurstAssembler` usa `len` y monta 128 / 490 / 378 bytes, que son los bloques de §9. | `Protocol/BurstAssembler.swift`, `KeyboardSession.readBlock`, `docs/datos-reales/` | alta |
+| 10.1 | `ReceiverFrame` ya construye exactamente esta trama: `[13, cmd, total, índice, (sub<<4)\|len, 14 datos con ceros, suma]`. Un trozo de escritura es `ReceiverFrame(command:, total:, index:, payload:)`, con `payload` de 14 bytes (o 2/8 en el último), y `len` = `payload.count`. El trozo 9 del `0x04` es el único que dice otra cosa (`length: 2` con 14 bytes: `5A A5` y el relleno leído, 4.4). | `Protocol/ReceiverFrame.swift`, `Protocol/ReceiverWrite.swift` | alta |
+| 10.2 | La respuesta real a `0x44` es `13 44 0A ii 0E …`, con total 10 y la misma cabecera que los trozos de escritura salvo el comando (escritura = lectura & ~0x40). `BurstAssembler` usa `len` y monta 128 / 490 / 378 bytes, que son los bloques de §9. Guarda además los 14 datos de cada paquete (`raw`, 140 bytes en el `0x44`, como el HUB en 2.6): de ahí sale el relleno de 4.4. | `Protocol/BurstAssembler.swift`, `KeyboardSession.readBlock`, `docs/datos-reales/` | alta |
 | 10.3 | El mapa de teclas de la capa 0 por el receptor (`0x41`, sub 0) son 504 bytes = 126 valores big-endian de 32 bits. Es el mismo formato que el `0x83` del cable: el HUB pasa los dos por `Os()`, y `f99pro-receptor-keymap0.bin` (leído por el receptor) ya da un `KeyIndexMap` válido en las pruebas. Sirve para pintar sin cable. | `i3t.parseKeysFromResponse` (@2064618+: valores de 4 bytes → `Os(a,e,t)`); colores-por-tecla.md 2.4; `KeyIndexMapTests` | alta |
 | 10.4 | Lista negra de la comunidad para el receptor: `0x01`, `0x03`, `0x06`, `0x07`, `0x8E` (OpenKey) y `0x0B`. Tecla la mantiene entera. | `compx_3554_protocol.md` §5 | alta |
 
@@ -173,31 +174,40 @@ Si el teclado no estaba en 277, antes van los 10 trozos `0x04` con `b[9..10] = 0
 
 | Escritura | Forma de las tramas (cabecera, total, índices, len, datos, relleno, suma) | Qué no sale del HUB |
 |---|---|---|
-| `0x04` | **Alta.** Fijada por el código (@2043873–2044860), coincide con la lectura real (total 10) y con el ejemplo del RK («128 bytes = 10 paquetes, 9×14 + 1×2»). | Los 12 bytes de relleno del trozo 9 (4.4); el eco y su forma (7.4). |
+| `0x04` | **Alta.** Fijada por el código (@2043873–2044860), coincide con la lectura real (total 10) y con el ejemplo del RK («128 bytes = 10 paquetes, 9×14 + 1×2»). | El eco y su forma (7.4). Los 12 bytes de relleno del trozo 9 ya no son una duda: van como se leyeron (4.4). |
 | `0x09` | **Alta.** Fijada por el código (@2045066–2045672). La página de 512 con `5A A5` en 506–507 coincide con el `0x0A` del cable, que es otra clase del HUB (PCH 7.9.3), y con aula-f75-hub por cable. | El eco (7.4); si el firmware usa los datos 490–511 (el HUB manda ceros y `5A A5`). |
 | `0x02` | **Alta.** Fijada por el código (@2066168–2066733) y ya documentada en colores-por-tecla.md §4.2. | El eco (7.4); el `len = 2` del último trozo es una rareza del HUB (lo que el firmware hace con él solo se sabe porque el HUB lo manda así en cada clic). |
 
 Lo que **no** se puede saber leyendo el HUB:
-1. Cómo es exactamente el eco (si repite los datos, si pone el bit 7 en el comando…). Tecla acepta como confirmación un `0x13` del mismo comando, el mismo índice y el mismo total, sin el bit de error, y no compara los datos.
+1. Cómo es exactamente el eco (si repite los datos, si pone el bit 7 en el comando…). Tecla no lo espera ni decide nada con él: cuenta como eco un `0x13` del mismo comando y con el índice de un trozo ya enviado, anota si alguna respuesta de ese comando trae el bit de error (bit 7 del byte de total), y no compara los datos (§12).
 2. Si el firmware aplica el bloque trozo a trozo o al final. No hay trama de «guardar».
-3. Si a un trozo repetido (reintento) le pasa algo. OpenKey reintenta y lo da por bueno.
+3. Si a un trozo repetido (reintento) le pasa algo. OpenKey reintenta y lo da por bueno. El HUB no repite nunca, y Tecla tampoco (§12).
 
 ## 12. Qué hace Tecla (decisión, no HUB)
 
-- **Las mismas tramas que el HUB**, byte a byte (§4–§6), salvo el relleno del trozo 9 del `0x04`, que va a ceros (4.4).
+Regla: **por radio, Tecla envía exactamente lo que envía el HUB, en el mismo orden y al mismo ritmo. Nada más.** Lo que añade no sale por radio como escritura: la copia previa, las lecturas y la comparación final.
+
+- **Las mismas tramas que el HUB**, byte a byte (§4–§6), incluido el relleno del trozo 9 del `0x04`, que va como se leyó (4.4).
+- **El mismo orden** (7.1, 7.2): si cambia la paleta (`0x09`), antes van siempre los 10 trozos del `0x04`, aunque el bloque no cambie (se envía tal como se leyó); nunca un `0x09` suelto. Si solo cambia el bloque, solo el `0x04`. En «Personalizado»: `0x04` para pasar al modo 277 si hace falta, y después el `0x02`.
+- **El mismo ritmo** (2.4, 2.5): cada trozo se envía **una vez**, y 50 ms después de cada envío sale el siguiente. **No se espera el eco y no se reenvía ningún trozo, por ningún motivo.**
+- **El eco solo se cuenta.** Mientras dura el guardado, Tecla mira lo que llega sin esperarlo: un `0x13` del mismo comando y con el índice de un trozo enviado es su eco; una respuesta de ese comando con el bit 7 en el byte de total es un error del teclado, y se anota. Los avisos que el teclado manda por su cuenta en cualquier momento, también a mitad de un bloque (`13 0A 01 00 04 02 01 00…` en línea, `… 02 00 00…` fuera de línea, `… 05 LL 01…` nivel de batería, `… 07 00 00…`), no son ni eco ni error. «Diagnóstico» y `estado.txt` dicen cuántos ecos se vieron de cada bloque y si hubo algún error («Eco del teclado en el último guardado: 10 de 10 trozos de 0x04 · 37 de 37 trozos de 0x09»). **El eco no decide nada**: si al releer coincide, el guardado es bueno aunque no haya llegado ningún eco; si no coincide, es «no confirmado» aunque hayan llegado todos.
+- **Un bloque empezado se termina.** Desde que sale su primer trozo, se envían todos: ni una respuesta de error, ni la falta de ecos, ni que se escriba con el teclado, ni que se cancele la tarea lo paran (un bloque a medias es peor que uno entero). Solo lo corta que el envío falle porque el receptor o el teclado ya no están. Si se sale de Tecla con un guardado en marcha, la app espera a que termine (15 s como mucho) antes de cerrarse. Una cancelación entre dos bloques sí impide empezar el siguiente («no confirmado: se interrumpió»).
 - **Puerta (`SafetyGate`, receptor)**: deja pasar `0x04`, `0x09` y `0x02` solo con la forma exacta de §4–§6:
   - total `0A` / `25` / `25`, índice dentro del rango y `sub` 0;
   - `len 0E` en todos los trozos salvo el último, que lleva `02` / `08` / `02`;
-  - ceros donde el formato los pone: trozo 9 del `0x04` desde el dato 2; trozo 35 del `0x09` entero; trozo 36 del `0x09` salvo `5A A5` en los datos 2–3; trozos 27–36 del `0x02`;
-  - `5A A5` obligatorio en el trozo 9 del `0x04` (datos 126–127) y en el trozo 36 del `0x09`.
+  - ceros donde el formato los pone: trozo 35 del `0x09` entero; trozo 36 del `0x09` salvo `5A A5` en los datos 2–3; trozos 27–36 del `0x02`;
+  - `5A A5` obligatorio en el trozo 9 del `0x04` (datos 126–127) y en el trozo 36 del `0x09`;
+  - **única holgura**: los 12 bytes que siguen a `5A A5` en el trozo 9 del `0x04` (posiciones 7–18 de la trama) pueden llevar cualquier valor, porque ahí va el relleno leído (4.4). En ningún otro sitio; `len` 2 y `5A A5` siguen fijos.
 
   Y solo cuando `0x05` ha identificado **en esa misma conexión** un modelo de la lista (F75, F87, F87 Pro, F99, F99 Pro). `0x01`, `0x03`, `0x06`, `0x07`, `0x0B`, `0x8E` y el resto siguen rechazados.
 - **Un guardado = un turno de la sesión**:
-  1. lee `0x44` (+ `0x49` si hay un color que guardar, + `0x42` en «Personalizado»);
+  1. lee `0x44` (guardando los 12 bytes de relleno de su último paquete) (+ `0x49` si hay un color que guardar, + `0x42` en «Personalizado»). Si la respuesta del `0x44` no son 10 paquetes cuyos 140 datos empiezan por el bloque, no escribe nada;
   2. si no cambia nada, no escribe ni copia («Ya estaba así»);
-  3. hace la copia de todo lo que va a escribir;
-  4. espera a que no estés escribiendo, solo antes del primer trozo;
-  5. escribe trozo a trozo y espera el eco de cada uno (1 s), con hasta 3 reintentos (`80·intento` ms) y 50 ms entre trozos (el `met` del HUB). Si un trozo no se confirma, para con «no confirmado»;
-  6. espera 500 ms, relee y compara byte a byte. Si no coincide: «no confirmado», se queda la copia y el estado se actualiza con lo releído. **Nunca restaura solo.**
+  3. monta todos los trozos que va a enviar, pasa cada uno por la puerta y hace la copia de todo lo que va a escribir;
+  4. espera a que no estés escribiendo, solo antes del primer trozo del guardado;
+  5. envía los trozos de cada bloque en orden, una vez cada uno, con 50 ms después de cada envío (el `met` del HUB), contando los ecos sin esperarlos;
+  6. espera 500 ms, relee y compara byte a byte. Si no coincide: «no confirmado», se queda la copia y el estado se actualiza con lo releído. **Nunca restaura ni reenvía solo.**
+- En «Personalizado», entre el `0x04` (a modo 277) y el `0x02` relee el `0x44` (500 ms después); si no coincide, para ahí, antes de enviar ningún color.
+- Después de un guardado que no se pudo releer, Tecla espera 500 ms antes de volver a leer el estado del teclado.
 - No escribe un bloque de iluminación sin `5A A5` en 126–127, ni una paleta que no mida 490 bytes o que sea todo `00` o todo `FF`.
-- Con cable y receptor a la vez, guarda por cable.
+- Con cable y receptor a la vez, guarda por cable, y mientras dura un guardado por cable el sondeo periódico no pregunta nada por radio.
