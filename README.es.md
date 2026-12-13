@@ -44,7 +44,7 @@ Es una alternativa al software oficial (AULA HUB): sin navegador, sin cuentas y 
 - **Iluminación** (por cable o por el receptor):
   - todos los efectos del teclado, con su brillo, velocidad y color, y una animación en pantalla de cómo se verán;
   - en «Personalizado», **pintas cada tecla**: haz clic o arrastra sobre el dibujo, borra, pinta todas o apaga todas;
-  - «Aplicar» guarda en el teclado: por cable si está enchufado y, si no, por radio a través del receptor. La primera vez que se guarda por radio, Tecla lo pregunta antes.
+  - «Aplicar» guarda en el teclado: por cable si está enchufado y, si no, por radio a través del receptor (**experimental**). La primera vez que se guarda por radio, Tecla lo pregunta antes.
 - **Idiomas:** English, Español, Português, 简体中文 y 日本語.
 - **Apariencia:** Sistema, Claro u Oscuro.
 - El idioma y la apariencia se eligen la primera vez que abres la app, y se pueden cambiar después en Ajustes › General.
@@ -85,7 +85,7 @@ Necesita **macOS 15** o superior.
 |---|---|
 | Reconoce el nombre (por IOKit, sin abrirlo) | 110 teclados del catálogo de AULA |
 | Lee modelo, batería e iluminación (receptor 2.4G y cable) | AULA F75, F87, F87 Pro, F99, F99 Pro, H108 |
-| Guarda iluminación y pinta teclas (por cable o por el receptor) | AULA F75, F87, F87 Pro, F99, F99 Pro |
+| Guarda iluminación y pinta teclas (por cable; por el receptor, **experimental**) | AULA F75, F87, F87 Pro, F99, F99 Pro |
 
 Está probada con un **AULA F99 Pro** y un **AULA F75** reales.
 
@@ -131,7 +131,7 @@ Tecla usa IOKit HID. Nunca abre un dispositivo en modo exclusivo, así que el te
 - `0x41`–`0x49`: lectura de bloques (mapa de teclas, colores, macros, iluminación, paletas), para las copias y para guardar.
 - `0x88`: vista previa de color en vivo, que nunca se guarda.
 - El teclado también manda avisos `0x0A`; uno de ellos lleva la batería.
-- Escrituras: `0x04` iluminación (10 trozos), `0x09` paletas (37 trozos) y `0x02` colores por tecla (37 trozos), troceadas igual que el HUB oficial y cada trozo confirmado por el eco del teclado. **Nada más:** ni mapa de teclas (`0x01`) ni macros (`0x03`). El mapa de teclas solo se lee (`0x41`, capa 0) para saber qué tecla enciende cada color.
+- Escrituras: `0x04` iluminación (10 trozos), `0x09` paletas (37 trozos) y `0x02` colores por tecla (37 trozos), las mismas tramas que envía el HUB oficial, en el mismo orden y al mismo ritmo (**experimental**); después Tecla vuelve a leer los bloques y los compara. **Nada más:** ni mapa de teclas (`0x01`) ni macros (`0x03`). El mapa de teclas solo se lee (`0x41`, capa 0) para saber qué tecla enciende cada color.
 
 **Cable USB** (`258A:010C`, interfaz de fabricante FF00/1): *feature reports* 0x06 de 520 bytes. Cada orden es un SET seguido de un GET.
 - Lecturas: `0x82` identidad, `0x87` batería, `0x84` iluminación, `0x8A` paleta, `0x83` mapa de teclas y `0x86` colores por tecla.
@@ -163,7 +163,7 @@ sequenceDiagram
 ```
 
   Si algo no coincide, lo avisa y deja la copia; no restaura nada solo. Si no hay nada que cambiar, no envía nada.
-- **Por radio, trozo a trozo:** por el receptor, cada trozo de 14 bytes espera el eco del teclado. Si no llega, lo reenvía hasta 3 veces; si sigue sin llegar, para y avisa «no confirmado». Después espera medio segundo, vuelve a leer y compara. Mientras guarda, la vista previa se para y no se envía nada más por el receptor.
+- **Por radio (experimental), igual que el software oficial:** por el receptor, Tecla envía lo que envía el software oficial: los mismos trozos de 14 bytes, en el mismo orden, uno cada 50 ms y cada uno una sola vez. No espera las respuestas del teclado y nunca reenvía un trozo. Un bloque empezado se envía siempre entero. Después espera medio segundo, vuelve a leer y compara; si no coincide, avisa «no confirmado». Mientras guarda, la vista previa se para y no se envía nada más por el receptor; no escribas con el teclado durante esos segundos.
 - **Nunca mientras escribes:** espera a que el teclado esté en reposo antes de empezar un guardado. Bloq Mayús no cuenta como tecla pulsada.
 - **Sin red:** nada sale del Mac.
 

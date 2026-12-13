@@ -14,7 +14,10 @@ public enum SafetyError: Error, Equatable {
 /// On the receiver the only writes are the lighting ones (`receiverWrites`: LED block, palettes
 /// and per-key colours), each chunk in the
 /// exact shape of `ReceiverWrite.Shape`, and only once 0x05 has identified a model in
-/// `writableOnReceiver` on this connection. The keymap (0x01) and macro (0x03) writes, the
+/// `writableOnReceiver` on this connection. The one place a chunk may carry anything outside the
+/// block's own bytes is the 12 bytes after `5A A5` in the last 0x04 chunk: the keyboard's own
+/// padding, sent back as it was read (as the HUB does); its `len` 2 and its `5A A5` stay fixed.
+/// The keymap (0x01) and macro (0x03) writes, the
 /// factory reset (0x06) and the unknown 0x07, 0x0B and 0x8E are never sent.
 public enum SafetyGate {
     public static let neverOnReceiver: Set<UInt8> = [

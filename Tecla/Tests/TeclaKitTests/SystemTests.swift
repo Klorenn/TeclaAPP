@@ -91,13 +91,12 @@ private func normalized(_ bytes: [UInt8]) -> [UInt8]? {
     let backup = FileManager.default.homeDirectoryForCurrentUser
         .appendingPathComponent("Library/Application Support/Tecla/Backups/2026-12-12_180000-f99Pro-receptor")
     let tail = " No se ha reintentado ni restaurado nada. La copia de lo que tenía antes está en «~/Library/Application Support/Tecla/Backups/2026-12-12_180000-f99Pro-receptor»."
-    #expect(ErrorText.message(for: ReceiverSaveError.writeNotConfirmed(backup: backup, reason: .mismatch, reread: nil))
+    // Nothing is ever sent again over the radio, so «no se ha reintentado» is always true; the
+    // echoes do not change the text (they go to the diagnostics).
+    let echoes = [ReceiverBlockEcho(command: 0x04, sent: 10, echoed: 0, deviceError: true)]
+    #expect(ErrorText.message(for: ReceiverSaveError.writeNotConfirmed(backup: backup, reason: .mismatch, reread: nil, echoes: echoes))
             == "No confirmado: al volver a leerlo, el teclado no tiene exactamente lo que se envió por radio." + tail)
-    #expect(ErrorText.message(for: ReceiverSaveError.writeNotConfirmed(backup: backup, reason: .noAck, reread: nil))
-            == "No confirmado: el teclado dejó de confirmar por radio lo que se le enviaba y el guardado se paró." + tail)
-    #expect(ErrorText.message(for: ReceiverSaveError.writeNotConfirmed(backup: backup, reason: .deviceError, reread: nil))
-            == "No confirmado: el teclado contestó con un error y el guardado se paró." + tail)
-    #expect(ErrorText.message(for: ReceiverSaveError.writeNotConfirmed(backup: backup, reason: .interrupted, reread: nil))
+    #expect(ErrorText.message(for: ReceiverSaveError.writeNotConfirmed(backup: backup, reason: .interrupted, reread: nil, echoes: []))
             == "No confirmado: el guardado por radio se interrumpió y no se pudo comprobar." + tail)
     #expect(ErrorText.message(for: ReceiverSaveError.notIdentified)
             == "Todavía no se ha identificado el teclado por el receptor. No se ha escrito nada.")
@@ -189,4 +188,20 @@ private func normalized(_ bytes: [UInt8]) -> [UInt8]? {
         #expect(!idle.anyKeyDown(), "\(seconds) s")
     }
     #expect(SystemKeyIdle.staleAfter == 30)
+}
+
+/// «Eco del teclado» for the diagnostics and `estado.txt`: per block written, how many of the
+/// chunks sent came back, and whether the keyboard answered any with an error.
+@Test func receiverEchoSummary() {
+    let led = ReceiverBlockEcho(command: 0x04, sent: 10, echoed: 10, deviceError: false)
+    #expect(ReceiverBlockEcho.summary([led]) == "10 de 10 trozos de 0x04")
+    #expect(ReceiverBlockEcho.summary([led, ReceiverBlockEcho(command: 0x09, sent: 37, echoed: 37, deviceError: false)])
+            == "10 de 10 trozos de 0x04 · 37 de 37 trozos de 0x09")
+    #expect(ReceiverBlockEcho.summary([ReceiverBlockEcho(command: 0x04, sent: 10, echoed: 0, deviceError: false),
+                                       ReceiverBlockEcho(command: 0x02, sent: 30, echoed: 29, deviceError: true)])
+            == "0 de 10 trozos de 0x04 · 29 de 30 trozos de 0x02 (el teclado contestó con un error)")
+    #expect(ReceiverBlockEcho.summary([]) == nil)  // nothing was written
+    Localization.withLanguage(.en) {
+        #expect(ReceiverBlockEcho.summary([led]) == "10 of 10 pieces of 0x04")
+    }
 }

@@ -69,7 +69,8 @@ public enum ErrorText {
         case .badPalette: tr("La paleta de colores leída por el receptor está vacía o no tiene la forma esperada. No se ha escrito nada.")
         case .badPerKey: tr("Los colores por tecla leídos por el receptor no tienen la forma esperada. No se ha escrito nada.")
         case .notSavedWhileTyping: message(for: CableError.notSavedWhileTyping)
-        case .writeNotConfirmed(let backup, let reason, _):
+        case .writeNotConfirmed(let backup, let reason, _, _):
+            // Over the radio nothing is ever sent twice, so «no se ha reintentado» always holds.
             tr("%1$@ No se ha reintentado ni restaurado nada. La copia de lo que tenía antes está en «%2$@».",
                notConfirmed(reason), displayPath(backup))
         }
@@ -78,8 +79,6 @@ public enum ErrorText {
     private static func notConfirmed(_ reason: ReceiverSaveError.NotConfirmed) -> String {
         switch reason {
         case .mismatch: tr("No confirmado: al volver a leerlo, el teclado no tiene exactamente lo que se envió por radio.")
-        case .noAck: tr("No confirmado: el teclado dejó de confirmar por radio lo que se le enviaba y el guardado se paró.")
-        case .deviceError: tr("No confirmado: el teclado contestó con un error y el guardado se paró.")
         case .interrupted: tr("No confirmado: el guardado por radio se interrumpió y no se pudo comprobar.")
         }
     }

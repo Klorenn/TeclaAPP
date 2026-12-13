@@ -44,7 +44,7 @@ It's an alternative to the official software (AULA HUB): no browser, no accounts
 - **Lighting** (over the cable or the receiver):
   - all of the keyboard's effects, with their brightness, speed and color, and an on-screen animation of how they'll look;
   - in "Custom", you **paint each key**: click or drag over the drawing, erase, paint all or turn all off;
-  - "Apply" saves to the keyboard: over the cable if it's plugged in and, if not, wirelessly through the receiver. The first time it saves wirelessly, Tecla asks first.
+  - "Apply" saves to the keyboard: over the cable if it's plugged in and, if not, wirelessly through the receiver (**experimental**). The first time it saves wirelessly, Tecla asks first.
 - **5 languages:** English, Español, Português, 简体中文 and 日本語.
 - **Appearance:** System, Light or Dark.
 - Language and appearance are chosen the first time you open the app, and can be changed later in Settings › General.
@@ -85,7 +85,7 @@ It requires **macOS 15** or later.
 |---|---|
 | Recognizes the name (through IOKit, without opening it) | 110 keyboards from the AULA catalog |
 | Reads model, battery and lighting (2.4G receiver and cable) | AULA F75, F87, F87 Pro, F99, F99 Pro, H108 |
-| Saves lighting and paints keys (over the cable or the receiver) | AULA F75, F87, F87 Pro, F99, F99 Pro |
+| Saves lighting and paints keys (over the cable; over the receiver, **experimental**) | AULA F75, F87, F87 Pro, F99, F99 Pro |
 
 It has been tested with a real **AULA F99 Pro** and a real **AULA F75**.
 
@@ -131,7 +131,7 @@ Tecla uses IOKit HID. It never opens a device in exclusive mode, so the keyboard
 - `0x41`–`0x49`: block reads (key map, colors, macros, lighting, palettes), for the backups and for saving.
 - `0x88`: live color preview, which is never saved.
 - The keyboard also sends `0x0A` notifications; one of them carries the battery.
-- Writes: `0x04` lighting (10 chunks), `0x09` palettes (37 chunks) and `0x02` per-key colors (37 chunks), split the same way as the official HUB does, with each chunk confirmed by the keyboard's echo. **Nothing else:** no key map (`0x01`) and no macros (`0x03`). The key map is only read (`0x41`, layer 0) to know which key each color lights.
+- Writes: `0x04` lighting (10 chunks), `0x09` palettes (37 chunks) and `0x02` per-key colors (37 chunks), the same frames the official HUB sends, in the same order and at the same pace (**experimental**); afterwards Tecla reads the blocks back and compares them. **Nothing else:** no key map (`0x01`) and no macros (`0x03`). The key map is only read (`0x41`, layer 0) to know which key each color lights.
 
 **USB cable** (`258A:010C`, vendor interface FF00/1): 520-byte 0x06 *feature reports*. Each command is a SET followed by a GET.
 - Reads: `0x82` identity, `0x87` battery, `0x84` lighting, `0x8A` palette, `0x83` key map and `0x86` per-key colors.
@@ -163,7 +163,7 @@ sequenceDiagram
 ```
 
   If anything doesn't match, it tells you and keeps the backup; it doesn't restore anything on its own. If there's nothing to change, it sends nothing.
-- **Wirelessly, chunk by chunk:** over the receiver, each 14-byte chunk waits for the keyboard's echo. If it doesn't arrive, it is resent up to 3 times; if it still doesn't arrive, Tecla stops and warns "not confirmed". Then it waits half a second, reads it back and compares. While saving, the preview stops and nothing else is sent over the receiver.
+- **Wirelessly (experimental), the same as the official software:** over the receiver, Tecla sends what the official software sends: the same 14-byte chunks, in the same order, one every 50 ms, each of them once. It doesn't wait for the keyboard's replies and never sends a chunk again. A block that has started is always sent whole. Then it waits half a second, reads it back and compares; if it doesn't match, it warns "not confirmed". While saving, the preview stops and nothing else is sent over the receiver; don't type for those few seconds.
 - **Never while you type:** it waits for the keyboard to be idle before starting a save. Caps Lock doesn't count as a pressed key.
 - **No network:** nothing leaves the Mac.
 

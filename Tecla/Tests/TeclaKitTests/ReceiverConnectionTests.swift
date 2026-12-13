@@ -8,56 +8,75 @@ actor FakeReceiverSaveLink: ReceiverSaveLink {
     enum Call: String, Sendable { case read, keymap, perKey, apply, applyPerKey }
 
     private(set) var calls: [Call] = []
+    /// The virtual time of each call, when the link was given a clock.
+    private(set) var times: [Duration] = []
+    private let clock: VirtualClock?
     private var readFailures: [any Error] = []
     private var perKeyFailures: [any Error] = []
     private var saveFailures: [any Error] = []
     private var writes = true
     /// What a save leaves on the keyboard.
     private var saved = ReceiverLighting(block: realF99ProBlock, palettes: realF99ProReceiverPalettes)
+    /// What the keyboard sent back during a save.
+    private var echoes: [ReceiverBlockEcho] = []
+
+    init(clock: VirtualClock? = nil) {
+        self.clock = clock
+    }
 
     func failRead(with error: any Error) { readFailures.append(error) }
     func failPerKeyRead(with error: any Error) { perKeyFailures.append(error) }
     func failSave(with error: any Error) { saveFailures.append(error) }
     func setNothingToWrite() { writes = false }
     func setSaved(_ lighting: ReceiverLighting) { saved = lighting }
+    func setEchoes(_ echoes: [ReceiverBlockEcho]) { self.echoes = echoes }
 
     func takeCalls() -> [Call] {
-        defer { calls = [] }
+        defer {
+            calls = []
+            times = []
+        }
         return calls
     }
 
+    private func log(_ call: Call) {
+        calls.append(call)
+        if let clock { times.append(clock.now()) }
+    }
+
     func read() async throws -> ReceiverLighting {
-        calls.append(.read)
+        log(.read)
         if !readFailures.isEmpty { throw readFailures.removeFirst() }
         return ReceiverLighting(block: realF99ProBlock, palettes: realF99ProReceiverPalettes)
     }
 
     func apply(_ change: LightingChange, color: (UInt8, UInt8, UInt8)?) async throws -> ReceiverSaveReceipt {
-        calls.append(.apply)
+        log(.apply)
         if !saveFailures.isEmpty { throw saveFailures.removeFirst() }
         return ReceiverSaveReceipt(backup: writes ? URL(fileURLWithPath: "/copias/2026-12-12_100000-f99Pro-receptor") : nil,
-                                   lighting: saved)
+                                   lighting: saved, echoes: writes ? echoes : [])
     }
 
     func readKeymap() async throws -> [UInt8] {
-        calls.append(.keymap)
+        log(.keymap)
         if !perKeyFailures.isEmpty { throw perKeyFailures.removeFirst() }
         return realF99ProKeymap
     }
 
     func readPerKey() async throws -> PerKeyColors {
-        calls.append(.perKey)
+        log(.perKey)
         return try #require(PerKeyColors.parse(realF99ProPerKey))
     }
 
     func applyPerKey(_ colors: PerKeyColors, ensureCustomMode: Bool) async throws -> ReceiverSaveReceipt {
-        calls.append(.applyPerKey)
+        log(.applyPerKey)
         if !saveFailures.isEmpty { throw saveFailures.removeFirst() }
         var custom = realF99ProBlock
         custom[9] = 0x01
         custom[10] = 0x15
         return ReceiverSaveReceipt(backup: writes ? URL(fileURLWithPath: "/copias/2026-12-12_100000-f99Pro-receptor") : nil,
-                                   lighting: ReceiverLighting(block: custom, palettes: nil, perKey: colors))
+                                   lighting: ReceiverLighting(block: custom, palettes: nil, perKey: colors),
+                                   echoes: writes ? echoes : [])
     }
 }
 
@@ -106,7 +125,7 @@ private let backup = URL(fileURLWithPath: "/copias/2026-12-12_100000-f99Pro-rece
 @MainActor
 @Test func receiverConnectionSavesPerKey() async throws {
     let link = FakeReceiverSaveLink()
-    let connection = ReceiverConnection(model: .f99Pro, link: link)
+    let connection = ReceiverConnection(model: .f99Pro, link: link, clock: VirtualClock())
     var bytes = realF99ProPerKey
     bytes[0] = 0xFF
     let colors = try #require(PerKeyColors.parse(bytes))
@@ -121,7 +140,7 @@ private let backup = URL(fileURLWithPath: "/copias/2026-12-12_100000-f99Pro-rece
     #expect(connection.palettes == realF99ProReceiverPalettes)  // not written: as read
     #expect(await link.takeCalls() == [.applyPerKey])
     // Not confirmed without a reread: the colours are read again at once.
-    await link.failSave(with: ReceiverSaveError.writeNotConfirmed(backup: backup, reason: .interrupted, reread: nil))
+    await link.failSave(with: ReceiverSaveError.writeNotConfirmed(backup: backup, reason: .interrupted, reread: nil, echoes: []))
     _ = await connection.applyPerKey(colors, beforeSending: {})
     #expect(await link.takeCalls() == [.applyPerKey, .read, .perKey])
     #expect(connection.perKey == PerKeyColors.parse(realF99ProPerKey))
@@ -188,7 +207,8 @@ private let backup = URL(fileURLWithPath: "/copias/2026-12-12_100000-f99Pro-rece
     var reread = realF99ProBlock
     reread[10] = 0x02
     let error = ReceiverSaveError.writeNotConfirmed(backup: backup, reason: .mismatch,
-                                                    reread: ReceiverLighting(block: reread, palettes: realF99ProReceiverPalettes))
+                                                    reread: ReceiverLighting(block: reread, palettes: realF99ProReceiverPalettes),
+                                                    echoes: [])
     await link.failSave(with: error)
     let outcome = try #require(await connection.applyLighting(estatico, color: red, beforeSending: {}))
     #expect(outcome.isError)
@@ -201,10 +221,10 @@ private let backup = URL(fileURLWithPath: "/copias/2026-12-12_100000-f99Pro-rece
 @MainActor
 @Test func receiverConnectionUnconfirmedSaveReadsAgain() async throws {
     let link = FakeReceiverSaveLink()
-    let connection = ReceiverConnection(model: .f99Pro, link: link)
+    let connection = ReceiverConnection(model: .f99Pro, link: link, clock: VirtualClock())
     await connection.round()
     _ = await link.takeCalls()
-    await link.failSave(with: ReceiverSaveError.writeNotConfirmed(backup: backup, reason: .noAck, reread: nil))
+    await link.failSave(with: ReceiverSaveError.writeNotConfirmed(backup: backup, reason: .interrupted, reread: nil, echoes: []))
     await link.failRead(with: SessionError.noResponse)
     let outcome = try #require(await connection.applyLighting(estatico, color: red, beforeSending: {}))
     #expect(outcome.isError)
@@ -215,6 +235,148 @@ private let backup = URL(fileURLWithPath: "/copias/2026-12-12_100000-f99Pro-rece
     #expect(connection.saveAvailability == .reading)
     await connection.round()
     #expect(connection.saveAvailability == .ready)
+}
+
+/// After a save that left the keyboard's state unknown, the follow-up reads wait 500 ms (the
+/// keyboard may still be busy with what it got), and «Aplicar» stays busy meanwhile. A save read
+/// back, good or not, is followed by no read and no wait.
+@MainActor
+@Test func receiverConnectionSettlesBeforeReadingAfterAFailedSave() async throws {
+    let clock = VirtualClock()
+    let link = FakeReceiverSaveLink(clock: clock)
+    let connection = ReceiverConnection(model: .f99Pro, link: link, clock: clock)
+    await connection.round()
+    _ = await link.takeCalls()
+    let busyWhileSettling = BusyProbe()
+    clock.onSleep = { [connection] _ in await busyWhileSettling.note(connection.busy) }
+
+    await link.failSave(with: ReceiverSaveError.writeNotConfirmed(backup: backup, reason: .interrupted, reread: nil, echoes: []))
+    let outcome = try #require(await connection.applyLighting(estatico, color: red, beforeSending: {}))
+    #expect(outcome.isError)
+    #expect(await link.calls == [.apply, .read])
+    #expect(await link.times == [.zero, .milliseconds(500)])
+    #expect(await busyWhileSettling.seen == [true])
+    #expect(!connection.busy)
+    #expect(connection.saveAvailability == .ready)
+
+    // Read back and different: what the keyboard holds is known, so nothing is read or waited for.
+    _ = await link.takeCalls()
+    let mismatch = ReceiverSaveError.writeNotConfirmed(
+        backup: backup, reason: .mismatch, reread: ReceiverLighting(block: realF99ProBlock, palettes: realF99ProReceiverPalettes),
+        echoes: [])
+    await link.failSave(with: mismatch)
+    _ = await connection.applyLighting(estatico, color: red, beforeSending: {})
+    #expect(await link.calls == [.apply])
+    #expect(clock.now() == .milliseconds(500))
+
+    // Nothing written (typing), or a good save: neither.
+    await link.failSave(with: ReceiverSaveError.notSavedWhileTyping)
+    _ = await connection.applyLighting(estatico, color: red, beforeSending: {})
+    _ = await connection.applyLighting(estatico, color: red, beforeSending: {})
+    #expect(await link.takeCalls() == [.apply, .apply, .apply])
+    #expect(clock.now() == .milliseconds(500))
+    #expect(await busyWhileSettling.seen == [true])
+
+    // A per-key save interrupted settles too.
+    let colors = try #require(PerKeyColors.parse(realF99ProPerKey))
+    await link.failSave(with: ReceiverSaveError.writeNotConfirmed(backup: backup, reason: .interrupted, reread: nil, echoes: []))
+    _ = await connection.applyPerKey(colors, beforeSending: {})
+    #expect(await link.calls == [.applyPerKey, .read, .perKey])
+    #expect(await link.times == [.milliseconds(500), .milliseconds(1000), .milliseconds(1000)])
+    #expect(await busyWhileSettling.seen == [true, true])
+}
+
+/// What `connection.busy` was each time the clock slept.
+private actor BusyProbe {
+    private(set) var seen: [Bool] = []
+    func note(_ busy: Bool) { seen.append(busy) }
+}
+
+/// The outcome carries what the keyboard echoed, for the diagnostics and `estado.txt`: with a
+/// good save and with one not confirmed; nothing when nothing was written.
+@MainActor
+@Test func receiverConnectionOutcomeSaysWhatTheKeyboardEchoed() async throws {
+    let link = FakeReceiverSaveLink()
+    let connection = ReceiverConnection(model: .f99Pro, link: link, clock: VirtualClock())
+    await connection.round()
+    await link.setEchoes([ReceiverBlockEcho(command: 0x04, sent: 10, echoed: 10, deviceError: false),
+                          ReceiverBlockEcho(command: 0x09, sent: 37, echoed: 37, deviceError: false)])
+    let saved = try #require(await connection.applyLighting(estatico, color: red, beforeSending: {}))
+    #expect(!saved.isError)
+    #expect(saved.echo == "10 de 10 trozos de 0x04 · 37 de 37 trozos de 0x09")
+    #expect(saved.summary == "Guardado por el receptor y comprobado · copia previa \(backup.lastPathComponent)")
+
+    // No echo at all and the reread matched: saved all the same.
+    await link.setEchoes([ReceiverBlockEcho(command: 0x04, sent: 10, echoed: 0, deviceError: false)])
+    let silent = try #require(await connection.applyLighting(estatico, color: red, beforeSending: {}))
+    #expect(!silent.isError && silent.text == "Guardado por el receptor y comprobado")
+    #expect(silent.echo == "0 de 10 trozos de 0x04")
+
+    let failed = ReceiverSaveError.writeNotConfirmed(
+        backup: backup, reason: .mismatch, reread: ReceiverLighting(block: realF99ProBlock, palettes: realF99ProReceiverPalettes),
+        echoes: [ReceiverBlockEcho(command: 0x04, sent: 10, echoed: 10, deviceError: false),
+                 ReceiverBlockEcho(command: 0x09, sent: 37, echoed: 36, deviceError: true)])
+    await link.failSave(with: failed)
+    let outcome = try #require(await connection.applyLighting(estatico, color: red, beforeSending: {}))
+    #expect(outcome.isError && outcome.text == ErrorText.message(for: failed))
+    #expect(outcome.echo == "10 de 10 trozos de 0x04 · 36 de 37 trozos de 0x09 (el teclado contestó con un error)")
+
+    await link.setNothingToWrite()
+    let nothing = try #require(await connection.applyLighting(estatico, color: red, beforeSending: {}))
+    #expect(nothing.echo == nil)
+    await link.failSave(with: ReceiverSaveError.notSavedWhileTyping)
+    #expect(try #require(await connection.applyLighting(estatico, color: red, beforeSending: {})).echo == nil)
+}
+
+/// A read error is kept to be shown (never a silent «Leyendo…»), until a read works or the
+/// keyboard is known to sleep.
+@MainActor
+@Test func receiverConnectionReadErrorIsKeptUntilItReadsOrSleeps() async throws {
+    let link = FakeReceiverSaveLink()
+    await link.failRead(with: SessionError.deviceError)
+    let connection = ReceiverConnection(model: .f99Pro, link: link, clock: VirtualClock())
+    await connection.round()
+    #expect(connection.saveAvailability == .reading)
+    #expect(connection.message == "El teclado contestó con un error.")
+    connection.forget()
+    #expect(connection.message == nil)
+    await link.failRead(with: SessionError.noResponse)
+    await connection.round()
+    #expect(connection.message == ErrorText.message(for: SessionError.noResponse))
+    await connection.round()
+    #expect(connection.message == nil && connection.saveAvailability == .ready)
+
+    // Held back by the typing, it says so too (it is tried again only at the next round).
+    connection.forget()
+    await link.failRead(with: SessionError.userTyping)
+    await connection.round()
+    #expect(connection.saveAvailability == .reading)
+    #expect(connection.message == "Se estaba usando el teclado.")
+    #expect(CableSaveAvailability.reading.note(via: .receiver, readError: connection.message)
+            == "No se pudo leer la iluminación: Se estaba usando el teclado. Se vuelve a intentar cada 5 min.")
+    // The keymap and the per-key colours the same.
+    let other = FakeReceiverSaveLink()
+    await other.failPerKeyRead(with: SessionError.userTyping)
+    let painting = ReceiverConnection(model: .f99Pro, link: other, clock: VirtualClock())
+    await painting.round()
+    #expect(painting.message == nil && painting.saveAvailability == .ready)
+    #expect(painting.perKeySaveAvailability == .reading)
+    #expect(painting.perKeyReadError == "Se estaba usando el teclado.")
+    painting.forget()
+    #expect(painting.perKeyReadError == nil)
+}
+
+/// Beside «Aplicar»: the read error instead of «Leyendo…», only where it is the read that is
+/// awaited over the receiver.
+@Test func readErrorReplacesTheReadingNote() {
+    let error = "El teclado contestó con un error."
+    #expect(CableSaveAvailability.reading.note(via: .receiver, readError: error)
+            == "No se pudo leer la iluminación: El teclado contestó con un error. Se vuelve a intentar cada 5 min.")
+    #expect(CableSaveAvailability.reading.note(via: .receiver, readError: nil) == "Leyendo la iluminación del teclado por el receptor…")
+    #expect(CableSaveAvailability.reading.note(via: .cable, readError: error) == "Leyendo la iluminación del teclado por el cable…")
+    #expect(CableSaveAvailability.saving.note(via: .receiver, readError: error) == "Guardando en el teclado…")
+    #expect(CableSaveAvailability.ready.note(via: .receiver, readError: error) == nil)
+    #expect(CableSaveAvailability.identifying.note(via: .receiver, readError: error) == "Identificando el teclado por el receptor…")
 }
 
 @MainActor

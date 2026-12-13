@@ -11,27 +11,19 @@ extension KeyboardSession: ReceiverWriteLink {}
 
 /// Waits of a save over the receiver (docs/protocolo-receptor-escritura.md, PRE §7, §12).
 public struct ReceiverTiming: Sendable {
-    /// After a chunk's echo, before the next chunk (the HUB's queue waits 50 ms, PRE 2.4).
+    /// After each chunk has been sent, the last one of a block too, before anything else is sent
+    /// (the HUB's queue waits 50 ms after every send, PRE 2.4).
     public var chunkGap: Duration
-    /// How long to wait for each chunk's echo.
-    public var ackTimeout: Duration
-    /// Sends of a chunk after the first one that got no echo, before giving up.
-    public var resends: Int
-    /// Before resend number n: n times this (OpenKey's `80·intento` ms, PRE 7.5).
-    public var resendBackoff: Duration
-    /// After the last chunk, before reading back (the keyboard is busy saving, PRE 7.5).
+    /// After a block (and its `chunkGap`), before reading back: the keyboard is busy saving
+    /// (PRE 7.5). The HUB reads nothing back; this wait is Tecla's own.
     public var settle: Duration
 
-    public init(chunkGap: Duration, ackTimeout: Duration, resends: Int, resendBackoff: Duration, settle: Duration) {
+    public init(chunkGap: Duration, settle: Duration) {
         self.chunkGap = chunkGap
-        self.ackTimeout = ackTimeout
-        self.resends = resends
-        self.resendBackoff = resendBackoff
         self.settle = settle
     }
 
-    public static let standard = ReceiverTiming(chunkGap: .milliseconds(50), ackTimeout: .seconds(1), resends: 3,
-                                                resendBackoff: .milliseconds(80), settle: .milliseconds(500))
+    public static let standard = ReceiverTiming(chunkGap: .milliseconds(50), settle: .milliseconds(500))
 }
 
 /// The lighting the keyboard holds, as read over the receiver.
@@ -57,10 +49,14 @@ public struct ReceiverSaveReceipt: Equatable, Sendable {
     public let backup: URL?
     /// What was read back after the writes (as read, with no writes).
     public let lighting: ReceiverLighting
+    /// What the keyboard sent back for each block written, in the order they were sent. For the
+    /// diagnostics only: the save is good because the reread matched, echoes or not.
+    public let echoes: [ReceiverBlockEcho]
 
-    public init(backup: URL?, lighting: ReceiverLighting) {
+    public init(backup: URL?, lighting: ReceiverLighting, echoes: [ReceiverBlockEcho] = []) {
         self.backup = backup
         self.lighting = lighting
+        self.echoes = echoes
     }
 
     public var wroteAnything: Bool { backup != nil }
@@ -68,16 +64,13 @@ public struct ReceiverSaveReceipt: Equatable, Sendable {
 
 /// Why a save over the receiver did not happen, or was not confirmed.
 public enum ReceiverSaveError: Error, Equatable, Sendable {
-    /// Why the keyboard may hold only part of a save.
+    /// Why a save that sent something is not confirmed. Only the reread confirms one: the echoes
+    /// and an error reply are noted (`echoes`), and decide nothing.
     public enum NotConfirmed: Equatable, Sendable {
         /// Read back, it does not hold exactly what was sent.
         case mismatch
-        /// A chunk got no echo after every resend: the save stopped there.
-        case noAck
-        /// The keyboard answered a chunk with an error: the save stopped there.
-        case deviceError
-        /// The save stopped for another reason (radio lost, receiver unplugged…) or the
-        /// reread failed.
+        /// It could not be read back, or the save stopped before its end: the receiver or the
+        /// keyboard went away in the middle of a block, or the save was cancelled between two.
         case interrupted
     }
 
@@ -93,24 +86,33 @@ public enum ReceiverSaveError: Error, Equatable, Sendable {
     case badPerKey
     case notSavedWhileTyping
     /// Something was sent. The backup made first stays; nothing is resent or restored.
-    /// `reread`: what the keyboard holds now, when it was read back.
-    case writeNotConfirmed(backup: URL, reason: NotConfirmed, reread: ReceiverLighting?)
+    /// `reread`: what the keyboard holds now, when it was read back. `echoes`: what it sent back
+    /// for each block begun, for the diagnostics.
+    case writeNotConfirmed(backup: URL, reason: NotConfirmed, reread: ReceiverLighting?, echoes: [ReceiverBlockEcho])
 }
 
 /// Saves the lighting over the 2.4G receiver, with the same planning, colours and backups as
 /// `CableLightingWriter`, each save in one turn of the session's queue (nothing else is sent
-/// in between):
+/// in between). Over the radio it sends exactly what the official HUB sends, in the same order
+/// and at the same pace, and nothing more (docs/protocolo-receptor-escritura.md §12):
 ///
-/// 1. reads 0x44, and 0x49 if a single colour is to be saved;
+/// 1. reads 0x44 (keeping the 12 bytes its last packet carries after `5A A5`), and 0x49 if a
+///    single colour is to be saved;
 /// 2. with nothing to change, stops: nothing is backed up or written;
-/// 3. backs up what it read (channel `receptor`, never overwriting), before the first write;
+/// 3. builds every chunk it will send and checks each against `SafetyGate`, then backs up what
+///    it read (channel `receptor`, never overwriting), before the first write;
 /// 4. waits for the keys to rest before the first chunk only (from there on a save never waits
 ///    for, or gives up on, the typing: it would leave the keyboard half-written);
-/// 5. writes 0x04 (and 0x09) chunk by chunk as the HUB does (`ReceiverWrite`), each after the
-///    echo of the one before and `chunkGap`; a chunk with no echo is sent again up to `resends`
-///    times, then the save stops («no confirmado»);
-/// 6. waits `settle`, reads back what it wrote and compares it byte by byte. A difference is
-///    `writeNotConfirmed(.mismatch)` with what was read: nothing is restored.
+/// 5. writes the ten chunks of 0x04 and then, if the palettes change, the 37 of 0x09 (never
+///    0x09 without 0x04 before it, even when the block is unchanged: the HUB always sends both).
+///    Each chunk is sent once, `chunkGap` after the one before. No echo is waited for and no
+///    chunk is ever sent again; what the keyboard sends back is only counted (`ReceiverBlockEcho`);
+/// 6. once the first chunk of a block has left, the block is sent to its end: an error reply,
+///    missing echoes, the typing or the cancellation of the caller's task do not stop it. Only a
+///    send the transport refuses does (the receiver or the keyboard is gone);
+/// 7. waits `settle`, reads back what it wrote and compares it byte by byte. Matching, the save
+///    is good, echoes or not. A difference is `writeNotConfirmed(.mismatch)` with what was read:
+///    nothing is restored.
 ///
 /// Saving per-key colours (`applyPerKey`) is the same in one turn: 0x44 and 0x42; one backup of
 /// both; if the keyboard is not on «Personalizado», 0x04 to mode 277, 500 ms and 0x44 again
@@ -159,26 +161,35 @@ public struct ReceiverLightingWriter: Sendable {
     }
 
     /// Saves `change` (and, for a single colour, `color` in slot 0 of the mode's palette group).
-    /// 0x04 is sent only if the block changes and 0x09 only if the palettes do.
+    /// 0x04 is sent if the block or the palettes change, and 0x09 after it only if the palettes do.
     ///
     /// Nothing is written unless: 0x05 identified a writable model on this connection; the effect
     /// is in the F99 Pro list; the levels given are 0…9 and 0…4 (a `nil` level keeps the stored
-    /// byte); the block read has the marker, an entry for the mode and `5A A5`; the palettes read
-    /// are sound (when a colour is saved); and the backup was saved. The palettes are written
-    /// only for a single colour, a mode with levels, and `21·mode + 2 < 483`.
+    /// byte); the block read has the marker, an entry for the mode and `5A A5`, in ten packets of
+    /// the usual shape; the palettes read are sound (when a colour is saved); every chunk passes
+    /// the gate; and the backup was saved. The palettes are written only for a single colour, a
+    /// mode with levels, and `21·mode + 2 < 483`.
     public func apply(_ change: LightingChange, color: (UInt8, UInt8, UInt8)?) async throws -> ReceiverSaveReceipt {
         try Self.check(change)
         let paletteColor = Self.paletteColor(for: change, color)
         return try await link.inTurn { turn in
             do {
                 let (identity, model) = try await requireWritableModel()
-                let block = try Self.checkedBlock(try await turn.read(.lighting))
+                let led = try Self.checkedLighting(try await turn.readRaw(.lighting))
                 let palettes = try await paletteColor.asyncMap { _ in try Self.checkedPalettes(try await turn.read(.palettes)) }
-                let current = ReceiverLighting(block: block, palettes: palettes)
+                let current = ReceiverLighting(block: led.block, palettes: palettes)
                 let plan = try Self.plan(change, color: paletteColor, from: current)
                 guard let plan else { return ReceiverSaveReceipt(backup: nil, lighting: current) }
+                let blocks = try Self.prepared([.lighting(plan.block, padding: led.padding)] + (plan.palettes.map { [.palettes($0)] } ?? []),
+                                               for: model)
                 let writing = Writing(turn: turn, backup: try backUp(current, identity: identity, model: model))
-                return try await write(plan, over: current, writing)
+                for block in blocks { try await sending(block, writing) }
+                let block = try await reread(.lighting, writing)
+                let reread = try await plan.palettes == nil ? current.palettes : reread(.palettes, writing, settled: true)
+                let readBack = ReceiverLighting(block: block, palettes: reread)
+                guard readBack == ReceiverLighting(block: plan.block, palettes: plan.palettes ?? current.palettes)
+                else { throw await writing.notConfirmed(.mismatch, reread: readBack) }
+                return ReceiverSaveReceipt(backup: writing.backup, lighting: readBack, echoes: await writing.echoes())
             } catch SessionError.userTyping {
                 throw ReceiverSaveError.notSavedWhileTyping  // after the first chunk it is `writeNotConfirmed`
             }
@@ -193,7 +204,8 @@ public struct ReceiverLightingWriter: Sendable {
         try await link.inTurn { turn in
             do {
                 let (identity, model) = try await requireWritableModel()
-                let block = try Self.checkedBlock(try await turn.read(.lighting))
+                let led = try Self.checkedLighting(try await turn.readRaw(.lighting))
+                let block = led.block
                 let currentColors = try Self.checkedPerKey(try await turn.read(.perKeyRGB))
                 var custom: [UInt8]?
                 if ensureCustomMode, LightingSettings.parse(block)?.mode != LightingSettings.customMode {
@@ -207,25 +219,30 @@ public struct ReceiverLightingWriter: Sendable {
                 let current = ReceiverLighting(block: block, palettes: nil, perKey: currentColors)
                 let writesColors = colors != currentColors
                 guard writesColors || custom != nil else { return ReceiverSaveReceipt(backup: nil, lighting: current) }
+                // Both blocks are built and checked before anything is sent.
+                let switching = try custom.map { try Self.prepared([.lighting($0, padding: led.padding)], for: model)[0] }
+                let painting = try writesColors ? Self.prepared([.perKey(colors.bytes)], for: model)[0] : nil
                 let writing = Writing(turn: turn, backup: try backUp(current, identity: identity, model: model))
                 var lighting = block
-                if let custom {
-                    try await sending(.lighting(custom), writing)
+                if let custom, let switching {
+                    try await sending(switching, writing)
                     lighting = try await reread(.lighting, writing)
                     guard lighting == custom else {
-                        throw writing.notConfirmed(.mismatch, reread: ReceiverLighting(block: lighting, palettes: nil, perKey: currentColors))
+                        throw await writing.notConfirmed(.mismatch, reread: ReceiverLighting(block: lighting, palettes: nil, perKey: currentColors))
                     }
                 }
-                guard writesColors else {
-                    return ReceiverSaveReceipt(backup: writing.backup, lighting: ReceiverLighting(block: lighting, palettes: nil, perKey: currentColors))
+                guard let painting else {
+                    return ReceiverSaveReceipt(backup: writing.backup, lighting: ReceiverLighting(block: lighting, palettes: nil, perKey: currentColors),
+                                               echoes: await writing.echoes())
                 }
-                try await sending(.perKey(colors.bytes), writing)
+                try await sending(painting, writing)
                 let readBack = try await reread(.perKeyRGB, writing)
                 guard readBack == colors.bytes else {
-                    throw writing.notConfirmed(.mismatch, reread: ReceiverLighting(block: lighting, palettes: nil,
-                                                                                    perKey: PerKeyColors.parse(readBack)))
+                    throw await writing.notConfirmed(.mismatch, reread: ReceiverLighting(block: lighting, palettes: nil,
+                                                                                          perKey: PerKeyColors.parse(readBack)))
                 }
-                return ReceiverSaveReceipt(backup: writing.backup, lighting: ReceiverLighting(block: lighting, palettes: nil, perKey: colors))
+                return ReceiverSaveReceipt(backup: writing.backup, lighting: ReceiverLighting(block: lighting, palettes: nil, perKey: colors),
+                                           echoes: await writing.echoes())
             } catch SessionError.userTyping {
                 throw ReceiverSaveError.notSavedWhileTyping  // after the first chunk it is `writeNotConfirmed`
             }
@@ -239,9 +256,10 @@ public struct ReceiverLightingWriter: Sendable {
 
     // MARK: - Plan
 
-    /// What a save writes: the block if it changes, the palettes if they do.
+    /// What a save writes: always the block (as read, when only the colour changes: the HUB
+    /// sends it before the palettes every time, PRE 7.1), and the palettes if they change.
     struct Plan {
-        let block: [UInt8]?
+        let block: [UInt8]
         let palettes: [UInt8]?
     }
 
@@ -266,6 +284,18 @@ public struct ReceiverLightingWriter: Sendable {
         guard block.count == LightingSettings.blockLength, LightingSettings.parse(block) != nil,
               block[126] == 0x5A, block[127] == 0xA5 else { throw ReceiverSaveError.badBlock }
         return block
+    }
+
+    /// `checkedBlock`, and the 12 bytes the last packet of the read carried after `5A A5`, which
+    /// go back as they came in the last 0x04 chunk (PRE 4.4). The read must be the one the HUB
+    /// expects: ten packets whose 140 data bytes begin with the block itself. Any other shape is
+    /// refused, since there would be no telling what the HUB would send back.
+    static func checkedLighting(_ read: BlockRead) throws -> (block: [UInt8], padding: [UInt8]) {
+        let block = try checkedBlock(read.data)
+        let shape = ReceiverWrite.Shape.lighting
+        guard read.raw.count == 14 * shape.total, Array(read.raw.prefix(block.count)) == block
+        else { throw ReceiverSaveError.badBlock }
+        return (block, Array(read.raw[block.count...]))
     }
 
     /// 378 bytes.
@@ -294,9 +324,8 @@ public struct ReceiverLightingWriter: Sendable {
         let palettes = both(current.palettes, color)
             .map { LightingSettings.palette($0, settingColor: $1, mode: change.mode) }
             .flatMap { $0 == current.palettes ? nil : $0 }
-        let writesBlock = block != current.block
-        guard writesBlock || palettes != nil else { return nil }
-        return Plan(block: writesBlock ? block : nil, palettes: palettes)
+        guard block != current.block || palettes != nil else { return nil }
+        return Plan(block: block, palettes: palettes)
     }
 
     // MARK: - Backup
@@ -320,48 +349,75 @@ public struct ReceiverLightingWriter: Sendable {
 
     // MARK: - Writing
 
-    /// One save's writes, in its turn: whether a chunk may have reached the keyboard, when the
-    /// last echo came, and the backup an unconfirmed save names.
+    /// One block ready to send: its chunks, every one already through `SafetyGate`.
+    private struct PreparedBlock {
+        let command: UInt8
+        let chunks: [ReceiverFrame]
+    }
+
+    /// The chunks of each write, checked one by one against the gate for `model` before any of
+    /// them is sent (the session checks each again as it leaves): a block never starts unless all
+    /// of it may be sent.
+    private static func prepared(_ writes: [ReceiverWrite], for model: KeyboardModel) throws -> [PreparedBlock] {
+        var blocks: [PreparedBlock] = []
+        for write in writes {
+            guard let chunks = write.chunks, !chunks.isEmpty else {
+                throw switch write {
+                case .lighting: ReceiverSaveError.badBlock
+                case .palettes: ReceiverSaveError.badPalette
+                case .perKey: ReceiverSaveError.badPerKey
+                }
+            }
+            for chunk in chunks {
+                do {
+                    try SafetyGate.check(chunk.encoded(), channel: .receiver, model: model)
+                } catch {
+                    throw SessionError.blocked(error)
+                }
+            }
+            blocks.append(PreparedBlock(command: write.command, chunks: chunks))
+        }
+        return blocks
+    }
+
+    /// One save's writes, in its turn: the blocks begun (a chunk of each may have reached the
+    /// keyboard) and the backup an unconfirmed save names.
     private final class Writing {
         let turn: any ReceiverTurn
         let backup: URL
-        var sent = false
-        var lastAck: Duration?
+        /// The commands of the blocks begun, in the order they were sent.
+        private(set) var begun: [UInt8] = []
 
         init(turn: any ReceiverTurn, backup: URL) {
             self.turn = turn
             self.backup = backup
         }
 
-        func notConfirmed(_ reason: ReceiverSaveError.NotConfirmed, reread: ReceiverLighting? = nil) -> ReceiverSaveError {
-            .writeNotConfirmed(backup: backup, reason: reason, reread: reread)
+        /// Something may have reached the keyboard.
+        var sent: Bool { !begun.isEmpty }
+
+        func begin(_ command: UInt8) { begun.append(command) }
+
+        /// What the keyboard has sent back so far for each block begun.
+        func echoes() async -> [ReceiverBlockEcho] {
+            var all: [ReceiverBlockEcho] = []
+            for command in begun { all.append(await turn.echoes(of: command)) }
+            return all
+        }
+
+        func notConfirmed(_ reason: ReceiverSaveError.NotConfirmed, reread: ReceiverLighting? = nil) async -> ReceiverSaveError {
+            .writeNotConfirmed(backup: backup, reason: reason, reread: reread, echoes: await echoes())
         }
     }
 
-    /// The writes of `plan`, `settle`, then the reread and the comparison.
-    private func write(_ plan: Plan, over current: ReceiverLighting, _ writing: Writing) async throws -> ReceiverSaveReceipt {
-        if let block = plan.block { try await sending(.lighting(block), writing) }
-        if let palettes = plan.palettes { try await sending(.palettes(palettes), writing) }
-        let block = try await reread(.lighting, writing)
-        let palettes = try await plan.palettes == nil ? current.palettes : reread(.palettes, writing, settled: true)
-        let readBack = ReceiverLighting(block: block, palettes: palettes)
-        guard readBack == ReceiverLighting(block: plan.block ?? current.block, palettes: plan.palettes ?? current.palettes)
-        else { throw writing.notConfirmed(.mismatch, reread: readBack) }
-        return ReceiverSaveReceipt(backup: writing.backup, lighting: readBack)
-    }
-
-    /// `send`, with what a failure means: before anything left (typing, refused) the cause
-    /// stands; once a chunk may have reached the keyboard it is `writeNotConfirmed`.
-    private func sending(_ write: ReceiverWrite, _ writing: Writing) async throws {
+    /// `send`, with what a failure means: before anything left (typing, refused, cancelled) the
+    /// cause stands; once a chunk may have reached the keyboard it is `writeNotConfirmed`.
+    private func sending(_ block: PreparedBlock, _ writing: Writing) async throws {
         do {
-            try await send(write, writing)
-        } catch let error as ReceiverSaveError {
-            throw error
-        } catch SessionError.deviceError where writing.sent {
-            throw writing.notConfirmed(.deviceError)
+            try await send(block, writing)
         } catch {
             guard writing.sent else { throw error }  // nothing reached the keyboard
-            throw writing.notConfirmed(.interrupted)
+            throw await writing.notConfirmed(.interrupted)
         }
     }
 
@@ -371,46 +427,49 @@ public struct ReceiverLightingWriter: Sendable {
             if !settled { try await clock.sleep(for: timing.settle) }
             return try await writing.turn.read(block)
         } catch {
-            throw writing.notConfirmed(.interrupted)
+            throw await writing.notConfirmed(.interrupted)
         }
     }
 
-    /// Every chunk of `write`, each once the one before was echoed and `chunkGap` went by. The
-    /// first chunk of a save waits for the keys; the others, and every resend, do not.
-    private func send(_ write: ReceiverWrite, _ writing: Writing) async throws {
-        guard let chunks = write.chunks else {
-            throw switch write {
-            case .lighting: ReceiverSaveError.badBlock
-            case .palettes: ReceiverSaveError.badPalette
-            case .perKey: ReceiverSaveError.badPerKey
-            }
+    /// Every chunk of one block, each once and in order, with `chunkGap` after each send, as the
+    /// HUB's queue does (PRE 2.4–2.5). No echo is waited for and nothing is ever sent again.
+    ///
+    /// Until its first chunk has left, the block may still not start: the first chunk of a save
+    /// waits for the keys, and a cancelled save does not begin another block. Once it has left,
+    /// the rest goes out whatever happens to the caller's task: the remaining chunks are sent
+    /// from a task of their own, which the caller's cancellation does not reach. Only a send the
+    /// transport refuses (the receiver or the keyboard is gone: there is nothing to send to)
+    /// ends a block early.
+    private func send(_ block: PreparedBlock, _ writing: Writing) async throws {
+        let first = !writing.sent
+        do {
+            try Task.checkCancellation()
+            try await writing.turn.send(block.chunks[0], waitForIdle: first)
+        } catch let error where Self.neverLeft(error) {
+            throw error
+        } catch {
+            writing.begin(block.command)  // it may have left
+            throw error
         }
-        for chunk in chunks {
-            if let lastAck = writing.lastAck {
-                let wait = lastAck + timing.chunkGap - clock.now()
-                if wait > .zero { try await clock.sleep(for: wait) }
+        writing.begin(block.command)
+        let (turn, clock, gap) = (writing.turn, clock, timing.chunkGap)
+        let rest = Array(block.chunks.dropFirst())
+        try await Task {
+            try await clock.sleep(for: gap)
+            for chunk in rest {
+                try await turn.send(chunk, waitForIdle: false)
+                try await clock.sleep(for: gap)
             }
-            var resends = 0
-            while true {
-                let first = !writing.sent
-                let acked: Bool
-                do {
-                    acked = try await writing.turn.write(chunk, waitForIdle: first, ackTimeout: timing.ackTimeout)
-                    writing.sent = true
-                } catch SessionError.userTyping where first {
-                    throw SessionError.userTyping  // held back before the send: nothing written
-                } catch SessionError.blocked(let reason) where first {
-                    throw SessionError.blocked(reason)  // refused before the send
-                } catch {
-                    writing.sent = true  // it may have left
-                    throw error
-                }
-                if acked { break }
-                resends += 1
-                guard resends <= timing.resends else { throw writing.notConfirmed(.noAck) }
-                try await clock.sleep(for: timing.resendBackoff * resends)
-            }
-            writing.lastAck = clock.now()
+        }.value
+    }
+
+    /// Errors of a send that say the chunk was not sent: held back by the typing, refused by the
+    /// gate, or the caller cancelled before it left (the session checks all three before the
+    /// report goes to the transport).
+    private static func neverLeft(_ error: any Error) -> Bool {
+        switch error {
+        case SessionError.userTyping, SessionError.blocked, is CancellationError: true
+        default: false
         }
     }
 }

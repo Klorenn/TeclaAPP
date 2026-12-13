@@ -29,6 +29,7 @@ enum StatusFile {
             tr("Guardar en el teclado: %@", saveLink(model)),
             tr("Último guardado: %@", model.lastSave ?? "—"),
         ]
+        if let echo = model.lastSaveEcho { lines.append(tr("Eco del teclado en el último guardado: %@", echo)) }
         if let message = model.message { lines.append(tr("Aviso: %@", message)) }
         if let message = model.cableMessage { lines.append(tr("Aviso del cable: %@", message)) }
         if !model.recognizedKeyboards.isEmpty {
@@ -45,14 +46,16 @@ enum StatusFile {
         identity.firmware.isEmpty ? "—" : identity.firmware.map { String(format: "%02X", $0) }.joined(separator: " ")
     }
 
-    /// «por cable», «por el receptor» or «—», and whether «Aplicar» is ready.
+    /// «por cable», «por el receptor» or «—», and why «Aplicar» is not ready (a read over the
+    /// receiver that failed says so).
     private static func saveLink(_ model: AppModel) -> String {
         let link = switch model.saveLink {
         case .cable?: tr("por cable")
         case .receiver?: tr("por el receptor")
         case nil: "—"
         }
-        return model.saveAvailability.note(via: model.saveLink ?? .cable).map { "\(link) (\($0))" } ?? link
+        return model.saveAvailability.note(via: model.saveLink ?? .cable, readError: model.saveReadError)
+            .map { "\(link) (\($0))" } ?? link
     }
 
     /// «03 00 00 00 01 58 (AULA F99 Pro)», «conectado, sin identificar» or «—».

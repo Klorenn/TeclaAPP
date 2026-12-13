@@ -15,7 +15,7 @@ public protocol CableLink: Sendable {
 extension CableLightingWriter: CableLink {}
 
 /// Which link a save goes over.
-public enum SaveLink: Sendable, Equatable {
+public enum SaveLink: Sendable, Hashable {
     case cable, receiver
 }
 
@@ -43,6 +43,15 @@ public enum CableSaveAvailability: Equatable, Sendable {
         case (.unsupported, .receiver): tr("Este modelo no admite guardar la iluminación por el receptor")
         }
     }
+
+    /// `note(via:)`, but while the lighting is awaited over the receiver and its last read
+    /// failed with `readError`, that (it is only tried again every 5 min) instead of «Leyendo…».
+    public func note(via link: SaveLink, readError: String?) -> String? {
+        if self == .reading, link == .receiver, let readError {
+            return tr("No se pudo leer la iluminación: %@ Se vuelve a intentar cada 5 min.", readError)
+        }
+        return note(via: link)
+    }
 }
 
 /// How a save by cable ended.
@@ -52,11 +61,15 @@ public struct CableSaveOutcome: Equatable, Sendable {
     public let isError: Bool
     /// For «Último guardado por cable»: what was saved, `text` and the backup made, if any.
     public let summary: String
+    /// Over the receiver, when something was sent: what the keyboard sent back for each block
+    /// (`ReceiverBlockEcho.summary`), for the diagnostics. It decides nothing about the save.
+    public let echo: String?
 
-    public init(text: String, isError: Bool, summary: String) {
+    public init(text: String, isError: Bool, summary: String, echo: String? = nil) {
         self.text = text
         self.isError = isError
         self.summary = summary
+        self.echo = echo
     }
 }
 

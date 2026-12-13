@@ -5,7 +5,7 @@ import Testing
 private func canonical(_ cmd: UInt8) -> [UInt8] {
     switch cmd {
     case 0x88: LivePreview.wholeBoard(red: 1, green: 2, blue: 3).encoded()
-    case 0x04: ReceiverWrite.lighting(realF99ProBlock).chunks![0].encoded()
+    case 0x04: ReceiverWrite.lighting(realF99ProBlock, padding: zeroPadding).chunks![0].encoded()
     case 0x09: ReceiverWrite.palettes(realF99ProReceiverPalettes).chunks![0].encoded()
     case 0x02: ReceiverWrite.perKey(realF99ProPerKey).chunks![0].encoded()
     default: ReceiverFrame(command: cmd).encoded()
@@ -120,7 +120,7 @@ private func altered(_ chunk: ReceiverFrame, _ changes: [Int: UInt8]) -> [UInt8]
 
 /// Every chunk of the three writes passes for each writable model and for no other, nor unidentified.
 @Test func lightingWritesOnlyForWritableModels() throws {
-    let chunks = try #require(ReceiverWrite.lighting(realF99ProBlock).chunks)
+    let chunks = try #require(ReceiverWrite.lighting(realF99ProBlock, padding: zeroPadding).chunks)
         + #require(ReceiverWrite.palettes(realF99ProReceiverPalettes).chunks)
         + #require(ReceiverWrite.perKey(realF99ProPerKey).chunks)
     for chunk in chunks {
@@ -135,7 +135,7 @@ private func altered(_ chunk: ReceiverFrame, _ changes: [Int: UInt8]) -> [UInt8]
 /// Anything but the exact chunk shapes is refused: total, index, sub, len, padding, the zeros
 /// past the block and the `5A A5`.
 @Test func writeChunksOfAnyOtherShapeRejected() throws {
-    let led = try #require(ReceiverWrite.lighting(realF99ProBlock).chunks)
+    let led = try #require(ReceiverWrite.lighting(realF99ProBlock, padding: zeroPadding).chunks)
     let pal = try #require(ReceiverWrite.palettes(realF99ProReceiverPalettes).chunks)
     let rgb = try #require(ReceiverWrite.perKey(realF99ProPerKey).chunks)
     let cases: [[UInt8]] = [
@@ -161,8 +161,6 @@ private func altered(_ chunk: ReceiverFrame, _ changes: [Int: UInt8]) -> [UInt8]
         altered(led[9], [4: 0x03]),
         altered(led[9], [5: 0x00]),                                // no 5A A5
         altered(led[9], [6: 0xA4]),
-        altered(led[9], [7: 0x01]),                                // past len
-        altered(led[9], [18: 0x01]),
         altered(pal[0], [2: 0x23]),                                // 35 chunks, as aula-f75-hub
         altered(pal[34], [4: 0x07]),                               // the community's last len
         altered(pal[35], [5: 0x01]),                               // the zero chunk
@@ -185,10 +183,52 @@ private func altered(_ chunk: ReceiverFrame, _ changes: [Int: UInt8]) -> [UInt8]
     try SafetyGate.check(altered(rgb[26], [5: 0xFF, 18: 0x80]), channel: .receiver, model: .f99Pro)
 }
 
+/// PRE 4.4: the 12 bytes after `5A A5` in the last 0x04 chunk are the keyboard's own, sent back as
+/// read: any value passes there, and only there. `len` 2 and `5A A5` stay fixed, and the padding of
+/// every other write stays zero.
+@Test func onlyTheLastLightingChunksPaddingIsFree() throws {
+    let led = try #require(ReceiverWrite.lighting(realF99ProBlock, padding: zeroPadding).chunks)
+    let pal = try #require(ReceiverWrite.palettes(realF99ProReceiverPalettes).chunks)
+    let rgb = try #require(ReceiverWrite.perKey(realF99ProPerKey).chunks)
+    for position in 7..<19 {
+        for value: UInt8 in [0x00, 0x01, 0x5A, 0x80, 0xFF] {
+            for model in writableModels {
+                try SafetyGate.check(altered(led[9], [position: value]), channel: .receiver, model: model)
+            }
+            // Never for a model that is not writable, nor unidentified.
+            for model: KeyboardModel? in [.h108, nil] {
+                #expect(throws: SafetyError.commandNotAllowed(command: 0x04, channel: .receiver)) {
+                    try SafetyGate.check(altered(led[9], [position: value]), channel: .receiver, model: model) }
+            }
+        }
+    }
+    let nonzero = try #require(ReceiverWrite.lighting(realF99ProBlock, padding: (1...12).map { UInt8($0) }).chunks)
+    try SafetyGate.check(nonzero[9].encoded(), channel: .receiver, model: .f99Pro)
+    // With any padding: still `len` 2, `5A A5`, total 10, index 9, sub 0.
+    for changes: [Int: UInt8] in [[4: 0x0E], [4: 0x03], [4: 0x12], [5: 0x00], [6: 0xA4], [2: 0x0B], [3: 0x0A]] {
+        #expect(throws: SafetyError.frameShapeNotAllowed(command: 0x04)) {
+            try SafetyGate.check(altered(nonzero[9], changes), channel: .receiver, model: .f99Pro) }
+    }
+    // Nowhere else: the padding of the last 0x09 and 0x02 chunks is zero (their other chunks have none).
+    for position in 13..<19 {
+        #expect(throws: SafetyError.frameShapeNotAllowed(command: 0x09)) {
+            try SafetyGate.check(altered(pal[36], [position: 0x01]), channel: .receiver, model: .f99Pro) }
+    }
+    for position in 7..<19 {
+        #expect(throws: SafetyError.frameShapeNotAllowed(command: 0x02)) {
+            try SafetyGate.check(altered(rgb[36], [position: 0x01]), channel: .receiver, model: .f99Pro) }
+    }
+    // A keymap or macro write shaped like that chunk never passes.
+    for command: UInt8 in [0x01, 0x03, 0x06, 0x07, 0x0B, 0x8E] {
+        #expect(throws: SafetyError.commandNotAllowed(command: command, channel: .receiver)) {
+            try SafetyGate.check(altered(nonzero[9], [1: command]), channel: .receiver, model: .f99Pro) }
+    }
+}
+
 /// Keymap (0x01) and macro (0x03) writes never pass, whatever the shape or the model; neither do
 /// the factory reset, 0x07, 0x0B or 0x8E.
 @Test func keymapAndMacroWritesNeverPass() throws {
-    let chunks = try #require(ReceiverWrite.lighting(realF99ProBlock).chunks)
+    let chunks = try #require(ReceiverWrite.lighting(realF99ProBlock, padding: zeroPadding).chunks)
         + #require(ReceiverWrite.palettes(realF99ProReceiverPalettes).chunks)
         + #require(ReceiverWrite.perKey(realF99ProPerKey).chunks)
     for command: UInt8 in [0x01, 0x03, 0x06, 0x07, 0x0B, 0x8E] {

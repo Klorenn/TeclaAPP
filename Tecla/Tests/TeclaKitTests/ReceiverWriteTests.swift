@@ -13,7 +13,7 @@ private func staticBlock() throws -> [UInt8] {
 
 /// PRE §9.1: the ten 0x04 chunks of the real block on «Estático», byte for byte.
 @Test func lightingChunksMatchTheHUB() throws {
-    let chunks = try #require(ReceiverWrite.lighting(try staticBlock()).chunks).map { $0.encoded() }
+    let chunks = try #require(ReceiverWrite.lighting(try staticBlock(), padding: zeroPadding).chunks).map { $0.encoded() }
     #expect(chunks == [
         hex("13 04 0A 00 0E 00 03 03 02 00 00 04 04 07 00 01 20 01 00 68"),
         hex("13 04 0A 01 0E 01 00 00 00 01 00 02 01 00 FF 02 00 01 01 38"),
@@ -26,7 +26,7 @@ private func staticBlock() throws -> [UInt8] {
         hex("13 04 0A 08 0E 07 44 07 44 04 09 04 04 04 04 04 04 04 04 FA"),
         hex("13 04 0A 09 02 5A A5 00 00 00 00 00 00 00 00 00 00 00 00 2B"),
     ])
-    #expect(ReceiverWrite.lighting(realF99ProBlock).command == 0x04)
+    #expect(ReceiverWrite.lighting(realF99ProBlock, padding: zeroPadding).command == 0x04)
 }
 
 /// PRE §9.1: 37 chunks of 0x09; the 490 bytes read, a chunk of zeros, and `00 00 5A A5` in the last.
@@ -61,13 +61,29 @@ private func staticBlock() throws -> [UInt8] {
     #expect(chunks[27...].allSatisfy { $0[5..<19].allSatisfy { $0 == 0 } })
 }
 
+/// PRE 4.4: the last 0x04 chunk carries, after `5A A5`, the 12 bytes the keyboard's last 0x44
+/// packet had there, whatever they are; `len` stays 2 and no other chunk changes.
+@Test func lightingLastChunkCarriesThePaddingAsRead() throws {
+    let block = try staticBlock()
+    let zeros = try #require(ReceiverWrite.lighting(block, padding: zeroPadding).chunks).map { $0.encoded() }
+    let padding: [UInt8] = [0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x88, 0x99, 0xAA, 0xBB, 0xCC]
+    let chunks = try #require(ReceiverWrite.lighting(block, padding: padding).chunks).map { $0.encoded() }
+    #expect(chunks.count == 10)
+    #expect(Array(chunks[0..<9]) == Array(zeros[0..<9]))
+    #expect(chunks[9] == hex("13 04 0A 09 02 5A A5 11 22 33 44 55 66 77 88 99 AA BB CC 59"))
+    // Not 12 bytes: nothing to send.
+    #expect(ReceiverWrite.lighting(block, padding: []).chunks == nil)
+    #expect(ReceiverWrite.lighting(block, padding: Array(padding.prefix(11))).chunks == nil)
+    #expect(ReceiverWrite.lighting(block, padding: padding + [0]).chunks == nil)
+}
+
 /// Wrong lengths give no chunks; a lighting block without `5A A5` at 126–127 neither.
 @Test func writesRefuseWrongData() {
     var noSignature = realF99ProBlock
     noSignature[127] = 0x00
-    #expect(ReceiverWrite.lighting(noSignature).chunks == nil)
-    #expect(ReceiverWrite.lighting(Array(realF99ProBlock.prefix(127))).chunks == nil)
-    #expect(ReceiverWrite.lighting(realF99ProBlock + [0]).chunks == nil)
+    #expect(ReceiverWrite.lighting(noSignature, padding: zeroPadding).chunks == nil)
+    #expect(ReceiverWrite.lighting(Array(realF99ProBlock.prefix(127)), padding: zeroPadding).chunks == nil)
+    #expect(ReceiverWrite.lighting(realF99ProBlock + [0], padding: zeroPadding).chunks == nil)
     #expect(ReceiverWrite.palettes(Array(realF99ProReceiverPalettes.prefix(483))).chunks == nil)
     #expect(ReceiverWrite.palettes(realF99ProReceiverPalettes + [0]).chunks == nil)
     #expect(ReceiverWrite.perKey(Array(realF99ProPerKey.prefix(377))).chunks == nil)
@@ -76,7 +92,9 @@ private func staticBlock() throws -> [UInt8] {
 
 /// Every chunk Tecla can build passes the gate for a writable model, and none for the H108.
 @Test func builtChunksPassTheGateOnlyForWritableModels() throws {
-    let writes: [ReceiverWrite] = [.lighting(realF99ProBlock), .palettes(realF99ProReceiverPalettes),
+    let writes: [ReceiverWrite] = [.lighting(realF99ProBlock, padding: zeroPadding),
+                                   .lighting(realF99ProBlock, padding: (0..<12).map { 0xFF - $0 }),
+                                   .palettes(realF99ProReceiverPalettes),
                                    .perKey(realF99ProPerKey)]
     for write in writes {
         for chunk in try #require(write.chunks) {

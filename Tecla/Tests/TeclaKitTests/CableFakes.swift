@@ -5,11 +5,19 @@ import Foundation
 final class VirtualClock: CableClock, @unchecked Sendable {
     private let lock = NSLock()
     private var current = Duration.zero
+    private var hook: (@Sendable (Duration) async -> Void)?
+
+    /// Runs at the start of each sleep, before the time moves.
+    var onSleep: (@Sendable (Duration) async -> Void)? {
+        get { lock.withLock { hook } }
+        set { lock.withLock { hook = newValue } }
+    }
 
     func now() -> Duration { lock.withLock { current } }
 
     func sleep(for duration: Duration) async throws {
         try Task.checkCancellation()
+        await onSleep?(duration)
         lock.withLock { current += max(duration, .zero) }
         await Task.yield()
     }
