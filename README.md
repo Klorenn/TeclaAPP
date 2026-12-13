@@ -51,10 +51,17 @@ For AULA keyboards it's an alternative to the official software (AULA HUB): no b
   - click a key on the drawing and choose what it does: another key, a modifier, a media key or a shortcut, with Mac names (⌃ Control, ⌥ Option, ⌘ Command…);
   - changed keys show in blue; "Restore This Key" and "Restore All" bring back what each key did at first;
   - "Apply" makes a backup first, writes only the keys you changed and reads them back to check. Fn is never changed. The first time, Tecla asks first.
+  - a key can also run one of the keyboard's macros, 1 to 20 times.
+- **Macros** (over the cable only; **experimental**: not tested on a real keyboard yet):
+  - up to 4 macros, each with a name of 1 to 8 characters and its steps (press and release a key, with the wait after each one in ms);
+  - add keys from a list, or **record** them from your Mac's keyboard (Tecla only listens while "Record" is on, and only in its own window);
+  - for now the macros take at most **126 bytes** in all, until a real keyboard shows the rest of its macro memory is safe to use;
+  - only the last macro can be removed, and not while a key uses it. "Apply" makes a backup first and reads the macros back to check. The first time, Tecla asks first.
 - **5 languages:** English, Español, Português, 简体中文 and 日本語.
 - **Appearance:** System, Light or Dark.
 - Language and appearance are chosen the first time you open the app, and can be changed later in Settings › General.
 - **Backups** of the keyboard's configuration: automatic over the receiver, and before every save. They are never deleted.
+- **Restore** a backup's keys and macros over the cable ("Restore…" in Backups; **experimental**: not tested on a real keyboard yet). It says how many keys would change, makes a backup first, and lists the keys it left as they were. Lighting is not restored.
 - **Diagnostics:** shows every frame sent (→) and received (←).
 
 ## Screenshots
@@ -69,7 +76,8 @@ For AULA keyboards it's an alternative to the official software (AULA HUB): no b
     <td align="center"><img src="docs/capturas/iluminacion-ansi.png" width="420" alt="ANSI layout"><br><sub>ANSI or ISO drawing, with your Mac's letters</sub></td>
   </tr>
   <tr>
-    <td align="center" colspan="2"><img src="docs/capturas/teclas.png" width="420" alt="Remapping keys"><br><sub>Remapping a key over the cable (experimental)</sub></td>
+    <td align="center"><img src="docs/capturas/teclas.png" width="420" alt="Remapping keys"><br><sub>Remapping a key over the cable (experimental)</sub></td>
+    <td align="center"><img src="docs/capturas/macros.png" width="420" alt="Editing a macro"><br><sub>Editing a macro over the cable (experimental)</sub></td>
   </tr>
   <tr>
     <td align="center"><img src="docs/capturas/bateria-cargando.png" width="240" alt="Battery charging"><br><sub>Charging countdown</sub></td>
@@ -100,6 +108,8 @@ Tecla does the most with AULA keyboards. Keyboards from other brands are recogni
 | Reads model, battery and lighting (2.4G receiver and cable) | AULA F75, F87, F87 Pro, F99, F99 Pro, H108 |
 | Saves lighting and paints keys (over the cable; over the receiver, **experimental**) | AULA F75, F87, F87 Pro, F99, F99 Pro |
 | Remaps keys, base layer only (over the cable only; **experimental**, not tested on a real keyboard yet) | AULA F75, F87, F87 Pro, F99, F99 Pro |
+| Macros: up to 4, 126 bytes for now (over the cable only; **experimental**, not tested on a real keyboard yet) | AULA F75, F87, F87 Pro, F99, F99 Pro |
+| Restores keys and macros from a backup (over the cable only; **experimental**, not tested on a real keyboard yet) | AULA F75, F87, F87 Pro, F99, F99 Pro |
 
 It has been tested with a real **AULA F99 Pro** and a real **AULA F75**.
 
@@ -167,14 +177,14 @@ Tecla uses IOKit HID. It never opens a device in exclusive mode, so the keyboard
 - Writes: `0x04` lighting (10 chunks), `0x09` palettes (37 chunks) and `0x02` per-key colors (37 chunks), the same frames the official HUB sends, in the same order and at the same pace (**experimental**); afterwards Tecla reads the blocks back and compares them. **Nothing else:** no key map (`0x01`) and no macros (`0x03`). The key map is only read (`0x41`, layer 0) to know which key each color lights.
 
 **USB cable** (`258A:010C`, vendor interface FF00/1): 520-byte 0x06 *feature reports*. Each command is a SET followed by a GET.
-- Reads: `0x82` identity, `0x87` battery, `0x84` lighting, `0x8A` palette, `0x83` key map and `0x86` per-key colors.
-- Writes: `0x04` lighting, `0x0A` palette, `0x06` per-key colors and `0x03` key map, base layer only (**experimental**). **Nothing else.**
+- Reads: `0x82` identity, `0x87` battery, `0x84` lighting, `0x8A` palette, `0x83` key map, `0x86` per-key colors and `0x85` macros.
+- Writes: `0x04` lighting, `0x0A` palette, `0x06` per-key colors, `0x03` key map, base layer only, and `0x05` macros (both **experimental**; see [docs/protocolo-cable-teclas-macros.md](docs/protocolo-cable-teclas-macros.md), in Spanish). **Nothing else.**
 
 The protocol is documented in [docs/protocolo-cable-hub.md](docs/protocolo-cable-hub.md), [docs/protocolo-receptor-escritura.md](docs/protocolo-receptor-escritura.md) and [docs/colores-por-tecla.md](docs/colores-por-tecla.md) (in Spanish). It was worked out by reading the official software and checking it against real keyboards.
 
 ### Safety: how it avoids damaging the keyboard
 
-- **Byte-by-byte gates:** `SafetyGate` (receiver) and `CableSafetyGate` (cable) only let through frames with an exact, known shape. Any other is rejected before it reaches the keyboard. There is no way to write macros or firmware, nor the key map over the receiver.
+- **Byte-by-byte gates:** `SafetyGate` (receiver) and `CableSafetyGate` (cable) only let through frames with an exact, known shape. Any other is rejected before it reaches the keyboard. There is no way to write firmware, nor the key map or macros over the receiver.
 - **Identified models only:** over the cable or the receiver, it only writes to the models in the list, and only after identifying them on that same connection. With both connected, it saves over the cable.
 - **Backup, write and read back.** This is what a save with "Apply" looks like:
 

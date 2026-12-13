@@ -127,7 +127,7 @@ Debe:
 - Ofrecer solo los modos del F99 Pro de 7.2. Para apagar, usar el modo 0 y, para encender, el 1, igual que el interruptor del HUB.
 
 No debe:
-- Usar `0x11` (reset: `[17,0,0,1,0,1,0,e]` @1936690), `0x08` (luz en tiempo real o GIF, @1936291), `0x0B`/`0x0C`/`0x0D` (hora e imágenes de la pantalla) ni `0x03`/`0x05` (mapa de teclas y macros).
+- Usar `0x11` (reset: `[17,0,0,1,0,1,0,e]` @1936690), `0x08` (luz en tiempo real o GIF, @1936291), `0x0B`/`0x0C`/`0x0D` (hora e imágenes de la pantalla). `0x03`/`0x05` (mapa de teclas y macros) solo se usan con la forma exacta del HUB que deja pasar `CableSafetyGate`, únicamente por cable, con copia antes y relectura después (experimental): ver [protocolo-cable-teclas-macros.md](protocolo-cable-teclas-macros.md).
 - Hacer un GET sin un SET previo. El HUB lo hace en `readAll(2)` a los 500 ms: es una rareza que no hay que copiar.
 - Escribir brillo o velocidad en los modos 0, 19, 275 y 277.
 - Usar las disposiciones de `e3t` o `n3t` (modo en `[33]`, brillo×4).
