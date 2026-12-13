@@ -86,15 +86,15 @@ private struct SocialCard: View {
                             .tracking(-1.5)
                             .foregroundStyle(.white)
                     }
-                    Text("The native Mac app for\nAULA keyboards")
+                    Text("The native Mac app for\nyour keyboard")
                         .font(.system(size: 34, weight: .semibold))
                         .foregroundStyle(.white.opacity(0.88))
                         .lineSpacing(2)
                         .padding(.top, 26)
                     VStack(alignment: .leading, spacing: 14) {
                         feature("battery.75percent", "Battery and time left")
-                        feature("sparkles", "Every lighting effect")
-                        feature("paintbrush.pointed.fill", "Paint each key")
+                        feature("paintbrush.pointed.fill", "AULA lighting, key by key")
+                        feature("keyboard", "Knows Logitech, Razer and more")
                         feature("checkmark.shield.fill", "Safe saves, with backups")
                     }
                     .padding(.top, 34)

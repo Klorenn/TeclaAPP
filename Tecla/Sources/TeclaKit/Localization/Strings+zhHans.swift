@@ -166,7 +166,7 @@ extension Strings {
         "conectado, sin identificar": "已连接，未识别",
         "modelo desconocido": "未知型号",
         "Te damos la bienvenida a Tecla": "欢迎使用Tecla",
-        "Tecla configura la iluminación de tu teclado AULA y vigila su batería desde la barra de menús.": "Tecla可在菜单栏中设置AULA键盘的灯光，并留意其电池电量。",
+        "Tecla reconoce tu teclado y vigila su batería desde la barra de menús. En los teclados AULA también configura la iluminación.": "Tecla可在菜单栏中识别你的键盘，并留意其电池电量。对于AULA键盘，还可以设置灯光。",
         "Continuar": "继续",
         "Teclado cargado": "键盘已充满电",
         "El teclado ya tiene la batería llena": "键盘电池已充满。",

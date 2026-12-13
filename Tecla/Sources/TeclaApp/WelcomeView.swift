@@ -25,7 +25,7 @@ struct WelcomeView: View {
             Text(tr("Te damos la bienvenida a Tecla"))
                 .font(.title.weight(.semibold))
                 .padding(.top, 8)
-            Text(tr("Tecla configura la iluminación de tu teclado AULA y vigila su batería desde la barra de menús."))
+            Text(tr("Tecla reconoce tu teclado y vigila su batería desde la barra de menús. En los teclados AULA también configura la iluminación."))
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)

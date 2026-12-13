@@ -5,8 +5,9 @@
 <h1 align="center">Tecla</h1>
 
 <p align="center">
-  <b>A native Mac app for AULA keyboards.</b><br>
-  Battery, lighting and per-key colors, from the menu bar.
+  <b>A native Mac app for your keyboard.</b><br>
+  Battery, lighting and per-key colors for AULA keyboards, from the menu bar.<br>
+  It also recognizes keyboards from Logitech, Razer, Corsair, Redragon and more.
 </p>
 
 <p align="center">
@@ -25,17 +26,18 @@
   <img src="docs/capturas/personalizado.png" width="760" alt="Painting keys in “Custom”">
 </p>
 
-Tecla lives in the menu bar. It recognizes the keyboard you plug in, tells you how much battery it has left and how long until it's fully charged, and lets you change the lighting and paint each key a different color.
+Tecla lives in the menu bar. It recognizes the keyboard you plug in. With AULA keyboards it tells you how much battery is left and how long until it's fully charged, and lets you change the lighting and paint each key a different color. Keyboards from other brands are recognized by name, and show their battery when macOS reports it.
 
-It's an alternative to the official software (AULA HUB): no browser, no accounts and no network. It's written in Swift and SwiftUI.
+For AULA keyboards it's an alternative to the official software (AULA HUB): no browser, no accounts and no network. It's written in Swift and SwiftUI.
 
 > [!NOTE]
-> **Unofficial project.** It is not affiliated with or endorsed by AULA or Ajazz. "AULA" is a trademark of its owners and is used here only to say which keyboards it works with. Use it at your own risk.
+> **Unofficial project.** It is not affiliated with or endorsed by AULA, Ajazz or any other keyboard maker. Brand names are trademarks of their owners and are used here only to say which keyboards it works with. Use it at your own risk.
 
 ## What it does
 
 - **Recognizes the keyboard on its own**, through the 2.4G receiver or the USB cable. It shows the model and how it's connected.
   - It recognizes 110 keyboards from the official AULA catalog; the ones it can't handle it only names, without opening them.
+  - It also names keyboards from Logitech G, Razer, Corsair, SteelSeries, HyperX, Keychron, Redragon, Royal Kludge and Apple, without opening them.
 - **Battery, always with a time:**
   - **Discharging:** "About 53 h left (approx.)" from the very first moment, using the battery life from each model's manual and adjusted to how you have the lights set. Once it sees the battery drop, it uses what it measures.
   - **Charging:** "Full in about 25 min (approx.)" from the moment you plug in, with a countdown. It learns each model's charging speed.
@@ -81,6 +83,10 @@ It requires **macOS 15** or later.
 
 ## Keyboards
 
+Tecla does the most with AULA keyboards. Keyboards from other brands are recognized and show their battery when macOS reports it; their lighting is not supported yet.
+
+### AULA
+
 | What | Models |
 |---|---|
 | Recognizes the name (through IOKit, without opening it) | 110 keyboards from the AULA catalog |
@@ -89,9 +95,9 @@ It requires **macOS 15** or later.
 
 It has been tested with a real **AULA F99 Pro** and a real **AULA F75**.
 
-## Other keyboards
+### Other brands
 
-Tecla also recognises keyboards of other brands, without opening them: Logitech G, Razer, Corsair, SteelSeries, HyperX, Keychron, Redragon, Royal Kludge, Apple, and Akko, Epomaker or MonsGeek when the product name says so. Any other keyboard shows with the name macOS gives it. Without an AULA receiver or cable, the header shows the first one («Logitech G915 · Bluetooth»), and Information lists them all.
+Tecla also recognizes keyboards of other brands, without opening them: Logitech G, Razer, Corsair, SteelSeries, HyperX, Keychron, Redragon, Royal Kludge, Apple, and Akko, Epomaker or MonsGeek when the product name says so. Any other keyboard shows with the name macOS gives it. Without an AULA receiver or cable, the header shows the first one («Logitech G915 · Bluetooth»), and Information lists them all.
 
 | What | Keyboards |
 |---|---|

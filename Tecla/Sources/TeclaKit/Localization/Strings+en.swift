@@ -166,7 +166,7 @@ extension Strings {
         "conectado, sin identificar": "connected, not identified",
         "modelo desconocido": "unknown model",
         "Te damos la bienvenida a Tecla": "Welcome to Tecla",
-        "Tecla configura la iluminación de tu teclado AULA y vigila su batería desde la barra de menús.": "Tecla sets up your AULA keyboard’s lighting and keeps an eye on its battery, right from the menu bar.",
+        "Tecla reconoce tu teclado y vigila su batería desde la barra de menús. En los teclados AULA también configura la iluminación.": "Tecla recognizes your keyboard and keeps an eye on its battery, right from the menu bar. On AULA keyboards it also sets up the lighting.",
         "Continuar": "Continue",
         "Teclado cargado": "Keyboard Charged",
         "El teclado ya tiene la batería llena": "The keyboard is fully charged.",

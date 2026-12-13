@@ -1,6 +1,6 @@
 # Tecla
 
-App de barra de menús para teclados AULA, por el receptor 2.4G Compx (3554:FA09) o por el cable USB. Muestra el modelo y la batería, avisa cuando baja al 20 % y al 10 % y cuando termina de cargar, y guarda una copia de la configuración del teclado al conectar el receptor, si la última copia del receptor tiene más de 24 h. Por el cable, en los modelos de la lista, cambia la iluminación y pinta los colores de cada tecla.
+App de barra de menús para teclados. Los de otras marcas solo los reconoce (ver `../docs/otras-marcas.md`). Con los AULA, por el receptor 2.4G Compx (3554:FA09) o por el cable USB, muestra el modelo y la batería, avisa cuando baja al 20 % y al 10 % y cuando termina de cargar, y guarda una copia de la configuración del teclado al conectar el receptor, si la última copia del receptor tiene más de 24 h. Por el cable, en los modelos de la lista, cambia la iluminación y pinta los colores de cada tecla.
 
 ## Compilar y abrir
 

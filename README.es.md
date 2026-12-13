@@ -5,8 +5,9 @@
 <h1 align="center">Tecla</h1>
 
 <p align="center">
-  <b>Una app nativa de Mac para los teclados AULA.</b><br>
-  Batería, iluminación y colores por tecla, desde la barra de menús.
+  <b>Una app nativa de Mac para tu teclado.</b><br>
+  Batería, iluminación y colores por tecla para los teclados AULA, desde la barra de menús.<br>
+  También reconoce teclados de Logitech, Razer, Corsair, Redragon y más.
 </p>
 
 <p align="center">
@@ -25,17 +26,18 @@
   <img src="docs/capturas/personalizado.png" width="760" alt="Pintar teclas en «Personalizado»">
 </p>
 
-Tecla vive en la barra de menús. Reconoce el teclado que conectes, te dice cuánta batería le queda y cuánto le falta para cargarse, y te deja cambiar la iluminación y pintar cada tecla de un color.
+Tecla vive en la barra de menús. Reconoce el teclado que conectes. Con los teclados AULA te dice cuánta batería le queda y cuánto le falta para cargarse, y te deja cambiar la iluminación y pintar cada tecla de un color. Los teclados de otras marcas los reconoce por su nombre, y muestra su batería cuando macOS la da.
 
-Es una alternativa al software oficial (AULA HUB): sin navegador, sin cuentas y sin red. Está hecha en Swift y SwiftUI.
+Para los teclados AULA es una alternativa al software oficial (AULA HUB): sin navegador, sin cuentas y sin red. Está hecha en Swift y SwiftUI.
 
 > [!NOTE]
-> **Proyecto no oficial.** No está afiliado a AULA ni a Ajazz, ni cuenta con su apoyo. «AULA» es una marca de sus dueños y aquí se usa solo para decir con qué teclados funciona. Úsala bajo tu responsabilidad.
+> **Proyecto no oficial.** No está afiliado a AULA, a Ajazz ni a ningún otro fabricante de teclados, ni cuenta con su apoyo. Las marcas son de sus dueños y aquí se usan solo para decir con qué teclados funciona. Úsala bajo tu responsabilidad.
 
 ## Qué hace
 
 - **Reconoce el teclado solo**, por el receptor 2.4G o por el cable USB. Muestra el modelo y cómo está conectado.
   - Reconoce 110 teclados del catálogo oficial de AULA; los que no puede manejar solo los nombra, sin abrirlos.
+  - También nombra teclados de Logitech G, Razer, Corsair, SteelSeries, HyperX, Keychron, Redragon, Royal Kludge y Apple, sin abrirlos.
 - **Batería, siempre con un tiempo:**
   - **Descargando:** «Quedan unas 53 h (aprox.)» desde el primer momento, con la duración del manual de cada modelo y según cómo tengas las luces. Cuando ve bajar la batería, usa lo que mide.
   - **Cargando:** «Lleno en unos 25 min (aprox.)» desde que enchufas, con una cuenta atrás. Aprende la velocidad de carga de cada modelo.
@@ -81,6 +83,10 @@ Necesita **macOS 15** o superior.
 
 ## Teclados
 
+Con los teclados AULA, Tecla hace todo. Los de otras marcas los reconoce y muestra su batería cuando macOS la da; su iluminación todavía no está.
+
+### AULA
+
 | Qué | Modelos |
 |---|---|
 | Reconoce el nombre (por IOKit, sin abrirlo) | 110 teclados del catálogo de AULA |
@@ -89,7 +95,7 @@ Necesita **macOS 15** o superior.
 
 Está probada con un **AULA F99 Pro** y un **AULA F75** reales.
 
-## Otros teclados
+### Otras marcas
 
 Tecla también reconoce teclados de otras marcas, sin abrirlos: Logitech G, Razer, Corsair, SteelSeries, HyperX, Keychron, Redragon, Royal Kludge, Apple, y Akko, Epomaker o MonsGeek cuando lo dice el nombre del producto. Cualquier otro teclado se ve con el nombre que le da macOS. Sin receptor ni cable AULA, la cabecera muestra el primero («Logitech G915 · Bluetooth»), e Información los lista todos.
 

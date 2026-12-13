@@ -166,7 +166,7 @@ extension Strings {
         "conectado, sin identificar": "接続済み、未識別",
         "modelo desconocido": "不明なモデル",
         "Te damos la bienvenida a Tecla": "Teclaへようこそ",
-        "Tecla configura la iluminación de tu teclado AULA y vigila su batería desde la barra de menús.": "Teclaは、メニューバーからAULAキーボードのライティングを設定し、バッテリーを見守ります。",
+        "Tecla reconoce tu teclado y vigila su batería desde la barra de menús. En los teclados AULA también configura la iluminación.": "Teclaは、メニューバーからキーボードを認識し、バッテリーを見守ります。AULAキーボードでは、ライティングの設定もできます。",
         "Continuar": "続ける",
         "Teclado cargado": "キーボードの充電完了",
         "El teclado ya tiene la batería llena": "キーボードのバッテリーがフル充電されました。",

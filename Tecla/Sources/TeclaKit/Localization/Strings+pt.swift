@@ -166,7 +166,7 @@ extension Strings {
         "conectado, sin identificar": "conectado, sem identificar",
         "modelo desconocido": "modelo desconhecido",
         "Te damos la bienvenida a Tecla": "Boas-vindas ao Tecla",
-        "Tecla configura la iluminación de tu teclado AULA y vigila su batería desde la barra de menús.": "O Tecla configura a iluminação do seu teclado AULA e acompanha a bateria direto da barra de menus.",
+        "Tecla reconoce tu teclado y vigila su batería desde la barra de menús. En los teclados AULA también configura la iluminación.": "O Tecla reconhece o seu teclado e acompanha a bateria direto da barra de menus. Nos teclados AULA, também configura a iluminação.",
         "Continuar": "Continuar",
         "Teclado cargado": "Teclado carregado",
         "El teclado ya tiene la batería llena": "A bateria do teclado está cheia.",
