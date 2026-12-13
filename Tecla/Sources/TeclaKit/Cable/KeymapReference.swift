@@ -16,18 +16,35 @@ public struct KeymapReference: Sendable {
             .appendingPathComponent("Library/Application Support/Tecla/Referencias", isDirectory: true)
     }
 
-    /// The reference for `code`, or `nil` if there is none or its file is not 504 bytes.
+    /// What is kept for a model code.
+    public enum Stored: Equatable, Sendable {
+        case absent
+        case usable(KeymapBlock)
+        /// A file is there, but it is not 504 bytes, cannot be read, or has no Fn entry: it is
+        /// not used, and never replaced (someone has to look at it).
+        case unusable(URL)
+    }
+
+    public func stored(code: ModelCode) -> Stored {
+        let url = url(for: code)
+        guard FileManager.default.fileExists(atPath: url.path) else { return .absent }
+        guard let data = try? Data(contentsOf: url), let block = KeymapBlock(Array(data)), block.hasFn
+        else { return .unusable(url) }
+        return .usable(block)
+    }
+
+    /// The reference for `code`, or `nil` if there is none or it is not usable.
     public func load(code: ModelCode) -> KeymapBlock? {
-        guard let data = try? Data(contentsOf: url(for: code)) else { return nil }
-        return KeymapBlock(Array(data))
+        if case .usable(let block) = stored(code: code) { block } else { nil }
     }
 
     /// Keeps `block` as the reference for `code`, unless that code already has a file (even one
-    /// `load` cannot read): never overwrites. The file appears whole or not at all.
+    /// that is not usable): never overwrites. A block without Fn is not a plausible map and is
+    /// not kept. The file appears whole or not at all.
     public func saveIfAbsent(_ block: KeymapBlock, code: ModelCode) throws {
         let fm = FileManager.default
         let destination = url(for: code)
-        guard !fm.fileExists(atPath: destination.path) else { return }
+        guard block.hasFn, !fm.fileExists(atPath: destination.path) else { return }
         try fm.createDirectory(at: root, withIntermediateDirectories: true)
         let temporary = root.appendingPathComponent(".\(UUID().uuidString).tmp")
         try Data(block.bytes).write(to: temporary, options: .atomic)
@@ -40,7 +57,7 @@ public struct KeymapReference: Sendable {
         }
     }
 
-    private func url(for code: ModelCode) -> URL {
+    public func url(for code: ModelCode) -> URL {
         let hex = code.bytes.map { byte in
             let digits = String(byte, radix: 16, uppercase: true)
             return digits.count == 1 ? "0" + digits : digits

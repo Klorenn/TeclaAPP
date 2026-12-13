@@ -445,3 +445,26 @@ private actor BusyProbe {
     await plain.round()
     #expect(plain.keyMaps[.ansi] == KeyIndexMap.parse(remapped, physical: .ansi))
 }
+
+/// A reference that cannot be kept, or a file that is not one, is said, not swallowed.
+@MainActor @Test func receiverKeymapReferenceProblemsAreReported() async throws {
+    let code = ModelCode(bytes: [0x03, 0x00, 0x00, 0x00, 0x01, 0x58])
+    // The folder cannot be made: a file stands where it should be.
+    let blocker = FileManager.default.temporaryDirectory.appendingPathComponent("tecla-ref-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: blocker) }
+    try Data([0]).write(to: blocker)
+    let connection = ReceiverConnection(model: .f99Pro, link: FakeReceiverSaveLink(), code: code,
+                                        reference: KeymapReference(root: blocker))
+    await connection.round()
+    #expect(connection.keymapReferenceProblem?.hasPrefix("No se pudo guardar el mapa original de este teclado:") == true)
+    #expect(connection.keyMaps[.ansi] == KeyIndexMap.parse(realF99ProKeymap, physical: .ansi))
+    // A file that is not a reference.
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent("tecla-ref-\(UUID().uuidString)", isDirectory: true)
+    defer { try? FileManager.default.removeItem(at: root) }
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+    try Data([1, 2, 3]).write(to: root.appendingPathComponent("keymap-0-030000000158.bin"))
+    let other = ReceiverConnection(model: .f99Pro, link: FakeReceiverSaveLink(), code: code,
+                                   reference: KeymapReference(root: root))
+    await other.round()
+    #expect(other.keymapReferenceProblem?.contains("keymap-0-030000000158.bin") == true)
+}

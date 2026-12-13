@@ -69,6 +69,8 @@ public enum ErrorText {
             tr("El mapa de teclas cambió en el teclado desde que se leyó. Revisa los cambios y vuelve a guardar. No se ha escrito nada.")
         case .macroMissing: tr("La macro elegida no está en el teclado. No se ha escrito nada.")
         case .nothingToChange: tr("Ya estaba así; no se envió nada")
+        case .implausibleBlock:
+            tr("El mapa de teclas leído no se parece al de este teclado (teclas vacías o Fn distintas del mapa original). No se ha escrito nada.")
         }
     }
 
@@ -101,7 +103,7 @@ public enum ErrorText {
     }
 
     /// The path with `~` for the home folder.
-    private static func displayPath(_ url: URL) -> String {
+    static func displayPath(_ url: URL) -> String {
         let home = FileManager.default.homeDirectoryForCurrentUser.path
         let path = url.path
         return path.hasPrefix(home + "/") ? "~" + path.dropFirst(home.count) : path

@@ -221,6 +221,9 @@ public actor CableLightingWriter {
         }
     }
 
+    /// The only place a `.writeKeymap` frame is built (`keymapWriteIsBuiltOnlyBySaveKeymap`
+    /// checks it): every 0x03 goes through `KeymapPlan`, the backup and the reread here. Any other
+    /// path that writes the keymap (a restore) must call this method, not build the frame.
     private func saveKeymap(_ changes: [KeymapChange], reference: KeymapBlock) async throws -> KeymapSaveReceipt {
         let (identity, model) = try requireWritableModel()
         let read = try await readKeymapWithTail()
@@ -480,7 +483,7 @@ public actor CableLightingWriter {
     // MARK: - Sending
 
     /// SET of `request`, then at once its GET; returns the reply's `length` data bytes.
-    func exchange(_ request: CableRequest, length: Int, settle: Duration = .zero) async throws -> [UInt8] {
+    private func exchange(_ request: CableRequest, length: Int, settle: Duration = .zero) async throws -> [UInt8] {
         try CableReply.data(try await exchangeReply(request, settle: settle), for: request, length: length)
     }
 
@@ -499,7 +502,7 @@ public actor CableLightingWriter {
 
     /// Gate, waits (30 ms since the last SET, `settle` since the last SET or GET finished, then
     /// idle, except after the first write of a save), and the SET.
-    func send(_ request: CableRequest, settle: Duration = .zero) async throws {
+    private func send(_ request: CableRequest, settle: Duration = .zero) async throws {
         try Task.checkCancellation()
         let bytes = request.bytes
         do {

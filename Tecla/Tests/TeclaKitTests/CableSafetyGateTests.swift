@@ -15,7 +15,18 @@ private let listed: [ModelCode] = [
 private let block = (0..<128).map { UInt8(truncatingIfNeeded: $0 &* 3 &+ 1) }
 private let palette = (0..<483).map { UInt8(truncatingIfNeeded: $0 &* 5 &+ 2) }
 private let perKey = (0..<378).map { UInt8(truncatingIfNeeded: $0 &* 7 &+ 9) }
-private let keymapBlock = (0..<504).map { UInt8(truncatingIfNeeded: $0 &* 11 &+ 3) }
+/// Any bytes, with Fn (`0D 00 00 00`) at entry 59 as on the real F99 Pro.
+private let keymapBlock: [UInt8] = {
+    var block = (0..<504).map { UInt8(truncatingIfNeeded: $0 &* 11 &+ 3) }
+    block.replaceSubrange(236..<240, with: [0x0D, 0x00, 0x00, 0x00])
+    return block
+}()
+/// 504 bytes of `fill` with Fn at entry `entry` (or none).
+private func keymapFilled(_ fill: UInt8, fnAt entry: Int?) -> [UInt8] {
+    var block = [UInt8](repeating: fill, count: 504)
+    if let entry { block.replaceSubrange(4 * entry ..< 4 * entry + 4, with: [0x0D, 0x00, 0x00, 0x00]) }
+    return block
+}
 private let keymapTail: [UInt8] = [0xA1, 0xB2, 0xC3, 0xD4, 0xE5, 0xF6]
 
 /// 520 bytes: 0x06, then `head`, then zeros.
@@ -54,10 +65,13 @@ private func frame(_ head: [UInt8]) -> [UInt8] {
     // The keymap write of PTM §H.1: any 504 + 6 bytes at 8…517, then `5A A5`.
     try CableSafetyGate.check(frame([0x03, 0x00, 0x00, 0x01, 0x00, 0xF8, 0x01] + keymapBlock + keymapTail + [0x5A, 0xA5]),
                               identity: f99Pro)
-    try CableSafetyGate.check(frame([0x03, 0x00, 0x00, 0x01, 0x00, 0xF8, 0x01] + [UInt8](repeating: 0xFF, count: 510)
-                                    + [0x5A, 0xA5]), identity: f99Pro)
-    try CableSafetyGate.check(frame([0x03, 0x00, 0x00, 0x01, 0x00, 0xF8, 0x01] + [UInt8](repeating: 0, count: 510)
-                                    + [0x5A, 0xA5]), identity: f99Pro)
+    // Any bytes around one Fn entry, at any 4-byte boundary of the block.
+    for entry in [0, 59, 125] {
+        for fill: UInt8 in [0x00, 0xFF] {
+            try CableSafetyGate.check(frame([0x03, 0x00, 0x00, 0x01, 0x00, 0xF8, 0x01] + keymapFilled(fill, fnAt: entry)
+                                            + [UInt8](repeating: fill, count: 6) + [0x5A, 0xA5]), identity: f99Pro)
+        }
+    }
     // Any value in the 378 colour bytes, 8…385.
     try CableSafetyGate.check(frame([0x06, 0x00, 0x00, 0x01, 0x00, 0x7A, 0x01] + [UInt8](repeating: 0xFF, count: 378)),
                               identity: f99Pro)
@@ -94,6 +108,7 @@ func cableEverythingElseRefused(command: UInt8) {
             bytes[515] = 0xA5
         }
         if command == 0x03 {
+            bytes[8] = 0x0D  // an Fn entry
             bytes[518] = 0x5A
             bytes[519] = 0xA5
         }
@@ -136,6 +151,7 @@ func cableUnidentifiedSweepOnlyIdentityPasses(command: UInt8) {
                 bytes[515] = 0xA5
             }
             if command == 0x03 {
+                bytes[8] = 0x0D
                 bytes[518] = 0x5A
                 bytes[519] = 0xA5
             }
@@ -209,6 +225,17 @@ func cableUnidentifiedSweepOnlyIdentityPasses(command: UInt8) {
     // The advanced-keys variant of 0x03 (PTM §C.7), and 0x03 without its marker.
     cases.append(frame([0x03, 0x00, 0x00, 0x01, 0x00, 0x00, 0x02] + [UInt8](repeating: 0, count: 510) + [0x5A, 0xA5]))
     cases.append(frame([0x03, 0x00, 0x00, 0x01, 0x00, 0xF8, 0x01] + keymapBlock))
+    // A block with no `0D 00 00 00` entry at a 4-byte boundary: all zeros, all 0xFF, Fn1 only,
+    // Fn off the boundary, or Fn only in the tail.
+    var fnOffBoundary = keymapFilled(0x00, fnAt: nil)
+    fnOffBoundary.replaceSubrange(9..<13, with: [0x0D, 0x00, 0x00, 0x00])
+    var fn1 = keymapFilled(0x00, fnAt: nil)
+    fn1.replaceSubrange(236..<240, with: [0x0D, 0x01, 0x00, 0x00])
+    for block in [keymapFilled(0x00, fnAt: nil), keymapFilled(0xFF, fnAt: nil), fn1, fnOffBoundary] {
+        cases.append(frame([0x03, 0x00, 0x00, 0x01, 0x00, 0xF8, 0x01] + block + [0, 0, 0, 0, 0, 0, 0x5A, 0xA5]))
+    }
+    cases.append(frame([0x03, 0x00, 0x00, 0x01, 0x00, 0xF8, 0x01] + keymapFilled(0x00, fnAt: nil)
+                       + [0x0D, 0x00, 0x00, 0x00, 0, 0, 0x5A, 0xA5]))
     for bytes in cases {
         #expect(throws: CableSafetyError.frameShapeNotAllowed(command: bytes[1])) {
             try CableSafetyGate.check(bytes, identity: f99Pro)

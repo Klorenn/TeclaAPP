@@ -39,6 +39,8 @@ public final class ReceiverConnection {
     public private(set) var keyMaps: [PhysicalLayout: KeyIndexMap] = [:]
     /// `KeyIndexMap.note(for:)` of that map, for `estado.txt`.
     public private(set) var keymapNote: String?
+    /// Why the reference map could not be kept or used (painting then goes by `keymap`).
+    public private(set) var keymapReferenceProblem: String?
     /// Why the last lighting read (0x44, 0x49) failed (`ErrorText`), until one works: shown
     /// where «Aplicar» waits for it, so it never just says «Leyendo…» until the next round.
     public private(set) var message: String?
@@ -128,8 +130,22 @@ public final class ReceiverConnection {
     /// store, or it could not be kept) painting goes by `keymap`, as before references existed.
     private func referenceMap(_ keymap: [UInt8]) -> [UInt8]? {
         guard let references, let code, let block = KeymapBlock(keymap) else { return nil }
-        try? references.saveIfAbsent(block, code: code)
-        return references.load(code: code)?.bytes
+        do {
+            try references.saveIfAbsent(block, code: code)
+        } catch {
+            keymapReferenceProblem = tr("No se pudo guardar el mapa original de este teclado: %@", ErrorText.message(for: error))
+            return nil
+        }
+        switch references.stored(code: code) {
+        case .usable(let kept):
+            keymapReferenceProblem = nil
+            return kept.bytes
+        case .unusable(let url):
+            keymapReferenceProblem = CableConnection.unusableReference(url)
+            return nil
+        case .absent:
+            return nil  // a read with no Fn is not kept
+        }
     }
 
     /// Why a read failed, to show until the next round tries again. Held back by the typing, it

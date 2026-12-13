@@ -14,8 +14,8 @@ public enum CableSafetyError: Error, Equatable, Sendable {
 /// byte (PCH §4.1, §10, §5.1, §7.9.2, §6.4, §7.9.3, §8.1–8.2; CPT §2.4; PTM §A.1, §C.1). Before the
 /// identity only the identity request; the battery once the keyboard has identified as a model in
 /// the catalog; everything else only for a model whose HUB effect list is the F99 Pro's (PCH
-/// §7.2). The keymap is read and written on layer 0 of the normal system only; what goes in its
-/// entries is `KeymapPlan`'s to check. The macros (`0x85`, `0x05`) are not allowed. The
+/// §7.2). The keymap is read and written on layer 0 of the normal system only, and a written block
+/// must hold an Fn entry; what else goes in its entries is `KeymapPlan`'s to check. The macros (`0x85`, `0x05`) are not allowed. The
 /// receiver's `SafetyGate` is separate and allows no keymap or macro write.
 public enum CableSafetyGate {
     /// Identity, battery, read lighting, read palette, write lighting, write palette, read
@@ -61,9 +61,11 @@ public enum CableSafetyGate {
         case 0x83: header([0x83, 0x00, 0x00, 0x01, 0x00, 0xF8, 0x01]) && zero(8..<520)
         // 378 bytes of per-key colours at 8…385, any value; no `5A A5`.
         case 0x06: header([0x06, 0x00, 0x00, 0x01, 0x00, 0x7A, 0x01]) && zero(386..<520)
-        // Layer 0 of the normal system only: 504 bytes of block and 6 of tail at 8…517, any
-        // value, then `5A A5` (PTM §C.1, §H.1).
+        // Layer 0 of the normal system only: 504 bytes of block and 6 of tail at 8…517, then
+        // `5A A5` (PTM §C.1, §H.1). The block must hold Fn (`0D 00 00 00`) at some entry, so an
+        // empty or shifted map never passes; the rest of its content is `KeymapPlan`'s.
         case 0x03: header([0x03, 0x00, 0x00, 0x01, 0x00, 0xF8, 0x01]) && bytes[518] == 0x5A && bytes[519] == 0xA5
+            && stride(from: 8, to: 512, by: 4).contains { bytes[$0 ..< $0 + 4].elementsEqual([0x0D, 0x00, 0x00, 0x00]) }
         default: false
         }
         guard ok else { throw .frameShapeNotAllowed(command: command) }

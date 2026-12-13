@@ -129,13 +129,13 @@ private func readFrame(_ head: [UInt8]) -> [UInt8] { head + [UInt8](repeating: 0
 /// The plan is refused from the fresh read: nothing more is read, backed up or written.
 @Test func keymapSaveRefusedPlanSendsOnlyTheRead() async throws {
     let cases: [([KeymapChange], KeymapError)] = [
-        ([KeymapChange(index: 59, action: .key(usage: 0x04), expected: nil)], .locked(index: 59)),
-        ([KeymapChange(index: 3, action: .other(raw: 0x0700_0004), expected: nil)], .notAssignable(index: 3)),
-        ([KeymapChange(index: 3, action: .fn, expected: nil)], .notAssignable(index: 3)),
+        ([KeymapChange(index: 59, action: .key(usage: 0x04), expected: .fn)], .locked(index: 59)),
+        ([KeymapChange(index: 3, action: .other(raw: 0x0700_0004), expected: .key(usage: 0x39))], .notAssignable(index: 3)),
+        ([KeymapChange(index: 3, action: .fn, expected: .key(usage: 0x39))], .notAssignable(index: 3)),
         ([KeymapChange(index: 3, action: .key(usage: 0x04), expected: .key(usage: 0x04))], .changedMeanwhile(indices: [3])),
         // No macro page is read yet: no key can point at a macro.
-        ([KeymapChange(index: 60, action: .macro(index: 0, count: 1), expected: nil)], .macroMissing(index: 60)),
-        ([KeymapChange(index: 126, action: .key(usage: 0x04), expected: nil)], .outOfRange(index: 126)),
+        ([KeymapChange(index: 60, action: .macro(index: 0, count: 1), expected: .key(usage: 0x42))], .macroMissing(index: 60)),
+        ([KeymapChange(index: 126, action: .key(usage: 0x04), expected: .key(usage: 0x04))], .outOfRange(index: 126)),
     ]
     for (changes, error) in cases {
         let clock = VirtualClock()
@@ -156,7 +156,7 @@ private func readFrame(_ head: [UInt8]) -> [UInt8] { head + [UInt8](repeating: 0
     defer { try? FileManager.default.removeItem(at: root) }
     let transport = FakeCableTransport(clock: clock, backupRoot: root, keymap: capsRemapped)
     let writer = try await identified(transport, clock, root: root)
-    let receipt = try await writer.applyKeymap([KeymapChange(index: 3, action: .modifier(bits: 0x01), expected: nil)],
+    let receipt = try await writer.applyKeymap([KeymapChange(index: 3, action: .modifier(bits: 0x01), expected: .modifier(bits: 0x01))],
                                                reference: try reference())
     #expect(receipt.backup == nil && !receipt.wroteAnything)
     #expect(receipt.keymap.bytes == capsRemapped)
@@ -290,4 +290,47 @@ private func cancellableSave<T: Sendable>(_ handle: TaskHandle,
     handle.set(task)
     readySink.yield()
     return task
+}
+
+/// A 0x83 that answers with the right header but a zeroed map (or Fn gone) is never written back.
+@Test func keymapSaveRefusesAnImplausibleRead() async throws {
+    let reference = try reference()
+    for keymapRead in [[UInt8](repeating: 0, count: 504), keymap(realF99ProKeymap, setting: 59, to: 0x0000_0004)] {
+        let clock = VirtualClock()
+        let root = temporaryBackupRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let transport = FakeCableTransport(clock: clock, backupRoot: root, keymap: keymapRead)
+        let writer = try await identified(transport, clock, root: root)
+        let fresh = try #require(KeymapBlock(keymapRead))
+        await #expect(throws: KeymapError.self) {
+            try await writer.applyKeymap([KeymapChange(index: 60, action: .key(usage: 0x43), expected: fresh[60])],
+                                         reference: reference)
+        }
+        #expect(transport.setCommands == [0x82, 0x83])
+        #expect(!FileManager.default.fileExists(atPath: root.path))
+        #expect(transport.keymap == keymapRead)
+    }
+}
+
+/// The 0x03 is built in one place only: `CableLightingWriter.saveKeymap`, the method that runs
+/// `KeymapPlan`, the backup and the reread (besides the frame's own definition).
+@Test func keymapWriteIsBuiltOnlyBySaveKeymap() throws {
+    let sources = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+        .deletingLastPathComponent().appendingPathComponent("Sources", isDirectory: true)
+    let files = (FileManager.default.enumerator(at: sources, includingPropertiesForKeys: nil)?
+        .compactMap { $0 as? URL }.filter { $0.pathExtension == "swift" }) ?? []
+    #expect(files.count > 40)
+    var found: [String: Int] = [:]
+    for file in files {
+        let text = try String(contentsOf: file, encoding: .utf8)
+        let count = text.components(separatedBy: ".writeKeymap(").count - 1
+        if count > 0 { found[file.lastPathComponent] = count }
+    }
+    #expect(Set(found.keys) == ["CableFrame.swift", "CableLightingWriter.swift"], "\(found)")
+    #expect(found["CableLightingWriter.swift"] == 1)
+    let writer = try String(contentsOf: sources.appendingPathComponent("TeclaKit/Cable/CableLightingWriter.swift"),
+                            encoding: .utf8)
+    let method = try #require(writer.range(of: "    private func saveKeymap("))
+    let end = try #require(writer.range(of: "\n    }\n", range: method.upperBound ..< writer.endIndex))
+    #expect(writer[method.lowerBound ..< end.upperBound].contains(".writeKeymap("))
 }
