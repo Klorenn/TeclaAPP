@@ -44,6 +44,17 @@ private func notice(_ head: [UInt8]) -> ReceiverFrame {
     #expect(BatteryStatus.fromNotice(notice([0x13,0x0A,0x02,0x00,0x04,0x02,0x58,0x10])) == nil)
     #expect(BatteryStatus.fromNotice(notice([0x13,0x0A,0x01,0x00,0x03,0x02,0x58,0x10])) == nil)
 }
+/// Real frames from the F99 Pro: with type 02 the keyboard also says whether it is connected to the
+/// receiver (01) or not (00). That is not a battery level of 1 % or 0 %.
+@Test func connectionNoticesAreNotBattery() {
+    #expect(BatteryStatus.fromNotice(notice([0x13,0x0A,0x01,0x00,0x04,0x02,0x01,0x00])) == nil)
+    #expect(BatteryStatus.fromNotice(notice([0x13,0x0A,0x01,0x00,0x04,0x02,0x00,0x00])) == nil)
+    // A real low level still counts: it carries flags, or is above 1.
+    #expect(BatteryStatus.fromNotice(notice([0x13,0x0A,0x01,0x00,0x04,0x02,0x01,0x10]))
+            == BatteryStatus(percent: 1, isCharging: true, isFull: false))
+    #expect(BatteryStatus.fromNotice(notice([0x13,0x0A,0x01,0x00,0x04,0x02,0x02,0x00]))
+            == BatteryStatus(percent: 2, isCharging: false, isFull: false))
+}
 @Test func requests() {
     #expect(Request.identity.encoded() == frame([0x13,0x05,0x01,0x00,0x00], sum: 0x19))
     #expect(Request.battery.encoded()  == frame([0x13,0x4A,0x01,0x00,0x00], sum: 0x5E))

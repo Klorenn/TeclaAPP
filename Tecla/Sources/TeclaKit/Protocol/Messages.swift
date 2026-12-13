@@ -34,9 +34,14 @@ public struct BatteryStatus: Equatable, Sendable {
     /// Unsolicited battery notice. Like the official HUB, only a frame whose bytes after the report ID
     /// are exactly `0A 01 00 04 02` counts (command, total 1, index 0, sub 0 / length 4, type 02); then
     /// `payload[1]` is the percent and `payload[2]` the flags. Other 0x0A types are not battery.
+    ///
+    /// The same type 02 also carries the keyboard's connection to the receiver: the HUB reads
+    /// `payload[1] == 1` as «online» (`deviceStatus` case 1), and the F99 Pro sends `02 01 00` and
+    /// `02 00 00` when it wakes and sleeps. Those are not a level of 1 % or 0 %.
     public static func fromNotice(_ f: ReceiverFrame) -> BatteryStatus? {
         guard f.command == 0x0A, f.total == 0x01, f.index == 0x00, f.sub == 0, f.length == 4,
               f.payload.count >= 3, f.payload[0] == 0x02 else { return nil }
+        if f.payload[1] <= 1, f.payload[2] == 0 { return nil }  // connection notice
         return make(percent: Int(f.payload[1]), flags: f.payload[2], reportsFull: true)
     }
 
