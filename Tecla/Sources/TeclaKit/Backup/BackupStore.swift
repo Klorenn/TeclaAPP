@@ -26,9 +26,11 @@ public enum BackupChannel: String, Sendable {
 
 extension BackupStore {
     /// The blocks of a backup made by cable before a save, each as `<name>.bin`: the lighting
-    /// block (0x84) and the palette (0x8A); a save of per-key colours adds their 378 bytes (0x86).
+    /// block (0x84) and the palette (0x8A); a save of per-key colours adds their 378 bytes (0x86),
+    /// and a keymap save layer 0 of the keymap (0x83, 504 bytes, named as in the receiver's backup).
     public enum CableBlock: String, CaseIterable, Sendable {
         case lighting, palette, perKey
+        case keymap = "keymap-0"
     }
 }
 

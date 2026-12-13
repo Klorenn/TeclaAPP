@@ -10,6 +10,7 @@ public protocol CableLink: Sendable {
     func readPerKey() async throws -> PerKeyColors
     func apply(_ change: LightingChange, color: (UInt8, UInt8, UInt8)?) async throws -> CableSaveReceipt
     func applyPerKey(_ colors: PerKeyColors, ensureCustomMode: Bool) async throws -> CableSaveReceipt
+    func applyKeymap(_ changes: [KeymapChange], reference: KeymapBlock) async throws -> KeymapSaveReceipt
 }
 
 extension CableLightingWriter: CableLink {}
@@ -78,7 +79,10 @@ public struct CableSaveOutcome: Equatable, Sendable {
 /// the catalog the battery every 300 s, 60 s while charging (`BatteryPolling`), and on the next
 /// round after a failure; for a writable model the lighting and palette, the keymap (once) and
 /// the per-key colours until they are read, and again after a save the reread could not
-/// confirm. Saves go through `applyLighting` and `applyPerKey`.
+/// confirm. Saves go through `applyLighting`, `applyPerKey` and `applyKeymap`.
+///
+/// With a `KeymapReference`, the first layer-0 read of a model code is kept as its reference
+/// map (never replaced), and the per-key colours take their indices from it.
 @MainActor @Observable
 public final class CableConnection {
     public static let roundInterval: Duration = .seconds(30)
@@ -90,11 +94,14 @@ public final class CableConnection {
     public private(set) var lighting: LightingSummary?
     /// Per-key colours read by cable (0x86), or confirmed by the last per-key save.
     public private(set) var perKey: PerKeyColors?
-    /// Layer 0 of the keymap (0x83, 504 bytes), read once: which key each colour index lights.
+    /// Layer 0 of the keymap (0x83, 504 bytes), read once, or as confirmed by the last keymap save.
     public private(set) var keymap: [UInt8]?
-    /// `keymap` parsed once for each physical layout of the drawing.
+    /// The reference map of this model code (`KeymapReference`): the first layer 0 Tecla read.
+    public private(set) var keymapReference: KeymapBlock?
+    /// The reference map (or, without one, `keymap`) parsed once for each physical layout of the
+    /// drawing: which key each colour index lights.
     public private(set) var keyMaps: [PhysicalLayout: KeyIndexMap] = [:]
-    /// What the keymap says about itself for `estado.txt` (`KeyIndexMap.note`).
+    /// What that map says about itself for `estado.txt` (`KeyIndexMap.note`).
     public private(set) var keymapNote: String?
     /// The last problem as `ErrorText`, or a note about the model.
     public private(set) var message: String?
@@ -109,12 +116,15 @@ public final class CableConnection {
 
     @ObservationIgnored private let link: any CableLink
     @ObservationIgnored private let clock: any CableClock
+    @ObservationIgnored private let references: KeymapReference?
     @ObservationIgnored private var lastBattery: Duration?
     @ObservationIgnored private var closed = false
 
-    public init(link: any CableLink, clock: any CableClock = ContinuousCableClock()) {
+    /// `reference`: where the reference maps are kept; without it there is none, and no keymap save.
+    public init(link: any CableLink, clock: any CableClock = ContinuousCableClock(), reference: KeymapReference? = nil) {
         self.link = link
         self.clock = clock
+        self.references = reference
     }
 
     /// The model identified, if it is in the catalog.
@@ -139,6 +149,17 @@ public final class CableConnection {
         return keymap == nil || perKey == nil ? .reading : .ready
     }
 
+    /// `keymap` as a block.
+    public var keymapBlock: KeymapBlock? { keymap.flatMap(KeymapBlock.init) }
+
+    /// Whether «Aplicar» can save the keymap now: once layer 0 and its reference map are known.
+    public var keymapSaveAvailability: CableSaveAvailability {
+        if busy { return .saving }
+        guard identity != nil else { return .identifying }
+        guard writable else { return .unsupported }
+        return keymapBlock == nil || keymapReference == nil ? .reading : .ready
+    }
+
     /// Rounds every 30 s until cancelled or closed.
     public func run() async {
         while !closed, !Task.isCancelled {
@@ -147,13 +168,15 @@ public final class CableConnection {
         }
     }
 
-    /// Whatever is due now, in order: identity, battery, lighting, keymap and per-key colours.
+    /// Whatever is due now, in order: identity, battery, lighting, keymap and per-key colours,
+    /// and the reference map until it is known.
     public func round() async {
         guard !closed else { return }
         if identity == nil { await identify() }
         if batteryDue { await readBattery() }
         if writable, lighting == nil, !closed { await readLighting() }
         if writable, keymap == nil || perKey == nil, !closed { await readPerKey() }
+        if writable, keymapReference == nil, let keymap, !closed { adoptReference(keymap) }
     }
 
     /// The cable went away: rounds stop and whatever is still in flight is dropped.
@@ -178,6 +201,26 @@ public final class CableConnection {
         let link = link
         return await save(tr("Colores por tecla"), forgetsPerKey: true, beforeSending) {
             try await link.applyPerKey(colors, ensureCustomMode: true)
+        }
+    }
+
+    /// Saves `changes` to layer 0 of the keymap (`CableLightingWriter.applyKeymap`), against the
+    /// reference map; `nil`, sending nothing, unless `keymapSaveAvailability` is `.ready`. A save
+    /// the reread could not confirm forgets the keymap, so the next round reads it again.
+    public func applyKeymap(_ changes: [KeymapChange],
+                            beforeSending: @MainActor () async -> Void) async -> CableSaveOutcome? {
+        guard keymapSaveAvailability == .ready, let reference = keymapReference else { return nil }
+        busy = true
+        defer { busy = false }
+        await beforeSending()
+        let what = tr("Teclas")
+        do {
+            let receipt = try await link.applyKeymap(changes, reference: reference)
+            if !closed { keymap = receipt.keymap.bytes }
+            return Self.saved(what, backup: receipt.backup)
+        } catch {
+            if case CableError.writeNotConfirmed = error, !closed { keymap = nil }
+            return Self.failed(what, error)
         }
     }
 
@@ -237,10 +280,7 @@ public final class CableConnection {
                 let keymap = try await link.readKeymap()
                 guard !closed else { return }
                 self.keymap = keymap
-                keyMaps = Dictionary(uniqueKeysWithValues: PhysicalLayout.allCases.compactMap { physical in
-                    KeyIndexMap.parse(keymap, physical: physical).map { (physical, $0) }
-                })
-                keymapNote = KeyIndexMap.note(for: keymap)
+                if keymapReference == nil { paint(by: keymap) }  // until the round adopts the reference
             }
             let colors = try await link.readPerKey()
             guard !closed, !busy else { return }
@@ -252,6 +292,29 @@ public final class CableConnection {
             fail(error)
             if !closed, !(error is CancellationError) { perKeyReadError = ErrorText.message(for: error) }
         }
+    }
+
+    /// The reference map of this model code: the one kept, or `keymap` kept now as it. Paints by
+    /// it. Unless it can be kept, there is none (and no keymap save); tried again every round.
+    private func adoptReference(_ keymap: [UInt8]) {
+        guard let references, let code = identity?.code, let block = KeymapBlock(keymap) else { return }
+        do {
+            try references.saveIfAbsent(block, code: code)
+        } catch {
+            message = ErrorText.message(for: error)
+            return
+        }
+        // Whatever the file holds now, even if another read kept it first.
+        guard let kept = references.load(code: code) else { return }
+        keymapReference = kept
+        paint(by: kept.bytes)
+    }
+
+    private func paint(by map: [UInt8]) {
+        keyMaps = Dictionary(uniqueKeysWithValues: PhysicalLayout.allCases.compactMap { physical in
+            KeyIndexMap.parse(map, physical: physical).map { (physical, $0) }
+        })
+        keymapNote = KeyIndexMap.note(for: map)
     }
 
     private func fail(_ error: any Error) {
@@ -269,23 +332,33 @@ public final class CableConnection {
         busy = true
         defer { busy = false }
         await beforeSending()
-        let prefix = what.map { "\($0) · " } ?? ""
         do {
             let receipt = try await write()
             if !closed {
                 lighting = LightingSummary.parse(receipt.lighting.block, palette: receipt.lighting.palette)
                 if forgetsPerKey, let colors = receipt.perKey { perKey = colors }
             }
-            let text = receipt.wroteAnything ? tr("Guardado y comprobado") : tr("Ya estaba así; no se envió nada")
-            let backup = receipt.backup.map { " · " + tr("copia previa %@", $0.lastPathComponent) } ?? ""
-            return CableSaveOutcome(text: text, isError: false, summary: prefix + text + backup)
+            return Self.saved(what, backup: receipt.backup)
         } catch {
             if case CableError.writeNotConfirmed = error, !closed {
                 lighting = nil
                 if forgetsPerKey { perKey = nil }
             }
-            let text = ErrorText.message(for: error)
-            return CableSaveOutcome(text: text, isError: true, summary: prefix + text)
+            return Self.failed(what, error)
         }
     }
+
+    /// «Guardado y comprobado» with the backup made, or «Ya estaba así» without one.
+    private static func saved(_ what: String?, backup: URL?) -> CableSaveOutcome {
+        let text = backup != nil ? tr("Guardado y comprobado") : tr("Ya estaba así; no se envió nada")
+        let made = backup.map { " · " + tr("copia previa %@", $0.lastPathComponent) } ?? ""
+        return CableSaveOutcome(text: text, isError: false, summary: prefix(what) + text + made)
+    }
+
+    private static func failed(_ what: String?, _ error: any Error) -> CableSaveOutcome {
+        let text = ErrorText.message(for: error)
+        return CableSaveOutcome(text: text, isError: true, summary: prefix(what) + text)
+    }
+
+    private static func prefix(_ what: String?) -> String { what.map { "\($0) · " } ?? "" }
 }

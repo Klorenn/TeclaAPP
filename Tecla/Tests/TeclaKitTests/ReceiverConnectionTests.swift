@@ -15,6 +15,7 @@ actor FakeReceiverSaveLink: ReceiverSaveLink {
     private var perKeyFailures: [any Error] = []
     private var saveFailures: [any Error] = []
     private var writes = true
+    private var keymap = realF99ProKeymap
     /// What a save leaves on the keyboard.
     private var saved = ReceiverLighting(block: realF99ProBlock, palettes: realF99ProReceiverPalettes)
     /// What the keyboard sent back during a save.
@@ -28,6 +29,7 @@ actor FakeReceiverSaveLink: ReceiverSaveLink {
     func failPerKeyRead(with error: any Error) { perKeyFailures.append(error) }
     func failSave(with error: any Error) { saveFailures.append(error) }
     func setNothingToWrite() { writes = false }
+    func setKeymap(_ keymap: [UInt8]) { self.keymap = keymap }
     func setSaved(_ lighting: ReceiverLighting) { saved = lighting }
     func setEchoes(_ echoes: [ReceiverBlockEcho]) { self.echoes = echoes }
 
@@ -60,7 +62,7 @@ actor FakeReceiverSaveLink: ReceiverSaveLink {
     func readKeymap() async throws -> [UInt8] {
         log(.keymap)
         if !perKeyFailures.isEmpty { throw perKeyFailures.removeFirst() }
-        return realF99ProKeymap
+        return keymap
     }
 
     func readPerKey() async throws -> PerKeyColors {
@@ -410,4 +412,36 @@ private actor BusyProbe {
     #expect(CableSaveAvailability.needsCable.note(via: .cable) == "Conecta el cable para guardar en el teclado")
     #expect(CableSaveAvailability.ready.note(via: .receiver) == nil)
     #expect(CableSaveAvailability.saving.note(via: .receiver) == "Guardando en el teclado…")
+}
+
+// MARK: - Keymap reference
+
+/// The layer-0 read over the receiver keeps the reference map too (the same layout as the
+/// cable's, PTM §G.6), never replacing one already kept; the per-key colours take their indices
+/// from it.
+@MainActor @Test func receiverKeymapReadKeepsTheReference() async throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent("tecla-ref-\(UUID().uuidString)", isDirectory: true)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let code = ModelCode(bytes: [0x03, 0x00, 0x00, 0x00, 0x01, 0x58])
+    let references = KeymapReference(root: root)
+    let link = FakeReceiverSaveLink()
+    let connection = ReceiverConnection(model: .f99Pro, link: link, code: code, reference: references)
+    await connection.round()
+    let real = try #require(KeymapBlock(realF99ProKeymap))
+    #expect(references.load(code: code) == real)
+
+    var remapped = realF99ProKeymap
+    remapped.replaceSubrange(12..<16, with: [0x00, 0x01, 0x00, 0x00])  // Caps Lock → Left Control
+    let other = FakeReceiverSaveLink()
+    await other.setKeymap(remapped)
+    let later = ReceiverConnection(model: .f99Pro, link: other, code: code, reference: references)
+    await later.round()
+    #expect(later.keymap == remapped)
+    #expect(references.load(code: code) == real)
+    #expect(later.keyMaps[.iso] == KeyIndexMap.parse(realF99ProKeymap, physical: .iso))
+    #expect(later.keyMaps[.ansi]?.index(of: 0x39) == 3)
+    // Without a reference store (or a code), the live map, as before.
+    let plain = ReceiverConnection(model: .f99Pro, link: other)
+    await plain.round()
+    #expect(plain.keyMaps[.ansi] == KeyIndexMap.parse(remapped, physical: .ansi))
 }

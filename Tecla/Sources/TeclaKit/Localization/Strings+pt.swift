@@ -216,6 +216,12 @@ extension Strings {
         "La conexión con el teclado cambió antes de guardar y no se ha enviado nada. Vuelve a pulsar «Aplicar».": "A conexão com o teclado mudou antes de salvar e nada foi enviado. Clique em “Aplicar” novamente.",
         "Al volver a leerlo, el teclado no tiene exactamente lo que se envió. No se ha reintentado. La copia de lo que tenía antes está en «%@».": "Ao ser lido de novo, o teclado não contém exatamente o que foi enviado. Não houve nova tentativa. O backup do que ele tinha antes está em “%@”.",
         "El guardado se interrumpió y no se pudo comprobar. No se ha reintentado. La copia de lo que tenía antes está en «%@».": "O salvamento foi interrompido e não pôde ser verificado. Não houve nova tentativa. O backup do que ele tinha antes está em “%@”.",
+        // Keymap saves
+        "Esa función no se puede asignar a una tecla. No se ha escrito nada.": "Essa função não pode ser atribuída a uma tecla. Nada foi gravado.",
+        "La tecla Fn y las teclas vacías del mapa original no se cambian. No se ha escrito nada.": "A tecla Fn e as teclas vazias do mapa original não são alteradas. Nada foi gravado.",
+        "Esa tecla no está en el mapa del teclado. No se ha escrito nada.": "Essa tecla não está no mapa do teclado. Nada foi gravado.",
+        "El mapa de teclas cambió en el teclado desde que se leyó. Revisa los cambios y vuelve a guardar. No se ha escrito nada.": "O mapa de teclas mudou no teclado desde que foi lido. Revise as alterações e salve novamente. Nada foi gravado.",
+        "La macro elegida no está en el teclado. No se ha escrito nada.": "A macro escolhida não está no teclado. Nada foi gravado.",
         "Todavía no se ha identificado el teclado por el receptor. No se ha escrito nada.": "O teclado ainda não foi identificado pelo receptor. Nada foi gravado.",
         "Este modelo no admite guardar la iluminación por el receptor. No se ha escrito nada.": "Este modelo não permite salvar a iluminação pelo receptor. Nada foi gravado.",
         "El bloque de iluminación leído por el receptor no tiene la forma esperada. No se ha escrito nada.": "O bloco de iluminação lido pelo receptor não tem o formato esperado. Nada foi gravado.",

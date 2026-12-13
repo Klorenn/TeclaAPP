@@ -640,7 +640,7 @@ final class AppModel {
             apply(status)
         }
         guard current == generation else { return }
-        let saving = receiverConnection(session, model)
+        let saving = receiverConnection(session, model, identity.code)
         var known: [String: [UInt8]] = [:]
         if saving.writable {
             await saving.round(rereading: true)  // it may have changed while the keyboard slept
@@ -670,13 +670,16 @@ final class AppModel {
         }
     }
 
-    /// The saving side of this receiver connection, for `model` (kept while the model stays).
-    private func receiverConnection(_ session: KeyboardSession, _ model: KeyboardModel) -> ReceiverConnection {
-        if let receiverSave, receiverSave.model == model { return receiverSave }
+    /// The saving side of this receiver connection, for `model` (kept while the model and its
+    /// code stay).
+    private func receiverConnection(_ session: KeyboardSession, _ model: KeyboardModel,
+                                    _ code: ModelCode) -> ReceiverConnection {
+        if let receiverSave, receiverSave.model == model, receiverSave.code == code { return receiverSave }
         receiverSave?.close()
         let writer = ReceiverLightingWriter(link: session, backups: BackupStore(root: BackupStore.defaultRoot),
                                             inFlight: saves.blocks)
-        let connection = ReceiverConnection(model: model, link: writer)
+        let connection = ReceiverConnection(model: model, link: writer, code: code,
+                                            reference: KeymapReference(root: KeymapReference.defaultRoot))
         receiverSave = connection
         receiverSaveConnections += 1
         return connection
@@ -796,7 +799,7 @@ final class AppModel {
         cableOpenMessage = nil
         let writer = CableLightingWriter(transport: transport, idle: SystemKeyIdle(),
                                          backups: BackupStore(root: BackupStore.defaultRoot))
-        let connection = CableConnection(link: writer)
+        let connection = CableConnection(link: writer, reference: KeymapReference(root: KeymapReference.defaultRoot))
         connection.onBattery = { [weak self, weak connection] status, raw, remeasured in
             guard let self, let connection else { return }
             cableBatteryRead(status, raw: raw, remeasured: remeasured, on: connection)

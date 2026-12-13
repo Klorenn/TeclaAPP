@@ -2,7 +2,7 @@ import Foundation
 
 /// The keyboard's own cable link (258A:010C, page 0xFF00): one feature report, ID 0x06, 520 bytes
 /// with the ID: `[06][cmd][sub][0][total][index][lenLo][lenHi][data 512]` (PCH §3.1). The only
-/// requests Tecla can build are these nine; `CableSafetyGate` checks every one again, byte by byte.
+/// requests Tecla can build are these ten; `CableSafetyGate` checks every one again, byte by byte.
 public enum CableRequest: Equatable, Sendable {
     /// `82 01 00 01 00 06 00`: model code (PCH §4.1).
     case identity
@@ -18,12 +18,16 @@ public enum CableRequest: Equatable, Sendable {
     case writePalette([UInt8])
     /// `86 00 00 01 00 7A 01`: the 378 per-key colour bytes (PCH §8.1, CPT §1.1).
     case readPerKey
-    /// `83 00 00 01 00 F8 01`: the 504-byte keymap of layer 0 (CPT §2.4), only to know which key
-    /// each colour index lights. There is no keymap write.
+    /// `83 00 00 01 00 F8 01`: the 504-byte keymap of layer 0 (CPT §2.4, PTM §A.1): which key
+    /// each colour index lights, and the block a keymap save starts from.
     case readKeymap
     /// `06 00 00 01 00 7A 01` + the 378 per-key bytes, zeros after (PCH §8.2, CPT §1.4). The
     /// command byte is 0x06, like the report ID.
     case writePerKey([UInt8])
+    /// `03 00 00 01 00 F8 01` + the 504-byte block of layer 0, then `tail` (6 bytes, frame
+    /// 512–517: what the same save's 0x83 reply carried there, or zeros) and `5A A5` at 518–519
+    /// (PTM §C.1–C.2, §H.1). Base layer only.
+    case writeKeymap(block: [UInt8], tail: [UInt8])
 
     public static let reportID: UInt8 = 0x06
     /// Bytes of a frame, the report ID included.
@@ -33,6 +37,8 @@ public enum CableRequest: Equatable, Sendable {
     public static let paletteLength = 483
     public static let perKeyLength = PerKeyColors.byteCount
     public static let keymapLength = KeyIndexMap.byteCount
+    /// Frame bytes 512–517 of a keymap write.
+    public static let keymapTailLength = 6
 
     public var command: UInt8 {
         switch self {
@@ -45,6 +51,7 @@ public enum CableRequest: Equatable, Sendable {
         case .readPerKey: 0x86
         case .readKeymap: 0x83
         case .writePerKey: 0x06
+        case .writeKeymap: 0x03
         }
     }
 
@@ -60,16 +67,18 @@ public enum CableRequest: Equatable, Sendable {
         case .readPerKey: [0x86, 0x00, 0x00, 0x01, 0x00, 0x7A, 0x01]
         case .readKeymap: [0x83, 0x00, 0x00, 0x01, 0x00, 0xF8, 0x01]
         case .writePerKey: [0x06, 0x00, 0x00, 0x01, 0x00, 0x7A, 0x01]
+        case .writeKeymap: [0x03, 0x00, 0x00, 0x01, 0x00, 0xF8, 0x01]
         }
     }
 
-    /// Whether a write carries exactly 128 (block), 483 (palette) or 378 (per-key) bytes. Reads
-    /// always do.
+    /// Whether a write carries exactly 128 (block), 483 (palette), 378 (per-key) or 504 + 6
+    /// (keymap and tail) bytes. Reads always do.
     public var hasValidPayload: Bool {
         switch self {
         case .writeLighting(let block): block.count == Self.blockLength
         case .writePalette(let palette): palette.count == Self.paletteLength
         case .writePerKey(let colors): colors.count == Self.perKeyLength
+        case .writeKeymap(let block, let tail): block.count == Self.keymapLength && tail.count == Self.keymapTailLength
         default: true
         }
     }
@@ -90,6 +99,11 @@ public enum CableRequest: Equatable, Sendable {
             frame[515] = 0xA5
         case .writePerKey(let colors):
             frame.replaceSubrange(8..<8 + Self.perKeyLength, with: colors)
+        case .writeKeymap(let block, let tail):
+            frame.replaceSubrange(8..<512, with: block)
+            frame.replaceSubrange(512..<518, with: tail)
+            frame[518] = 0x5A
+            frame[519] = 0xA5
         default:
             break
         }

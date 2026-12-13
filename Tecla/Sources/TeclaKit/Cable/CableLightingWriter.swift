@@ -58,6 +58,22 @@ public struct CableSaveReceipt: Equatable, Sendable {
     public var wroteAnything: Bool { backup != nil }
 }
 
+/// What a keymap save by cable did.
+public struct KeymapSaveReceipt: Equatable, Sendable {
+    /// The backup made before the write; `nil` when the keyboard already held every change, so
+    /// nothing was backed up or written.
+    public let backup: URL?
+    /// Layer 0 as read back after the write (as read, with no write).
+    public let keymap: KeymapBlock
+
+    public init(backup: URL?, keymap: KeymapBlock) {
+        self.backup = backup
+        self.keymap = keymap
+    }
+
+    public var wroteAnything: Bool { backup != nil }
+}
+
 /// A lighting block and palette as the keyboard holds them.
 public struct CableLighting: Equatable, Sendable {
     public let block: [UInt8]
@@ -85,6 +101,10 @@ public struct CableLighting: Equatable, Sendable {
 /// anything changes, one backup of the three; if the keyboard is not on «Personalizado», the
 /// lighting save above to mode 277; ≥ 30 ms, 0x06 with the 378 bytes; 100 ms, 0x86 again,
 /// compared byte by byte.
+///
+/// Saving the keymap (`applyKeymap`, layer 0 only) is: 0x83; the plan from that fresh read
+/// (`KeymapPlan`); if anything changes, 0x84 and 0x8A and one backup of the three blocks;
+/// ≥ 30 ms, 0x03 with the whole block (PTM §H.1); 100 ms, 0x83 again, compared on the 504 bytes.
 public actor CableLightingWriter {
     public private(set) var identity: Identity?
     /// SETs handed to the transport on this connection.
@@ -163,12 +183,67 @@ public actor CableLightingWriter {
     }
 
     /// The 504 bytes of layer 0 of the keymap (0x83), for a listed model only, to know which key
-    /// each colour index lights (`KeyIndexMap.parse(_:physical:)`). The keymap is never written.
+    /// each colour index lights (`KeyIndexMap.parse(_:physical:)`) and what a key does.
     public func readKeymap() async throws -> [UInt8] {
+        try await readKeymapRaw().block
+    }
+
+    /// The same read, with the 6 bytes a keymap write would send back after the block: reply
+    /// bytes 512–517 when the reply has them, zeros when it is shorter than 518 (PTM §C.2).
+    public func readKeymapRaw() async throws -> (block: [UInt8], tail: [UInt8]) {
         try await acquire()
         defer { release() }
         try requireWritableModel()
-        return try await exchange(.readKeymap, length: CableRequest.keymapLength)
+        return try await readKeymapWithTail()
+    }
+
+    /// Saves `changes` to layer 0 of the keymap. `reference` is the reference map of this model
+    /// code (`KeymapReference`), for what may be written back and what is locked. With nothing to
+    /// change, nothing is backed up or written (only the 0x83 read happens) and the receipt has no
+    /// backup.
+    ///
+    /// Nothing is written unless: the identity read by cable is a listed model; the 0x83 reply is
+    /// sound; `KeymapPlan` accepts the changes against that fresh read (`KeymapError` otherwise,
+    /// with nothing more sent); and the backup (lighting, palette, `keymap-0`) was saved. There is
+    /// no macro page yet, so no key may point at a macro.
+    ///
+    /// One frame, sent once. Giving up on the user's typing before it is `notSavedWhileTyping`.
+    /// Once the 0x03 has been handed to the transport the reread always runs, even if the
+    /// caller's task is cancelled meanwhile: a difference is `writeNotConfirmed(mismatch: true)`,
+    /// any other failure `writeNotConfirmed(mismatch: false)`.
+    public func applyKeymap(_ changes: [KeymapChange], reference: KeymapBlock) async throws -> KeymapSaveReceipt {
+        try await acquire()
+        defer { release() }
+        do {
+            return try await saveKeymap(changes, reference: reference)
+        } catch CableError.userTyping {
+            throw CableError.notSavedWhileTyping  // after the write it would be `writeNotConfirmed`
+        }
+    }
+
+    private func saveKeymap(_ changes: [KeymapChange], reference: KeymapBlock) async throws -> KeymapSaveReceipt {
+        let (identity, model) = try requireWritableModel()
+        let read = try await readKeymapWithTail()
+        guard let fresh = KeymapBlock(read.block) else { throw CableError.unexpectedReply(command: 0x83) }
+        let planned: KeymapBlock
+        do {
+            planned = try KeymapPlan.apply(changes, to: fresh, reference: reference, macroCount: 0)
+        } catch .nothingToChange {
+            return KeymapSaveReceipt(backup: nil, keymap: fresh)  // the keyboard already holds it, as just read
+        }
+        let lighting = try await readLighting()
+        let folder = try backUp(lighting, perKey: nil, keymap: fresh, identity: identity, model: model)
+        let confirmed = try await confirming(backup: folder) { () async throws -> KeymapBlock in
+            try await send(.writeKeymap(block: planned.bytes, tail: read.tail))  // ≥ 30 ms after the last SET, no debounce
+            // From here the frame may be on the keyboard: the reread runs in a task of its own,
+            // which the caller's cancellation does not reach.
+            let reread = try await Task {
+                try await self.exchange(.readKeymap, length: CableRequest.keymapLength, settle: self.timing.writeSettle)
+            }.value
+            guard reread == planned.bytes else { throw CableError.writeNotConfirmed(backup: folder, mismatch: true) }
+            return planned
+        }
+        return KeymapSaveReceipt(backup: folder, keymap: confirmed)
     }
 
     /// Saves `change` (and, for a single colour, `color` in slot 0 of the mode's palette group).
@@ -310,11 +385,12 @@ public actor CableLightingWriter {
 
     /// The backup made before the first write of a save (channel `cable`, never overwriting), only
     /// when something will be written.
-    private func backUp(_ current: CableLighting, perKey: PerKeyColors?, identity: Identity,
-                        model: KeyboardModel) throws -> URL {
+    private func backUp(_ current: CableLighting, perKey: PerKeyColors?, keymap: KeymapBlock? = nil,
+                        identity: Identity, model: KeyboardModel) throws -> URL {
         var blocks = [BackupStore.CableBlock.lighting.rawValue: current.block,
                       BackupStore.CableBlock.palette.rawValue: current.palette]
         if let perKey { blocks[BackupStore.CableBlock.perKey.rawValue] = perKey.bytes }
+        if let keymap { blocks[BackupStore.CableBlock.keymap.rawValue] = keymap.bytes }
         return try backups.save(identity: identity, model: model, blocks: blocks,
                                 lighting: LightingSummary.parse(current.block, palette: current.palette),
                                 date: Date(), channel: .cable)
@@ -366,6 +442,16 @@ public actor CableLightingWriter {
         return CableLighting(block: block, palette: palette)
     }
 
+    /// 0x83: the 504 data bytes, and reply bytes 512–517 (zeros when the reply is shorter than 518).
+    private func readKeymapWithTail() async throws -> (block: [UInt8], tail: [UInt8]) {
+        let reply = try await exchangeReply(.readKeymap)
+        let block = try CableReply.data(reply, for: .readKeymap, length: CableRequest.keymapLength)
+        let tailEnd = 512 + CableRequest.keymapTailLength
+        let tail = reply.count >= tailEnd ? Array(reply[512..<tailEnd])
+            : [UInt8](repeating: 0, count: CableRequest.keymapTailLength)
+        return (block, tail)
+    }
+
     private func readPerKeyColors() async throws -> PerKeyColors {
         let data = try await exchange(.readPerKey, length: CableRequest.perKeyLength)
         guard let colors = PerKeyColors.parse(data) else { throw CableError.unexpectedReply(command: 0x86) }
@@ -395,6 +481,11 @@ public actor CableLightingWriter {
 
     /// SET of `request`, then at once its GET; returns the reply's `length` data bytes.
     func exchange(_ request: CableRequest, length: Int, settle: Duration = .zero) async throws -> [UInt8] {
+        try CableReply.data(try await exchangeReply(request, settle: settle), for: request, length: length)
+    }
+
+    /// SET of `request`, then at once its GET; returns the whole reply, ID first.
+    private func exchangeReply(_ request: CableRequest, settle: Duration = .zero) async throws -> [UInt8] {
         try await send(request, settle: settle)
         let reply: [UInt8]
         do {
@@ -403,7 +494,7 @@ public actor CableLightingWriter {
             throw Self.cableError(error)
         }
         lastDoneAt = clock.now()
-        return try CableReply.data(reply, for: request, length: length)
+        return reply
     }
 
     /// Gate, waits (30 ms since the last SET, `settle` since the last SET or GET finished, then

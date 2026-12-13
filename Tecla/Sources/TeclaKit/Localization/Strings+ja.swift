@@ -216,6 +216,12 @@ extension Strings {
         "La conexión con el teclado cambió antes de guardar y no se ha enviado nada. Vuelve a pulsar «Aplicar».": "保存の前にキーボードとの接続が変わったため、何も送信していません。もう一度「適用」をクリックしてください。",
         "Al volver a leerlo, el teclado no tiene exactamente lo que se envió. No se ha reintentado. La copia de lo que tenía antes está en «%@».": "読み直したところ、キーボードの内容は送信したものと完全には一致しません。再試行はしていません。以前の設定のバックアップは「%@」にあります。",
         "El guardado se interrumpió y no se pudo comprobar. No se ha reintentado. La copia de lo que tenía antes está en «%@».": "保存が中断され、確認できませんでした。再試行はしていません。以前の設定のバックアップは「%@」にあります。",
+        // Keymap saves
+        "Esa función no se puede asignar a una tecla. No se ha escrito nada.": "その機能はキーに割り当てられません。何も書き込んでいません。",
+        "La tecla Fn y las teclas vacías del mapa original no se cambian. No se ha escrito nada.": "Fnキーと、元のマップで空のキーは変更しません。何も書き込んでいません。",
+        "Esa tecla no está en el mapa del teclado. No se ha escrito nada.": "そのキーはキーボードのマップにありません。何も書き込んでいません。",
+        "El mapa de teclas cambió en el teclado desde que se leyó. Revisa los cambios y vuelve a guardar. No se ha escrito nada.": "読み込んだ後にキーボード上のキーマップが変わりました。変更を確認してもう一度保存してください。何も書き込んでいません。",
+        "La macro elegida no está en el teclado. No se ha escrito nada.": "選んだマクロはキーボードにありません。何も書き込んでいません。",
         "Todavía no se ha identificado el teclado por el receptor. No se ha escrito nada.": "レシーバー経由でキーボードがまだ識別されていません。何も書き込んでいません。",
         "Este modelo no admite guardar la iluminación por el receptor. No se ha escrito nada.": "このモデルはレシーバー経由でのライティングの保存に対応していません。何も書き込んでいません。",
         "El bloque de iluminación leído por el receptor no tiene la forma esperada. No se ha escrito nada.": "レシーバー経由で読み込んだライティングブロックが想定した形式ではありません。何も書き込んでいません。",

@@ -21,6 +21,8 @@ extension ReceiverLightingWriter: ReceiverSaveLink {}
 @MainActor @Observable
 public final class ReceiverConnection {
     public let model: KeyboardModel
+    /// The model code identified over the receiver, for its reference map.
+    public let code: ModelCode?
     /// The LED block (0x44), as read or as confirmed by the last save.
     public private(set) var block: [UInt8]?
     /// The palettes (0x49), as read or as confirmed by the last save.
@@ -32,9 +34,10 @@ public final class ReceiverConnection {
     /// Layer 0 of the keymap (0x41, 504 bytes, as the cable's 0x83), read once: which key each
     /// colour index lights.
     public private(set) var keymap: [UInt8]?
-    /// `keymap` parsed once for each physical layout of the drawing.
+    /// The reference map of the model code (`KeymapReference`) or, without one, `keymap`, parsed
+    /// once for each physical layout of the drawing: a remapped key keeps its colour index.
     public private(set) var keyMaps: [PhysicalLayout: KeyIndexMap] = [:]
-    /// `KeyIndexMap.note(for:)` of `keymap`, for `estado.txt`.
+    /// `KeyIndexMap.note(for:)` of that map, for `estado.txt`.
     public private(set) var keymapNote: String?
     /// Why the last lighting read (0x44, 0x49) failed (`ErrorText`), until one works: shown
     /// where «Aplicar» waits for it, so it never just says «Leyendo…» until the next round.
@@ -50,12 +53,19 @@ public final class ReceiverConnection {
 
     @ObservationIgnored private let link: any ReceiverSaveLink
     @ObservationIgnored private let clock: any CableClock
+    @ObservationIgnored private let references: KeymapReference?
     @ObservationIgnored private var closed = false
 
-    public init(model: KeyboardModel, link: any ReceiverSaveLink, clock: any CableClock = ContinuousCableClock()) {
+    /// `code` and `reference`: the model code identified over the receiver and where reference
+    /// maps are kept. With both, the first layer-0 read of that code is kept as its reference
+    /// map (the receiver's 0x41 block has the cable's layout, PTM §G.6), never replacing one.
+    public init(model: KeyboardModel, link: any ReceiverSaveLink, clock: any CableClock = ContinuousCableClock(),
+                code: ModelCode? = nil, reference: KeymapReference? = nil) {
         self.model = model
         self.link = link
         self.clock = clock
+        self.code = code
+        self.references = reference
     }
 
     /// The model shares the F99 Pro's effect list and block layout.
@@ -97,9 +107,10 @@ public final class ReceiverConnection {
                 let keymap = try await link.readKeymap()
                 guard !closed else { return }
                 self.keymap = keymap
-                keymapNote = KeyIndexMap.note(for: keymap)
+                let map = referenceMap(keymap) ?? keymap
+                keymapNote = KeyIndexMap.note(for: map)
                 keyMaps = Dictionary(uniqueKeysWithValues: PhysicalLayout.allCases.compactMap { physical in
-                    KeyIndexMap.parse(keymap, physical: physical).map { (physical, $0) }
+                    KeyIndexMap.parse(map, physical: physical).map { (physical, $0) }
                 })
             }
             if rereading || perKey == nil {
@@ -111,6 +122,14 @@ public final class ReceiverConnection {
         } catch {
             if !(error is CancellationError), !closed { perKeyReadError = Self.readFailure(error) }
         }
+    }
+
+    /// The reference map of `code`, keeping `keymap` as it if there is none yet. Without one (no
+    /// store, or it could not be kept) painting goes by `keymap`, as before references existed.
+    private func referenceMap(_ keymap: [UInt8]) -> [UInt8]? {
+        guard let references, let code, let block = KeymapBlock(keymap) else { return nil }
+        try? references.saveIfAbsent(block, code: code)
+        return references.load(code: code)?.bytes
     }
 
     /// Why a read failed, to show until the next round tries again. Held back by the typing, it

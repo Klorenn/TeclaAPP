@@ -60,11 +60,15 @@ final class FakeCableTransport: CableTransport, @unchecked Sendable {
     var palette: [UInt8]
     /// 378 bytes, planes R G B (0x86 / 0x06).
     var perKey: [UInt8]
-    /// 504 bytes of layer 0 (0x83).
+    /// 504 bytes of layer 0 (0x83, written by 0x03).
     var keymap: [UInt8]
+    /// Data bytes the 0x83 reply carries after the 504 of the keymap (PTM §C.2, §I.1).
+    var keymapExtra: [UInt8] = []
+    /// Frame bytes 512–517 of the last 0x03.
+    var keymapTailWritten: [UInt8]?
     /// The device takes the writes but keeps its old bytes (a failed save).
     var ignoresWrites = false
-    /// Changes one byte of what it stores for a 0x04, a 0x0A or a 0x06 (a corrupted save).
+    /// Changes one byte of what it stores for a 0x04, a 0x0A, a 0x06 or a 0x03 (a corrupted save).
     var corruptsWrite: UInt8?
     /// Raw GET reply after a SET of this command, instead of the normal answer.
     var replyOverride: [UInt8: [UInt8]] = [:]
@@ -72,7 +76,7 @@ final class FakeCableTransport: CableTransport, @unchecked Sendable {
     var longReplies = false
     /// What a GET answers after this SET command, as an error.
     var failGet: [UInt8: any Error] = [:]
-    /// Every GET after the first write (0x04, 0x0A or 0x06) throws this (the keyboard stops
+    /// Every GET after the first write (0x04, 0x0A, 0x06 or 0x03) throws this (the keyboard stops
     /// answering mid-save).
     var failGetsAfterWrite: (any Error)?
     /// Virtual time each SET and GET takes.
@@ -104,7 +108,7 @@ final class FakeCableTransport: CableTransport, @unchecked Sendable {
             _frames.append(bytes)
             _entries.append(Entry(call: .set(bytes[1]), at: clock.now(), backups: backupCount()))
             lastSet = bytes
-            if [0x04, 0x0A, 0x06].contains(bytes[1]) { wrote = true }
+            if [0x04, 0x0A, 0x06, 0x03].contains(bytes[1]) { wrote = true }
             guard !ignoresWrites else { return }
             if bytes[1] == 0x04 {
                 block = Array(bytes[8..<136])
@@ -117,6 +121,11 @@ final class FakeCableTransport: CableTransport, @unchecked Sendable {
             if bytes[1] == 0x06 {
                 perKey = Array(bytes[8..<386])
                 if corruptsWrite == 0x06 { perKey[300] ^= 0x01 }
+            }
+            if bytes[1] == 0x03 {
+                keymap = Array(bytes[8..<512])
+                keymapTailWritten = Array(bytes[512..<518])
+                if corruptsWrite == 0x03 { keymap[200] ^= 0x01 }
             }
         }
         clock.advance(by: latency)
@@ -137,7 +146,7 @@ final class FakeCableTransport: CableTransport, @unchecked Sendable {
             case 0x84: block
             case 0x8A: palette
             case 0x86: perKey
-            case 0x83: keymap
+            case 0x83: keymap + keymapExtra
             default: []
             }
             var reply = [0x06] + Array(set[1..<8]) + data

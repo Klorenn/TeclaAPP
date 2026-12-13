@@ -1,0 +1,50 @@
+import Foundation
+
+/// The reference map of each model code: layer 0 as Tecla first read it, one file per code,
+/// `keymap-0-<12 hex>.bin`, written once and never overwritten. It gives each physical key its
+/// index (painting and the key editor do not move when a key is remapped) and the value
+/// «Restaurar» writes back. Never the HUB's position tables (PTM §E.4).
+public struct KeymapReference: Sendable {
+    public let root: URL
+
+    public init(root: URL) {
+        self.root = root
+    }
+
+    public static var defaultRoot: URL {
+        FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent("Library/Application Support/Tecla/Referencias", isDirectory: true)
+    }
+
+    /// The reference for `code`, or `nil` if there is none or its file is not 504 bytes.
+    public func load(code: ModelCode) -> KeymapBlock? {
+        guard let data = try? Data(contentsOf: url(for: code)) else { return nil }
+        return KeymapBlock(Array(data))
+    }
+
+    /// Keeps `block` as the reference for `code`, unless that code already has a file (even one
+    /// `load` cannot read): never overwrites. The file appears whole or not at all.
+    public func saveIfAbsent(_ block: KeymapBlock, code: ModelCode) throws {
+        let fm = FileManager.default
+        let destination = url(for: code)
+        guard !fm.fileExists(atPath: destination.path) else { return }
+        try fm.createDirectory(at: root, withIntermediateDirectories: true)
+        let temporary = root.appendingPathComponent(".\(UUID().uuidString).tmp")
+        try Data(block.bytes).write(to: temporary, options: .atomic)
+        defer { try? fm.removeItem(at: temporary) }
+        do {
+            // A hard link fails if the name exists, so a file that appeared meanwhile is kept.
+            try fm.linkItem(at: temporary, to: destination)
+        } catch CocoaError.fileWriteFileExists {
+            return
+        }
+    }
+
+    private func url(for code: ModelCode) -> URL {
+        let hex = code.bytes.map { byte in
+            let digits = String(byte, radix: 16, uppercase: true)
+            return digits.count == 1 ? "0" + digits : digits
+        }.joined()
+        return root.appendingPathComponent("keymap-0-\(hex).bin")
+    }
+}

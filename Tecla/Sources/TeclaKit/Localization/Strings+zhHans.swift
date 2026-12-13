@@ -216,6 +216,12 @@ extension Strings {
         "La conexión con el teclado cambió antes de guardar y no se ha enviado nada. Vuelve a pulsar «Aplicar».": "与键盘的连接在存储前发生了变化，未发送任何内容。请再次点按“应用”。",
         "Al volver a leerlo, el teclado no tiene exactamente lo que se envió. No se ha reintentado. La copia de lo que tenía antes está en «%@».": "重新读取后，键盘上的内容与发送的不完全一致。未重试。之前设置的备份位于“%@”。",
         "El guardado se interrumpió y no se pudo comprobar. No se ha reintentado. La copia de lo que tenía antes está en «%@».": "存储被中断，无法验证。未重试。之前设置的备份位于“%@”。",
+        // Keymap saves
+        "Esa función no se puede asignar a una tecla. No se ha escrito nada.": "该功能不能分配给按键。未写入任何内容。",
+        "La tecla Fn y las teclas vacías del mapa original no se cambian. No se ha escrito nada.": "Fn 键以及原始映射中为空的按键不会被更改。未写入任何内容。",
+        "Esa tecla no está en el mapa del teclado. No se ha escrito nada.": "该按键不在键盘的映射中。未写入任何内容。",
+        "El mapa de teclas cambió en el teclado desde que se leyó. Revisa los cambios y vuelve a guardar. No se ha escrito nada.": "读取后键盘上的按键映射已发生变化。请检查更改后重新存储。未写入任何内容。",
+        "La macro elegida no está en el teclado. No se ha escrito nada.": "所选的宏不在键盘上。未写入任何内容。",
         "Todavía no se ha identificado el teclado por el receptor. No se ha escrito nada.": "尚未通过接收器识别键盘。未写入任何内容。",
         "Este modelo no admite guardar la iluminación por el receptor. No se ha escrito nada.": "此型号不支持通过接收器存储灯光。未写入任何内容。",
         "El bloque de iluminación leído por el receptor no tiene la forma esperada. No se ha escrito nada.": "通过接收器读取的灯光数据块格式与预期不符。未写入任何内容。",

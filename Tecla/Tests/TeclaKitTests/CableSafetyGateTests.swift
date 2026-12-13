@@ -15,6 +15,8 @@ private let listed: [ModelCode] = [
 private let block = (0..<128).map { UInt8(truncatingIfNeeded: $0 &* 3 &+ 1) }
 private let palette = (0..<483).map { UInt8(truncatingIfNeeded: $0 &* 5 &+ 2) }
 private let perKey = (0..<378).map { UInt8(truncatingIfNeeded: $0 &* 7 &+ 9) }
+private let keymapBlock = (0..<504).map { UInt8(truncatingIfNeeded: $0 &* 11 &+ 3) }
+private let keymapTail: [UInt8] = [0xA1, 0xB2, 0xC3, 0xD4, 0xE5, 0xF6]
 
 /// 520 bytes: 0x06, then `head`, then zeros.
 private func frame(_ head: [UInt8]) -> [UInt8] {
@@ -22,17 +24,18 @@ private func frame(_ head: [UInt8]) -> [UInt8] {
 }
 
 @Test func cableListsAreFixedLiterals() {
-    #expect(CableSafetyGate.allowedCommands == [0x82, 0x87, 0x84, 0x8A, 0x04, 0x0A, 0x86, 0x83, 0x06])
+    #expect(CableSafetyGate.allowedCommands == [0x82, 0x87, 0x84, 0x8A, 0x04, 0x0A, 0x86, 0x83, 0x06, 0x03])
     #expect(CableSafetyGate.commandsWithoutIdentity == [0x82])
     #expect(CableSafetyGate.commandsForAnyKnownModel == [0x87])
     #expect(CableSafetyGate.writableModels == [.f75, .f87, .f87Pro, .f99, .f99Pro])
 }
 
-/// The nine exact shapes pass for every listed model; identity also without identity, and the
+/// The ten exact shapes pass for every listed model; identity also without identity, and the
 /// battery for any model in the catalog.
 @Test func cableExactShapesPass() throws {
     let all: [CableRequest] = [.identity, .battery, .readLighting, .readPalette, .writeLighting(block), .writePalette(palette),
-                               .readPerKey, .readKeymap, .writePerKey(perKey)]
+                               .readPerKey, .readKeymap, .writePerKey(perKey),
+                               .writeKeymap(block: keymapBlock, tail: keymapTail)]
     for code in listed {
         for request in all { try CableSafetyGate.check(request.bytes, identity: code) }
     }
@@ -48,13 +51,20 @@ private func frame(_ head: [UInt8]) -> [UInt8] {
     try CableSafetyGate.check(frame([0x86, 0x00, 0x00, 0x01, 0x00, 0x7A, 0x01]), identity: f99Pro)
     try CableSafetyGate.check(frame([0x83, 0x00, 0x00, 0x01, 0x00, 0xF8, 0x01]), identity: f99Pro)
     try CableSafetyGate.check(frame([0x06, 0x00, 0x00, 0x01, 0x00, 0x7A, 0x01] + perKey), identity: f99Pro)
+    // The keymap write of PTM §H.1: any 504 + 6 bytes at 8…517, then `5A A5`.
+    try CableSafetyGate.check(frame([0x03, 0x00, 0x00, 0x01, 0x00, 0xF8, 0x01] + keymapBlock + keymapTail + [0x5A, 0xA5]),
+                              identity: f99Pro)
+    try CableSafetyGate.check(frame([0x03, 0x00, 0x00, 0x01, 0x00, 0xF8, 0x01] + [UInt8](repeating: 0xFF, count: 510)
+                                    + [0x5A, 0xA5]), identity: f99Pro)
+    try CableSafetyGate.check(frame([0x03, 0x00, 0x00, 0x01, 0x00, 0xF8, 0x01] + [UInt8](repeating: 0, count: 510)
+                                    + [0x5A, 0xA5]), identity: f99Pro)
     // Any value in the 378 colour bytes, 8…385.
     try CableSafetyGate.check(frame([0x06, 0x00, 0x00, 0x01, 0x00, 0x7A, 0x01] + [UInt8](repeating: 0xFF, count: 378)),
                               identity: f99Pro)
 }
 
 @Test func cableRefusedCommandsLiteral() {
-    let refused: [UInt8] = [0x11, 0x08, 0x03, 0x05, 0x85, 0x81, 0x88, 0x89, 0x8B, 0x8E, 0x91,
+    let refused: [UInt8] = [0x11, 0x08, 0x05, 0x85, 0x81, 0x88, 0x89, 0x8B, 0x8E, 0x91,
                             0x9D, 0x9E, 0x9F, 0xA0, 0xA1, 0xA2, 0x0B, 0x0C, 0x0D, 0x02, 0x07, 0x00, 0xFF]
     for command in refused {
         for head in [[command, 0x00, 0x00, 0x01, 0x00, 0x80, 0x00], [command, 0x01, 0x00, 0x01, 0x00, 0x06, 0x00],
@@ -66,7 +76,7 @@ private func frame(_ head: [UInt8]) -> [UInt8] {
     }
 }
 
-/// Every command byte with each allowed header: only the nine listed commands can pass, each
+/// Every command byte with each allowed header: only the ten listed commands can pass, each
 /// only with its own header.
 @Test(arguments: Array(0...255).map(UInt8.init))
 func cableEverythingElseRefused(command: UInt8) {
@@ -74,14 +84,18 @@ func cableEverythingElseRefused(command: UInt8) {
                             [0x00, 0x00, 0x01, 0x00, 0x80, 0x00], [0x00, 0x00, 0x01, 0x00, 0xE3, 0x01],
                             [0x00, 0x00, 0x00, 0x00, 0x00, 0x02], [0x00, 0x00, 0x01, 0x00, 0x7A, 0x01],
                             [0x00, 0x00, 0x01, 0x00, 0xF8, 0x01]]
-    let allowed: Set<UInt8> = [0x82, 0x87, 0x84, 0x8A, 0x04, 0x0A, 0x86, 0x83, 0x06]
+    let allowed: Set<UInt8> = [0x82, 0x87, 0x84, 0x8A, 0x04, 0x0A, 0x86, 0x83, 0x06, 0x03]
     let ownHead: [UInt8: [UInt8]] = [0x82: heads[0], 0x87: heads[1], 0x84: heads[2], 0x04: heads[2], 0x8A: heads[3],
-                                     0x0A: heads[4], 0x86: heads[5], 0x06: heads[5], 0x83: heads[6]]
+                                     0x0A: heads[4], 0x86: heads[5], 0x06: heads[5], 0x83: heads[6], 0x03: heads[6]]
     for head in heads {
         var bytes = frame([command] + head)
         if command == 0x0A {
             bytes[514] = 0x5A
             bytes[515] = 0xA5
+        }
+        if command == 0x03 {
+            bytes[518] = 0x5A
+            bytes[519] = 0xA5
         }
         let passed = (try? CableSafetyGate.check(bytes, identity: f99Pro)) != nil
         if passed {
@@ -120,6 +134,10 @@ func cableUnidentifiedSweepOnlyIdentityPasses(command: UInt8) {
             if command == 0x0A {
                 bytes[514] = 0x5A
                 bytes[515] = 0xA5
+            }
+            if command == 0x03 {
+                bytes[518] = 0x5A
+                bytes[519] = 0xA5
             }
             let passed = (try? CableSafetyGate.check(bytes, identity: code)) != nil
             #expect(passed == (command == 0x82 && index == 0), "0x\(String(command, radix: 16)) \(String(describing: code))")
@@ -178,6 +196,19 @@ func cableUnidentifiedSweepOnlyIdentityPasses(command: UInt8) {
         bytes[index] = value
         cases.append(bytes)
     }
+    // Keymap write: base layer of the normal system only (LL = 0), the HUB's exact header, and
+    // `5A A5` at 518–519.
+    let goodKeymap = CableRequest.writeKeymap(block: keymapBlock, tail: keymapTail).bytes
+    for (index, value) in [(2, UInt8(0x01)), (2, 0x02), (2, 0x04), (2, 0x05), (3, 0x01), (4, 0x00), (4, 0x02), (5, 0x01),
+                           (6, 0x00), (6, 0x7A), (7, 0x00), (7, 0x02), (518, 0x00), (519, 0x00), (518, 0xA5),
+                           (519, 0x5A), (518, 0x5B)] {
+        var bytes = goodKeymap
+        bytes[index] = value
+        cases.append(bytes)
+    }
+    // The advanced-keys variant of 0x03 (PTM §C.7), and 0x03 without its marker.
+    cases.append(frame([0x03, 0x00, 0x00, 0x01, 0x00, 0x00, 0x02] + [UInt8](repeating: 0, count: 510) + [0x5A, 0xA5]))
+    cases.append(frame([0x03, 0x00, 0x00, 0x01, 0x00, 0xF8, 0x01] + keymapBlock))
     for bytes in cases {
         #expect(throws: CableSafetyError.frameShapeNotAllowed(command: bytes[1])) {
             try CableSafetyGate.check(bytes, identity: f99Pro)
@@ -195,11 +226,11 @@ func cableUnidentifiedSweepOnlyIdentityPasses(command: UInt8) {
     }
 }
 
-/// Lighting reads, the per-key and keymap reads and the three writes need the cable identity of a
+/// Lighting reads, the per-key and keymap reads and the four writes need the cable identity of a
 /// model with the HUB effect list.
 @Test func cableWritesNeedListedIdentity() {
     for request in [CableRequest.readLighting, .readPalette, .writeLighting(block), .writePalette(palette),
-                    .readPerKey, .readKeymap, .writePerKey(perKey)] {
+                    .readPerKey, .readKeymap, .writePerKey(perKey), .writeKeymap(block: keymapBlock, tail: keymapTail)] {
         for code in [nil, h108, unknown] {
             #expect(throws: CableSafetyError.modelNotAllowed(command: request.command)) {
                 try CableSafetyGate.check(request.bytes, identity: code)

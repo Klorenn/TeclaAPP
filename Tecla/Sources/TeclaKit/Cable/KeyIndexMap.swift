@@ -1,7 +1,8 @@
 /// Which key each per-key colour index lights, from the keyboard's own keymap (0x83, layer 0;
 /// CPT §2.4): 126 big-endian 32-bit values, and value `i` is the key at colour index `i`. Never a
-/// fixed table per model. Read only: Tecla never writes the keymap. Index `i` lies on row
-/// `i % 6` of the keyboard (column by column, top to bottom).
+/// fixed table per model: the keyboard's reference map (`KeymapReference`) when there is one, so a
+/// remapped key keeps its index. Index `i` lies on row `i % 6` of the keyboard (column by column,
+/// top to bottom).
 ///
 /// A value maps to a key only in one of these shapes (CPT §2.5):
 /// - `0x000000UU`: HID usage `UU` alone (`HIDUsageMap`);

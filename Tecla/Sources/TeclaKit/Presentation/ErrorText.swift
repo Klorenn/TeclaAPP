@@ -11,6 +11,7 @@ public enum ErrorText {
         case let error as CableError: message(for: error)
         case let error as CableSafetyError: blocked(reason(error))
         case let error as ReceiverSaveError: message(for: error)
+        case let error as KeymapError: message(for: error)
         case AppError.notIdentified: tr("Todavía no se ha identificado el teclado.")
         case AppError.unknownModel: tr("Modelo desconocido: no se hacen copias.")
         case is CancellationError: tr("Operación cancelada.")
@@ -56,6 +57,18 @@ public enum ErrorText {
                      displayPath(backup))
                 : tr("El guardado se interrumpió y no se pudo comprobar. No se ha reintentado. La copia de lo que tenía antes está en «%@».",
                      displayPath(backup))
+        }
+    }
+
+    static func message(for error: KeymapError) -> String {
+        switch error {
+        case .notAssignable: tr("Esa función no se puede asignar a una tecla. No se ha escrito nada.")
+        case .locked: tr("La tecla Fn y las teclas vacías del mapa original no se cambian. No se ha escrito nada.")
+        case .outOfRange: tr("Esa tecla no está en el mapa del teclado. No se ha escrito nada.")
+        case .changedMeanwhile:
+            tr("El mapa de teclas cambió en el teclado desde que se leyó. Revisa los cambios y vuelve a guardar. No se ha escrito nada.")
+        case .macroMissing: tr("La macro elegida no está en el teclado. No se ha escrito nada.")
+        case .nothingToChange: tr("Ya estaba así; no se envió nada")
         }
     }
 

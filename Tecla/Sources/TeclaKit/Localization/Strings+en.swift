@@ -216,6 +216,12 @@ extension Strings {
         "La conexión con el teclado cambió antes de guardar y no se ha enviado nada. Vuelve a pulsar «Aplicar».": "The connection to the keyboard changed before saving and nothing was sent. Click “Apply” again.",
         "Al volver a leerlo, el teclado no tiene exactamente lo que se envió. No se ha reintentado. La copia de lo que tenía antes está en «%@».": "When read back, the keyboard doesn’t have exactly what was sent. It wasn’t retried. The backup of what it had before is in “%@”.",
         "El guardado se interrumpió y no se pudo comprobar. No se ha reintentado. La copia de lo que tenía antes está en «%@».": "The save was interrupted and couldn’t be verified. It wasn’t retried. The backup of what it had before is in “%@”.",
+        // Keymap saves
+        "Esa función no se puede asignar a una tecla. No se ha escrito nada.": "That action can’t be assigned to a key. Nothing was written.",
+        "La tecla Fn y las teclas vacías del mapa original no se cambian. No se ha escrito nada.": "The Fn key and keys that are empty in the original map aren’t changed. Nothing was written.",
+        "Esa tecla no está en el mapa del teclado. No se ha escrito nada.": "That key isn’t in the keyboard’s map. Nothing was written.",
+        "El mapa de teclas cambió en el teclado desde que se leyó. Revisa los cambios y vuelve a guardar. No se ha escrito nada.": "The key map changed on the keyboard since it was read. Check the changes and save again. Nothing was written.",
+        "La macro elegida no está en el teclado. No se ha escrito nada.": "The chosen macro isn’t on the keyboard. Nothing was written.",
         "Todavía no se ha identificado el teclado por el receptor. No se ha escrito nada.": "The keyboard hasn’t been identified through the receiver yet. Nothing was written.",
         "Este modelo no admite guardar la iluminación por el receptor. No se ha escrito nada.": "This model doesn’t support saving the lighting through the receiver. Nothing was written.",
         "El bloque de iluminación leído por el receptor no tiene la forma esperada. No se ha escrito nada.": "The lighting block read through the receiver doesn’t have the expected shape. Nothing was written.",
