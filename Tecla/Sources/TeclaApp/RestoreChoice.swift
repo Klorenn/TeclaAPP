@@ -44,8 +44,11 @@ struct RestoreChoice: Equatable {
     func keyPreview(current: KeymapBlock?, reference: KeymapBlock?, macrosNow: MacroPageState) -> Preview? {
         guard restoresKeys, let backup = source.keymap, let current, let reference else { return nil }
         let macroCount = restoresMacros ? source.macroPage?.macros.count ?? 0 : macrosNow.page?.macros.count ?? 0
-        guard let plan = try? KeymapPlan.restoring(backup, onto: current, reference: reference, macroCount: macroCount)
+        // As the library decides: macro keys only over the backup's own page.
+        let fromBackup = restoresMacros || (macrosNow.page != nil && macrosNow.page == source.macroPage)
+        guard let plan = try? KeymapPlan.restoring(backup, onto: current, reference: reference, macroCount: macroCount,
+                                                   macrosFromBackup: fromBackup)
         else { return nil }
-        return Preview(changes: plan.changes.count, skipped: plan.skipped.count)
+        return Preview(changes: plan.changes.count, skipped: plan.skips.count)
     }
 }

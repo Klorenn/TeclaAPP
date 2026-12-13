@@ -998,8 +998,9 @@ struct SaveResults: Equatable {
         let text: String
         let isError: Bool
         let subject: SaveSubject
-        /// For a restore: the key entries the library left as they were (`CableRestoreOutcome.skipped`).
-        var skipped: [Int] = []
+        /// For a restore: the keys the library left as they were, each with its reason
+        /// (`CableRestoreOutcome.skips`).
+        var skips: [RestoreSkip] = []
     }
 
     /// «Guardado y comprobado», or the error of the last save; kept until the next save starts.
@@ -1043,6 +1044,6 @@ struct SaveResults: Equatable {
     /// A restore ended: its result, with the keys it left alone.
     mutating func finish(_ outcome: CableRestoreOutcome, current: Bool) {
         finish(outcome.outcome, subject: .restore, current: current)
-        shown?.skipped = outcome.skipped
+        shown?.skips = outcome.skips
     }
 }

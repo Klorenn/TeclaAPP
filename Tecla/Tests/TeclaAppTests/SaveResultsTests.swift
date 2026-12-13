@@ -63,7 +63,8 @@ private let failed = CableSaveOutcome(text: "No se pudo", isError: true, summary
     #expect(results.macrosResult?.text == "Guardado y comprobado")
     #expect(results.keysResult == nil && results.restoreResult == nil)
     results.start(.restore)
-    results.finish(CableRestoreOutcome(outcome: saved, skipped: [59, 6]), current: true)
-    #expect(results.restoreResult?.skipped == [59, 6])
+    let skips = [RestoreSkip(index: 6, reason: .locked), RestoreSkip(index: 59, reason: .macroMissing)]
+    results.finish(CableRestoreOutcome(outcome: saved, skips: skips), current: true)
+    #expect(results.restoreResult?.skips == skips)
     #expect(results.macrosResult == nil && results.lightingResult == nil)
 }

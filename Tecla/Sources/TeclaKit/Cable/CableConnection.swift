@@ -12,8 +12,8 @@ public protocol CableLink: Sendable {
     func applyPerKey(_ colors: PerKeyColors, ensureCustomMode: Bool) async throws -> CableSaveReceipt
     func applyKeymap(_ changes: [KeymapChange], reference: KeymapBlock) async throws -> KeymapSaveReceipt
     func readMacros() async throws -> [UInt8]
-    func applyMacros(_ page: MacroPage) async throws -> MacroSaveReceipt
-    func restore(keymap: KeymapBlock?, macros: [UInt8]?, reference: KeymapBlock) async throws -> RestoreReceipt
+    func applyMacros(_ page: MacroPage, reference: KeymapBlock?) async throws -> MacroSaveReceipt
+    func restore(keymap: KeymapBlock?, macros: [UInt8]?, restoresMacros: Bool, reference: KeymapBlock) async throws -> RestoreReceipt
 }
 
 extension CableLightingWriter: CableLink {}
@@ -85,7 +85,7 @@ public struct CableSaveOutcome: Equatable, Sendable {
 public enum MacroPageState: Equatable, Sendable {
     /// Not read yet, or read again after a save that did not go through.
     case unknown
-    /// 512 zeros: no macros.
+    /// 512 zeros (the firmware's marker aside): no macros.
     case empty
     case page(MacroPage)
     /// Not empty, and not a page Tecla could have written: shown as such, never rewritten.
@@ -94,7 +94,7 @@ public enum MacroPageState: Equatable, Sendable {
     public init(_ bytes: [UInt8]) {
         if MacroPage.isEmpty(bytes) {
             self = .empty
-        } else if let page = MacroPage.parse(bytes) {
+        } else if let page = MacroPage.read(bytes) {
             self = .page(page)
         } else {
             self = .unreadable
@@ -111,16 +111,19 @@ public enum MacroPageState: Equatable, Sendable {
     }
 }
 
-/// How a restore by cable ended: the outcome as for a save, and the keys left as they were
-/// (`RestoreReceipt.skipped`; none when it failed).
+/// How a restore by cable ended: the outcome as for a save, and the keys left as they were, with
+/// the reason (`RestoreReceipt.skips`; none when it failed).
 public struct CableRestoreOutcome: Equatable, Sendable {
     public let outcome: CableSaveOutcome
-    public let skipped: [Int]
+    public let skips: [RestoreSkip]
 
-    public init(outcome: CableSaveOutcome, skipped: [Int]) {
+    public init(outcome: CableSaveOutcome, skips: [RestoreSkip]) {
         self.outcome = outcome
-        self.skipped = skipped
+        self.skips = skips
     }
+
+    /// The entries of `skips`.
+    public var skipped: [Int] { skips.map(\.index) }
 }
 
 /// One cable connection: what has been read through it, and when to read what. Rounds every
@@ -307,7 +310,8 @@ public final class CableConnection {
         return outcome
     }
 
-    /// Saves `page` as the keyboard's macro page (`CableLightingWriter.applyMacros`); `nil`,
+    /// Saves `page` as the keyboard's macro page (`CableLightingWriter.applyMacros`, with the
+    /// reference map when there is one, to check the 0x83 it reads); `nil`,
     /// sending nothing, unless `macroSaveAvailability` is `.ready`. After a save that fails or is
     /// refused the page is read again at once (0x85); if that read fails too, the next round
     /// reads it.
@@ -318,7 +322,7 @@ public final class CableConnection {
         let what = tr("Macros")
         let outcome: CableSaveOutcome
         do {
-            let receipt = try await link.applyMacros(page)
+            let receipt = try await link.applyMacros(page, reference: keymapReference)
             if !closed { macroPage = MacroPageState(receipt.page.bytes) }
             outcome = Self.saved(what, backup: receipt.backup)
         } catch {
@@ -331,38 +335,39 @@ public final class CableConnection {
     }
 
     /// Puts back what `source` holds of the key map (`keys`) and the macros (`macros`)
-    /// (`CableLightingWriter.restore`, against the reference map); `nil`, sending nothing, unless
+    /// (`CableLightingWriter.restore`, against the reference map; the backup's page goes along
+    /// even for keys only, so macro keys are put back only over that same page); `nil`, sending nothing, unless
     /// `restoreAvailability` is `.ready` and there is something to restore. A backup of another
     /// model code is refused with nothing sent (`RestoreError.otherKeyboard`). After a restore
     /// that fails or is refused, both are read again at once.
     public func restore(_ source: RestoreSource, keys: Bool, macros: Bool,
                         beforeSending: @MainActor () async -> Void) async -> CableRestoreOutcome? {
         let keymap = keys ? source.keymap : nil
-        let page = macros ? source.macros : nil
+        let restoresMacros = macros && source.macros != nil
         guard restoreAvailability == .ready, let reference = keymapReference, let identity,
-              keymap != nil || page != nil else { return nil }
+              keymap != nil || restoresMacros else { return nil }
         let what = tr("Restaurar copia")
         guard source.code == identity.code.hex else {
-            return CableRestoreOutcome(outcome: Self.failed(what, RestoreError.otherKeyboard), skipped: [])
+            return CableRestoreOutcome(outcome: Self.failed(what, RestoreError.otherKeyboard), skips: [])
         }
         busy = true
         await beforeSending()
         let result: CableRestoreOutcome
         do {
-            let receipt = try await link.restore(keymap: keymap, macros: page, reference: reference)
+            let receipt = try await link.restore(keymap: keymap, macros: source.macros, restoresMacros: restoresMacros,
+                                                 reference: reference)
             if !closed {
                 if let saved = receipt.keymap { self.keymap = saved.keymap.bytes }
                 if let saved = receipt.macros { macroPage = MacroPageState(saved.page.bytes) }
             }
-            // The first backup made holds what the keyboard had before the whole restore.
-            let backup = receipt.macros?.backup ?? receipt.keymap?.backup
-            result = CableRestoreOutcome(outcome: Self.saved(what, backup: backup), skipped: receipt.skipped)
+            // The one backup holds what the keyboard had before the restore.
+            result = CableRestoreOutcome(outcome: Self.saved(what, backup: receipt.backup), skips: receipt.skips)
         } catch {
             if !closed {
                 self.keymap = nil
                 macroPage = .unknown
             }
-            result = CableRestoreOutcome(outcome: Self.failed(what, error), skipped: [])
+            result = CableRestoreOutcome(outcome: Self.failed(what, error), skips: [])
         }
         busy = false
         if self.keymap == nil, !closed, !Task.isCancelled { await readKeymapAgain() }

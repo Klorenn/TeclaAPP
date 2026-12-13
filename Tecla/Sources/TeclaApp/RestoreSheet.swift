@@ -160,9 +160,32 @@ struct RestoreSheet: View {
                 .foregroundStyle(result.isError ? AnyShapeStyle(.red) : AnyShapeStyle(.primary))
                 .fixedSize(horizontal: false, vertical: true)
                 .textSelection(.enabled)
-            if !result.skipped.isEmpty {
-                note(tr("Se quedaron como estaban: %@", result.skipped.map(context.keyName).joined(separator: ", ")))
+            ForEach(Self.skipGroups(result.skips), id: \.reason) { group in
+                note(Self.text(for: group.reason, keys: group.indices.map(context.keyName).joined(separator: ", ")))
             }
+        }
+    }
+
+    /// The keys left alone, by the library's reason, in the order of the reasons met.
+    static func skipGroups(_ skips: [RestoreSkip]) -> [(reason: RestoreSkip.Reason, indices: [Int])] {
+        var groups: [(reason: RestoreSkip.Reason, indices: [Int])] = []
+        for skip in skips {
+            if let at = groups.firstIndex(where: { $0.reason == skip.reason }) {
+                groups[at].indices.append(skip.index)
+            } else {
+                groups.append((skip.reason, [skip.index]))
+            }
+        }
+        return groups
+    }
+
+    static func text(for reason: RestoreSkip.Reason, keys: String) -> String {
+        switch reason {
+        case .locked: tr("Se quedaron como estaban porque no se cambian (Fn, o sin tecla en el mapa original): %@", keys)
+        case .notWritable: tr("Se quedaron como estaban porque la copia tiene una acción que Tecla no escribe: %@", keys)
+        case .macroMissing: tr("Se quedaron como estaban porque apuntan a una macro que el teclado no tendrá: %@", keys)
+        case .macroNotFromBackup:
+            tr("Se quedaron como estaban porque apuntan a una macro y las macros del teclado no son las de la copia: %@", keys)
         }
     }
 

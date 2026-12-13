@@ -356,8 +356,8 @@ private func cancellableSave<T: Sendable>(_ handle: TaskHandle,
     #expect(transport.setCommands == [0x82, 0x85])
 }
 
-/// The 0x03 is built in one place only: `CableLightingWriter.saveKeymap`, the method that runs
-/// `KeymapPlan`, the backup and the reread (besides the frame's own definition).
+/// The 0x03 is built in one place only: `CableLightingWriter.writeKeymapConfirmed`, which sends
+/// it once and rereads; its callers (`saveKeymap`, `restore`) run `KeymapPlan` and back up first.
 @Test func keymapWriteIsBuiltOnlyBySaveKeymap() throws {
     let sources = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
         .deletingLastPathComponent().appendingPathComponent("Sources", isDirectory: true)
@@ -374,7 +374,7 @@ private func cancellableSave<T: Sendable>(_ handle: TaskHandle,
     #expect(found["CableLightingWriter.swift"] == 1)
     let writer = try String(contentsOf: sources.appendingPathComponent("TeclaKit/Cable/CableLightingWriter.swift"),
                             encoding: .utf8)
-    let method = try #require(writer.range(of: "    private func saveKeymap("))
+    let method = try #require(writer.range(of: "    private func writeKeymapConfirmed("))
     let end = try #require(writer.range(of: "\n    }\n", range: method.upperBound ..< writer.endIndex))
     #expect(writer[method.lowerBound ..< end.upperBound].contains(".writeKeymap("))
 }

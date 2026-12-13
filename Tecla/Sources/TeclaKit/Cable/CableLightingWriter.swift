@@ -136,8 +136,6 @@ public actor CableLightingWriter {
     /// While the writes of a save run: `setsStarted` when they began. The typing is checked only
     /// before the first of them.
     private var writesBegan: Int?
-    /// A restore has written its macros: its key map step no longer waits for the typing.
-    private var restoreWriting = false
     public var model: KeyboardModel? { identity.flatMap { ModelCatalog.model(for: $0.code) } }
     /// The identified model shares the F99 Pro's effect list and block layout.
     public var canWriteLighting: Bool { model.map(CableSafetyGate.writableModels.contains) ?? false }
@@ -251,168 +249,225 @@ public actor CableLightingWriter {
         try await acquire()
         defer { release() }
         do {
-            return try await saveKeymap(reference: reference) { _, _ in (changes, []) }.receipt
+            return try await saveKeymap(changes, reference: reference)
         } catch CableError.userTyping {
             throw CableError.notSavedWhileTyping  // after the write it would be `writeNotConfirmed`
         }
     }
 
-    /// The only place a `.writeKeymap` frame is built (`keymapWriteIsBuiltOnlyBySaveKeymap`
-    /// checks it): every 0x03 goes through `KeymapPlan`, the backup and the reread here. Any other
-    /// path that writes the keymap (a restore) must call this method, not build the frame.
-    /// `decide` gets the block just read and the number of macros on the keyboard, and returns
-    /// the changes for `KeymapPlan.apply` and the keys it left out (returned as they are).
-    private func saveKeymap(
-        reference: KeymapBlock,
-        _ decide: (_ fresh: KeymapBlock, _ macroCount: Int) throws -> (changes: [KeymapChange], skipped: [Int])
-    ) async throws -> (receipt: KeymapSaveReceipt, skipped: [Int]) {
+    /// The checks, the backup and the write of `applyKeymap`: 0x85 (how many macros exist), 0x83,
+    /// `KeymapPlan`, 0x84 and 0x8A, one backup, then `writeKeymapConfirmed`.
+    private func saveKeymap(_ changes: [KeymapChange], reference: KeymapBlock) async throws -> KeymapSaveReceipt {
         let (identity, model) = try requireWritableModel()
         let macros = try await exchange(.readMacros, length: CableRequest.macroPageLength)
-        let macroCount = MacroPage.parse(macros)?.macros.count ?? 0  // a page Tecla cannot read: none
+        let macroCount = MacroPage.read(macros)?.macros.count ?? 0  // a page Tecla cannot read: none
         let read = try await readKeymapWithTail()
         guard let fresh = KeymapBlock(read.block) else { throw CableError.unexpectedReply(command: 0x83) }
-        let decided = try decide(fresh, macroCount)
         let planned: KeymapBlock
         do {
-            planned = try KeymapPlan.apply(decided.changes, to: fresh, reference: reference, macroCount: macroCount)
+            planned = try KeymapPlan.apply(changes, to: fresh, reference: reference, macroCount: macroCount)
         } catch .nothingToChange {
-            // The keyboard already holds it, as just read.
-            return (KeymapSaveReceipt(backup: nil, keymap: fresh), decided.skipped)
+            return KeymapSaveReceipt(backup: nil, keymap: fresh)  // the keyboard already holds it, as just read
         }
         let lighting = try await readLighting()
         let folder = try backUp(lighting, perKey: nil, keymap: fresh, macros: macros, identity: identity, model: model)
-        let confirmed = try await confirming(backup: folder) { () async throws -> KeymapBlock in
-            try await send(.writeKeymap(block: planned.bytes, tail: read.tail))  // ≥ 30 ms after the last SET, no debounce
-            // From here the frame may be on the keyboard: the reread runs in a task of its own,
-            // which the caller's cancellation does not reach.
-            let reread = try await Task {
-                try await self.exchange(.readKeymap, length: CableRequest.keymapLength, settle: self.timing.writeSettle)
-            }.value
-            guard reread == planned.bytes else { throw CableError.writeNotConfirmed(backup: folder, mismatch: true) }
-            return planned
+        let confirmed = try await confirming(backup: folder) {
+            try await writeKeymapConfirmed(planned, tail: read.tail, backup: folder)
         }
-        return (KeymapSaveReceipt(backup: folder, keymap: confirmed), decided.skipped)
+        return KeymapSaveReceipt(backup: folder, keymap: confirmed)
+    }
+
+    /// The only place a `.writeKeymap` frame is built (`keymapWriteIsBuiltOnlyBySaveKeymap`
+    /// checks it). Its callers (`saveKeymap`, `restore`) have run `KeymapPlan` on the block read in
+    /// the same turn and saved the backup: ≥ 30 ms after the last SET, the 0x03 once (PTM §H.1);
+    /// then, in a task the caller's cancellation does not reach, 100 ms and the 0x83 reread,
+    /// compared on the 504 bytes (`writeNotConfirmed(mismatch: true)` on a difference).
+    private func writeKeymapConfirmed(_ planned: KeymapBlock, tail: [UInt8], backup folder: URL) async throws -> KeymapBlock {
+        try await send(.writeKeymap(block: planned.bytes, tail: tail))  // no debounce
+        // From here the frame may be on the keyboard.
+        let reread = try await Task {
+            try await self.exchange(.readKeymap, length: CableRequest.keymapLength, settle: self.timing.writeSettle)
+        }.value
+        guard reread == planned.bytes else { throw CableError.writeNotConfirmed(backup: folder, mismatch: true) }
+        return planned
     }
 
     /// Saves `page` as the keyboard's macro page. With the page already there, nothing is backed
     /// up or written (only the 0x85 read happens) and the receipt has no backup.
     ///
     /// Nothing is written unless: the identity read by cable is a listed model; the page read
-    /// (0x85) is empty or one Tecla could have written (`MacroError.unreadablePage` otherwise,
-    /// with nothing more sent); layer 0 read (0x83) has no key that `MacroPlan.check` finds using
-    /// a macro that would go, move or start to exist, and only the last macro is deleted
-    /// (`MacroError`, with nothing more sent); and the backup (lighting, palette, `keymap-0`,
-    /// `macros`) was saved.
+    /// (0x85) is empty or one Tecla could have written, the firmware's marker aside
+    /// (`MacroPage.read`; `MacroError.unreadablePage` otherwise, with nothing more sent); layer 0
+    /// read (0x83) has an Fn entry and, given `reference`, is plausible against it
+    /// (`KeymapError.implausibleBlock`), so the keys that use macros can be trusted; no key uses a
+    /// macro that would go, move or start to exist, and only the last macro is deleted
+    /// (`MacroPlan.check`); and the backup (lighting, palette, `keymap-0`, `macros`) was saved.
     ///
     /// One frame, sent once, like `applyKeymap`: giving up on the typing before it is
     /// `notSavedWhileTyping`; once the 0x05 has been handed to the transport the reread always
-    /// runs, and a difference is `writeNotConfirmed(mismatch: true)`.
-    public func applyMacros(_ page: MacroPage) async throws -> MacroSaveReceipt {
+    /// runs, and a difference other than the firmware's marker is `writeNotConfirmed(mismatch: true)`.
+    public func applyMacros(_ page: MacroPage, reference: KeymapBlock? = nil) async throws -> MacroSaveReceipt {
         try await acquire()
         defer { release() }
         do {
-            return try await saveMacros(page) { old, keymap in try MacroPlan.check(page, replacing: old, keymap: keymap) }
+            return try await saveMacros(page, reference: reference)
         } catch CableError.userTyping {
             throw CableError.notSavedWhileTyping  // after the write it would be `writeNotConfirmed`
         }
     }
 
-    /// The only place a 0x05 frame is built (`macroWriteIsBuiltOnlyBySaveMacros` checks it): every
-    /// page goes through the read, `check`, the backup and the reread here. `check` gets the page
-    /// read (parsed) and layer 0 read in this save.
-    private func saveMacros(_ page: MacroPage,
-                            check: (_ old: MacroPage, _ keymap: KeymapBlock) throws -> Void) async throws -> MacroSaveReceipt {
+    /// The checks, the backup and the write of `applyMacros`.
+    private func saveMacros(_ page: MacroPage, reference: KeymapBlock?) async throws -> MacroSaveReceipt {
         let (identity, model) = try requireWritableModel()
         let current = try await exchange(.readMacros, length: CableRequest.macroPageLength)
-        guard let old = MacroPage.parse(current) else { throw MacroError.unreadablePage }
-        let bytes = page.bytes
-        guard bytes != current else { return MacroSaveReceipt(backup: nil, page: old) }  // already there
+        guard let old = MacroPage.read(current) else { throw MacroError.unreadablePage }
+        guard page != old else { return MacroSaveReceipt(backup: nil, page: old) }  // already there
         let read = try await readKeymapWithTail()
-        guard let keymap = KeymapBlock(read.block) else { throw CableError.unexpectedReply(command: 0x83) }
-        try check(old, keymap)
+        let keymap = try Self.trustedKeymap(read.block, reference: reference)
+        try MacroPlan.check(page, replacing: old, keymap: keymap)
         let lighting = try await readLighting()
         let folder = try backUp(lighting, perKey: nil, keymap: keymap, macros: current, identity: identity, model: model)
-        let confirmed = try await confirming(backup: folder) { () async throws -> MacroPage in
-            try await send(.writeMacros(bytes))  // ≥ 30 ms after the last SET, no debounce
-            // From here the frame may be on the keyboard: the reread runs in a task of its own,
-            // which the caller's cancellation does not reach.
-            let reread = try await Task {
-                try await self.exchange(.readMacros, length: CableRequest.macroPageLength, settle: self.timing.writeSettle)
-            }.value
-            guard reread == bytes else { throw CableError.writeNotConfirmed(backup: folder, mismatch: true) }
-            return page
+        let confirmed = try await confirming(backup: folder) {
+            try await writeMacrosConfirmed(page, backup: folder)
         }
         return MacroSaveReceipt(backup: folder, page: confirmed)
     }
 
-    /// Puts a backup's macro page and key map back, in that order, each by its own save
-    /// (`saveMacros`, `saveKeymap`: read, backup, one SET, reread), so a key restored to a macro
-    /// finds it already there. Pass `nil` for a part not to restore. Lighting is never touched.
-    ///
-    /// - `macros` must be a page Tecla could have written, or 512 zeros
-    ///   (`MacroError.unreadablePage` otherwise, with nothing sent). The page on the keyboard must
-    ///   be readable too. A key the restore does not set from `keymap` may not be left using a
-    ///   macro that goes, moves or starts to exist (`MacroError.inUse`); keys set from `keymap`
-    ///   only need their macro to be on the new page.
-    /// - `keymap`: `KeymapPlan.restoring` on the block read in the keymap save: every key that
-    ///   differs is put back if `KeymapPlan` allows it, the others are listed in `skipped`.
-    ///
-    /// Once the macros have been written, the key map save runs even if the caller's task is
-    /// cancelled and does not wait for the typing, so the keyboard is not left half restored; a
-    /// failure there is thrown as is (the macro page stays written).
-    public func restore(keymap: KeymapBlock?, macros: [UInt8]?, reference: KeymapBlock) async throws -> RestoreReceipt {
-        try await acquire()
-        defer {
-            restoreWriting = false
-            release()
+    /// Layer 0 as read, if it can be trusted to say which keys use macros: 504 bytes with an Fn
+    /// entry and, given `reference`, plausible against it (`KeymapPlan.implausibleIndices`).
+    private static func trustedKeymap(_ bytes: [UInt8], reference: KeymapBlock?) throws -> KeymapBlock {
+        guard let keymap = KeymapBlock(bytes) else { throw CableError.unexpectedReply(command: 0x83) }
+        if let reference {
+            try KeymapPlan.requirePlausible(keymap, reference: reference)
+        } else if !keymap.hasFn {
+            throw KeymapError.implausibleBlock(indices: [])
         }
+        return keymap
+    }
+
+    /// The only place a 0x05 frame is built (`macroWriteIsBuiltOnlyBySaveMacros` checks it). Its
+    /// callers (`saveMacros`, `restore`) have checked the page and the keys on what they read in
+    /// the same turn and saved the backup: ≥ 30 ms after the last SET, the 0x05 once with the
+    /// page as Tecla writes it (zeros at 126–127); then, in a task the caller's cancellation does
+    /// not reach, 100 ms and the 0x85 reread. It is confirmed when it is the page, the firmware's
+    /// `5A A5` at 126–127 aside (`MacroPage.withoutMarker`); anything else is
+    /// `writeNotConfirmed(mismatch: true)`.
+    private func writeMacrosConfirmed(_ page: MacroPage, backup folder: URL) async throws -> MacroPage {
+        let bytes = page.bytes
+        try await send(.writeMacros(bytes))  // no debounce
+        // From here the frame may be on the keyboard.
+        let reread = try await Task {
+            try await self.exchange(.readMacros, length: CableRequest.macroPageLength, settle: self.timing.writeSettle)
+        }.value
+        guard MacroPage.withoutMarker(reread) == bytes else { throw CableError.writeNotConfirmed(backup: folder, mismatch: true) }
+        return page
+    }
+
+    /// Puts back a backup's macro page (`macros`, when `restoresMacros`) and key map (`keymap`, if
+    /// given) in one turn, with every check before the first write and one backup. Lighting is
+    /// never touched.
+    ///
+    /// 1. 0x85 and 0x83. Refused, with nothing more sent, when: `macros` (to restore) or the page
+    ///    on the keyboard is not one Tecla can read (`MacroError.unreadablePage`; checked on
+    ///    `macros` before anything is sent); the map read has no Fn or is not plausible against
+    ///    `reference` (`KeymapError.implausibleBlock`); a key the restore does not put back would
+    ///    be left using a macro that goes, moves or starts to exist (`MacroError.inUse`).
+    /// 2. The key map plan: `KeymapPlan.restoring` with the number of macros the page will have,
+    ///    and macro keys only when the macros come from this backup (restored now, or the page on
+    ///    the keyboard is already `macros`); the others are in `skips`.
+    /// 3. If anything changes: 0x84, 0x8A, one backup of what the keyboard has; then the 0x05 and
+    ///    its reread, then the 0x03 and its reread (macros first, so a restored key finds its
+    ///    macro). After the first write nothing waits for the typing or stops on cancellation;
+    ///    only a transport failure or a reread that differs stops it, as
+    ///    `RestoreError.notCompleted` with what each part reached and that one backup.
+    public func restore(keymap: KeymapBlock?, macros: [UInt8]?, restoresMacros: Bool,
+                        reference: KeymapBlock) async throws -> RestoreReceipt {
+        try await acquire()
+        defer { release() }
         do {
-            try requireWritableModel()
-            var page: MacroPage?
-            if let macros {
-                guard let parsed = MacroPage.parse(macros) else { throw MacroError.unreadablePage }
-                page = parsed
+            return try await restoreBoth(keymap: keymap, macros: macros, restoresMacros: restoresMacros, reference: reference)
+        } catch CableError.userTyping {
+            throw CableError.notSavedWhileTyping  // only before the first write
+        }
+    }
+
+    /// How far each part of the running restore got.
+    private var restoreParts: (macros: RestorePart, keys: RestorePart) = (.unchanged, .unchanged)
+
+    private func writeRestoredKeymap(_ planned: KeymapBlock, tail: [UInt8], backup folder: URL) async throws {
+        restoreParts.keys = .notConfirmed
+        _ = try await writeKeymapConfirmed(planned, tail: tail, backup: folder)
+        restoreParts.keys = .restored
+    }
+
+    private func restoreBoth(keymap: KeymapBlock?, macros: [UInt8]?, restoresMacros: Bool,
+                             reference: KeymapBlock) async throws -> RestoreReceipt {
+        let (identity, model) = try requireWritableModel()
+        let backupPage = try macros.map { bytes throws -> MacroPage in
+            guard let page = MacroPage.read(bytes) else { throw MacroError.unreadablePage }
+            return page
+        }
+        let page = restoresMacros ? backupPage : nil
+        // 1. Reads and every check.
+        let current = try await exchange(.readMacros, length: CableRequest.macroPageLength)
+        let old = MacroPage.read(current)
+        if page != nil, old == nil { throw MacroError.unreadablePage }
+        let read = try await readKeymapWithTail()
+        let fresh = try Self.trustedKeymap(read.block, reference: reference)
+        let macroCount = (page ?? old)?.macros.count ?? 0
+        let macrosFromBackup = page != nil || (old != nil && old == backupPage)
+        var planned = fresh
+        var skips: [RestoreSkip] = []
+        if let keymap {
+            let plan = try KeymapPlan.restoring(keymap, onto: fresh, reference: reference, macroCount: macroCount,
+                                                macrosFromBackup: macrosFromBackup)
+            skips = plan.skips
+            if !plan.changes.isEmpty {
+                planned = try KeymapPlan.apply(plan.changes, to: fresh, reference: reference, macroCount: macroCount)
             }
-            var macroReceipt: MacroSaveReceipt?
-            if let page {
-                macroReceipt = try await saveMacros(page) { old, fresh in
-                    try Self.checkRestoredMacros(page, replacing: old, keymap: fresh, restoring: keymap, reference: reference)
+        }
+        let writesMacros = page.map { $0 != old } ?? false
+        if let page, let old, writesMacros {
+            // Keys put back from the backup only need their macro on the new page.
+            let restored = keymap.map { keymap in
+                Set((0..<KeymapBlock.entryCount).filter { planned[$0].raw == keymap[$0].raw })
+            } ?? []
+            try MacroPlan.checkRestore(page, replacing: old, keymap: planned, restored: restored)
+        }
+        let writesKeymap = planned != fresh
+        let unchangedKeymap = keymap.map { _ in KeymapSaveReceipt(backup: nil, keymap: fresh) }
+        let unchangedMacros = page.map { page in MacroSaveReceipt(backup: nil, page: old ?? page) }
+        guard writesMacros || writesKeymap else {
+            return RestoreReceipt(backup: nil, macros: unchangedMacros, keymap: unchangedKeymap, skips: skips)
+        }
+        // 2. One backup, then the writes.
+        let lighting = try await readLighting()
+        let folder = try backUp(lighting, perKey: nil, keymap: fresh, macros: current, identity: identity, model: model)
+        restoreParts = (writesMacros ? .notSent : .unchanged, writesKeymap ? .notSent : .unchanged)
+        let target = planned
+        let tail = read.tail
+        do {
+            try await confirming(backup: folder) { () async throws -> Void in
+                if let page, writesMacros {
+                    restoreParts.macros = .notConfirmed
+                    _ = try await writeMacrosConfirmed(page, backup: folder)
+                    restoreParts.macros = .restored
+                }
+                guard writesKeymap else { return }
+                // After a first write, the key map goes too, whatever happens to the caller.
+                if writesMacros {
+                    try await Task { try await self.writeRestoredKeymap(target, tail: tail, backup: folder) }.value
+                } else {
+                    try await writeRestoredKeymap(target, tail: tail, backup: folder)
                 }
             }
-            guard let keymap else { return RestoreReceipt(macros: macroReceipt, keymap: nil, skipped: []) }
-            let saved: (receipt: KeymapSaveReceipt, skipped: [Int])
-            if macroReceipt?.wroteAnything == true {
-                restoreWriting = true
-                saved = try await Task { try await self.restoreKeymap(keymap, reference: reference) }.value
-            } else {
-                saved = try await restoreKeymap(keymap, reference: reference)
-            }
-            return RestoreReceipt(macros: macroReceipt, keymap: saved.receipt, skipped: saved.skipped)
-        } catch CableError.userTyping {
-            throw CableError.notSavedWhileTyping  // only before anything was written
+        } catch CableError.writeNotConfirmed {
+            throw RestoreError.notCompleted(backup: folder, macros: restoreParts.macros, keys: restoreParts.keys)
         }
-    }
-
-    private func restoreKeymap(_ keymap: KeymapBlock,
-                               reference: KeymapBlock) async throws -> (receipt: KeymapSaveReceipt, skipped: [Int]) {
-        try await saveKeymap(reference: reference) { fresh, macroCount in
-            try KeymapPlan.restoring(keymap, onto: fresh, reference: reference, macroCount: macroCount)
-        }
-    }
-
-    /// `MacroPlan.checkRestore` against layer 0 as it will be once `keymap` (if any) is restored
-    /// over `fresh`; the keys taken from `keymap` are the restored ones.
-    private static func checkRestoredMacros(_ page: MacroPage, replacing old: MacroPage, keymap fresh: KeymapBlock,
-                                            restoring keymap: KeymapBlock?, reference: KeymapBlock) throws {
-        guard let keymap else {
-            return try MacroPlan.checkRestore(page, replacing: old, keymap: fresh, restored: [])
-        }
-        let count = page.macros.count
-        let plan = try KeymapPlan.restoring(keymap, onto: fresh, reference: reference, macroCount: count)
-        let after = plan.changes.isEmpty ? fresh
-            : try KeymapPlan.apply(plan.changes, to: fresh, reference: reference, macroCount: count)
-        let restored = Set((0..<KeymapBlock.entryCount).filter { after[$0].raw == keymap[$0].raw })
-        try MacroPlan.checkRestore(page, replacing: old, keymap: after, restored: restored)
+        return RestoreReceipt(backup: folder,
+                              macros: writesMacros ? page.map { MacroSaveReceipt(backup: folder, page: $0) } : unchangedMacros,
+                              keymap: writesKeymap ? KeymapSaveReceipt(backup: folder, keymap: planned) : unchangedKeymap,
+                              skips: skips)
     }
 
     /// Saves `change` (and, for a single colour, `color` in slot 0 of the mode's palette group).
@@ -683,7 +738,7 @@ public actor CableLightingWriter {
         let wait = ready - clock.now()
         if wait > .zero { try await clock.sleep(for: wait) }
         // Last, so typing during the gap still holds the send back.
-        if !restoreWriting, writesBegan.map({ setsStarted == $0 }) ?? true { try await waitUntilIdle() }
+        if writesBegan.map({ setsStarted == $0 }) ?? true { try await waitUntilIdle() }
         try Task.checkCancellation()
         lastSetAt = clock.now()
         setsStarted += 1
