@@ -44,7 +44,7 @@ Es una alternativa al software oficial (AULA HUB): sin navegador, sin cuentas y 
 - **Iluminación** (por cable o por el receptor):
   - todos los efectos del teclado, con su brillo, velocidad y color, y una animación en pantalla de cómo se verán;
   - en «Personalizado», **pintas cada tecla**: haz clic o arrastra sobre el dibujo, borra, pinta todas o apaga todas;
-  - «Aplicar» guarda en el teclado: por cable si está enchufado y, si no, por radio a través del receptor (**experimental**). La primera vez que se guarda por radio, Tecla lo pregunta antes.
+  - «Aplicar» guarda en el teclado: por cable si está enchufado y, si no, por radio a través del receptor (**experimental**: todavía no se ha probado con un teclado real). La primera vez que se guarda por radio, Tecla lo pregunta antes.
 - **Idiomas:** English, Español, Português, 简体中文 y 日本語.
 - **Apariencia:** Sistema, Claro u Oscuro.
 - El idioma y la apariencia se eligen la primera vez que abres la app, y se pueden cambiar después en Ajustes › General.
@@ -182,7 +182,7 @@ sequenceDiagram
 ```
 
   Si algo no coincide, lo avisa y deja la copia; no restaura nada solo. Si no hay nada que cambiar, no envía nada.
-- **Por radio (experimental), igual que el software oficial:** por el receptor, Tecla envía lo que envía el software oficial: los mismos trozos de 14 bytes, en el mismo orden, uno cada 50 ms y cada uno una sola vez. No espera las respuestas del teclado y nunca reenvía un trozo. Un bloque empezado se envía entero, salvo que falle el propio envío de un trozo (porque el receptor o el teclado ya no están, por ejemplo), que es también lo que para al software oficial. Después espera medio segundo, vuelve a leer y compara; si no coincide, avisa «no confirmado». Mientras guarda, la vista previa se para y no se envía nada más por el receptor; no escribas con el teclado durante esos segundos. Si sales de Tecla durante un guardado, no empieza ningún bloque nuevo y espera al que está saliendo antes de cerrarse.
+- **Por radio (experimental, todavía sin probar con un teclado real), igual que el software oficial:** por el receptor, Tecla envía lo que envía el software oficial: los mismos trozos de 14 bytes, en el mismo orden, uno cada 50 ms y cada uno una sola vez. No espera las respuestas del teclado y nunca reenvía un trozo. Un bloque empezado se envía entero, salvo que falle el propio envío de un trozo (porque el receptor o el teclado ya no están, por ejemplo), que es también lo que para al software oficial. Después espera medio segundo, vuelve a leer y compara; si no coincide, avisa «no confirmado». Mientras guarda, la vista previa se para y no se envía nada más por el receptor; no escribas con el teclado durante esos segundos. Si sales de Tecla durante un guardado, no empieza ningún bloque nuevo y espera al que está saliendo antes de cerrarse.
 - **Nunca mientras escribes:** espera a que el teclado esté en reposo antes de empezar un guardado. Bloq Mayús no cuenta como tecla pulsada.
 - **Sin red:** nada sale del Mac.
 

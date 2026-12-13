@@ -333,5 +333,6 @@ extension Strings {
         "batería crítica": "battery critical",
         "cargado": "charged",
         "%@ (experimental)": "%@ (experimental)",
+        "Guardar por radio es experimental: todavía no se ha probado con un teclado real.": "Saving wirelessly is experimental: it has not been tested with a real keyboard yet.",
     ]
 }

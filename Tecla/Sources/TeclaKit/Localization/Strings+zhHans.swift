@@ -333,5 +333,6 @@ extension Strings {
         "batería crítica": "电量极低",
         "cargado": "已充满",
         "%@ (experimental)": "%@（实验性）",
+        "Guardar por radio es experimental: todavía no se ha probado con un teclado real.": "以无线方式存储是实验性功能：尚未在真实键盘上测试过。",
     ]
 }

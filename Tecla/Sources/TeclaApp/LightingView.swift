@@ -475,7 +475,7 @@ struct LightingView: View {
         .padding(.vertical, 12)
         .background(.bar)
         .overlay(alignment: .top) { Divider() }
-        .alert(asked == .receiver ? tr("¿Guardar en el teclado por radio?") : tr("¿Guardar en el teclado?"),
+        .alert(asked == .receiver ? tr("%@ (experimental)", tr("¿Guardar en el teclado por radio?")) : tr("¿Guardar en el teclado?"),
                isPresented: $confirming) {
             Button(tr("Guardar")) { confirmed() }
             Button(tr("Cancelar"), role: .cancel) {}
@@ -502,8 +502,15 @@ struct LightingView: View {
         }
     }
 
-    /// What the first save of the run asks; by radio it says so, and that a copy is made first.
+    /// What the first save of the run asks; by radio it says so, that a copy is made first, and
+    /// that saving by radio has not been tried on a real keyboard yet.
     private var confirmationText: String {
+        guard asked == .receiver else { return confirmationBody }
+        return confirmationBody + "\n\n"
+            + tr("Guardar por radio es experimental: todavía no se ha probado con un teclado real.")
+    }
+
+    private var confirmationBody: String {
         switch (draft.isCustom, asked == .receiver) {
         case (true, false):
             tr("Se guardarán en el teclado «Personalizado» y el color de cada tecla. Antes se hace una copia de lo que tiene ahora.")

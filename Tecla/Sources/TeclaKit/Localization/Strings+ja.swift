@@ -333,5 +333,6 @@ extension Strings {
         "batería crítica": "バッテリー残量わずか",
         "cargado": "充電完了",
         "%@ (experimental)": "%@（試験的）",
+        "Guardar por radio es experimental: todavía no se ha probado con un teclado real.": "無線での保存は実験的な機能です。実際のキーボードではまだテストしていません。",
     ]
 }
