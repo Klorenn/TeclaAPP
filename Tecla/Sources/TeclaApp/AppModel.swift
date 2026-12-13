@@ -37,20 +37,14 @@ final class AppModel {
     /// The cable interface could not be opened for lack of Input Monitoring.
     private(set) var cablePermissionDenied = false
     /// «Guardado y comprobado», «Ya estaba así; no se envió nada», or the error of the last
-    /// save, by cable or over the receiver; kept until the next save, across a re-plug too.
-    private(set) var saveResult: String?
-    private(set) var saveResultIsError = false
-    /// What the last save was of, so each tab shows only its own result.
-    private(set) var saveSubject = SaveSubject.lighting
+    /// save, by cable or over the receiver; kept until the next save, across a re-plug too; with
+    /// what it wrote, and the confirmed-save counters (`SaveResults`).
+    private(set) var saveResults = SaveResults()
     /// The last save in this run, with its time and link, for `estado.txt`.
     private(set) var lastSave: String?
     /// What the keyboard echoed during the last save, if it sent something over the receiver
     /// (`ReceiverBlockEcho.summary`), for `estado.txt` and «Diagnóstico».
     private(set) var lastSaveEcho: String?
-    /// Counts confirmed saves, so the window can reset its draft to what was saved.
-    private(set) var confirmedSaves = 0
-    /// The same, for the keymap («Teclas»): a key save does not reset the lighting draft.
-    private(set) var confirmedKeymapSaves = 0
     /// The user said yes to the first keymap save of this run (it is cable only).
     private(set) var keymapSaveConfirmed = false
     /// Which links the user has confirmed the first save of this run over (each asks on its own).
@@ -228,11 +222,10 @@ final class AppModel {
     /// Saves `changes` to layer 0 by cable: backup, fresh read, only those keys, reread and
     /// compare (`CableConnection.applyKeymap`). `beforeSending` as for the lighting.
     private func applyKeymap(_ changes: [KeymapChange], beforeSending: @MainActor () async -> Void) async {
-        saveSubject = .keys
-        guard saveStillGoes(over: .cable), keymapSaveAvailability == .ready, let cable else { return }
-        saveResult = nil
+        guard saveStillGoes(over: .cable, subject: .keys), keymapSaveAvailability == .ready, let cable else { return }
+        saveResults.start(.keys)
         guard let outcome = await cable.applyKeymap(changes, beforeSending: beforeSending) else { return }
-        finishSave(outcome, via: .cable, current: cable === self.cable)
+        finishSave(outcome, via: .cable, current: cable === self.cable, subject: .keys)
     }
 
     /// The first save over `saveLink` of this run asks first.
@@ -247,10 +240,10 @@ final class AppModel {
 
     /// A save asked for over `link` is only made over it: with another link by now, nothing is
     /// sent and the result says so.
-    private func saveStillGoes(over link: SaveLink) -> Bool {
+    private func saveStillGoes(over link: SaveLink, subject: SaveSubject) -> Bool {
         guard !link.isStill(saveLink) else { return true }
-        saveResult = tr("La conexión con el teclado cambió antes de guardar y no se ha enviado nada. Vuelve a pulsar «Aplicar».")
-        saveResultIsError = true
+        saveResults.refuse(tr("La conexión con el teclado cambió antes de guardar y no se ha enviado nada. Vuelve a pulsar «Aplicar»."),
+                           subject: subject)
         return false
     }
 
@@ -323,22 +316,21 @@ final class AppModel {
     /// once the save is marked busy and before the first send (it stops the receiver preview).
     private func applyPerKey(_ colors: PerKeyColors, over link: SaveLink,
                              beforeSending: @MainActor () async -> Void) async {
-        saveSubject = .lighting
-        guard saveStillGoes(over: link), perKeySaveAvailability == .ready else { return }
+        guard saveStillGoes(over: link, subject: .lighting), perKeySaveAvailability == .ready else { return }
         switch link {
         case .cable:
             guard let cable else { return }
-            saveResult = nil
+            saveResults.start(.lighting)
             guard let outcome = await cable.applyPerKey(colors, beforeSending: beforeSending) else { return }
-            finishSave(outcome, via: .cable, current: cable === self.cable)
+            finishSave(outcome, via: .cable, current: cable === self.cable, subject: .lighting)
         case .receiver:
             guard let receiverSave else { return }
-            saveResult = nil
+            saveResults.start(.lighting)
             // Counted as a request of this connection: no identify retry or poll meanwhile.
             guard let outcome = await tracked({
                 await receiverSave.applyPerKey(colors, beforeSending: beforeSending)
             }) else { return }
-            finishSave(outcome, via: .receiver, current: receiverSave === self.receiverSave)
+            finishSave(outcome, via: .receiver, current: receiverSave === self.receiverSave, subject: .lighting)
         }
     }
 
@@ -346,34 +338,29 @@ final class AppModel {
     /// write, reread and compare (`CableConnection`, `ReceiverConnection`).
     private func applyLighting(_ change: LightingChange, color: KeyColor?, over link: SaveLink,
                                beforeSending: @MainActor () async -> Void) async {
-        saveSubject = .lighting
-        guard saveStillGoes(over: link), saveAvailability == .ready else { return }
+        guard saveStillGoes(over: link, subject: .lighting), saveAvailability == .ready else { return }
         switch link {
         case .cable:
             guard let cable else { return }
-            saveResult = nil
+            saveResults.start(.lighting)
             guard let outcome = await cable.applyLighting(change, color: color, beforeSending: beforeSending)
             else { return }
-            finishSave(outcome, via: .cable, current: cable === self.cable)
+            finishSave(outcome, via: .cable, current: cable === self.cable, subject: .lighting)
         case .receiver:
             guard let receiverSave else { return }
-            saveResult = nil
+            saveResults.start(.lighting)
             // Counted as a request of this connection: no identify retry or poll meanwhile.
             guard let outcome = await tracked({
                 await receiverSave.applyLighting(change, color: color, beforeSending: beforeSending)
             }) else { return }
-            finishSave(outcome, via: .receiver, current: receiverSave === self.receiverSave)
+            finishSave(outcome, via: .receiver, current: receiverSave === self.receiverSave, subject: .lighting)
         }
     }
 
     /// The result is shown even if the link went away meanwhile (it says where the backup is);
     /// the window starts again from the keyboard only after a save on the connection it shows.
-    private func finishSave(_ outcome: CableSaveOutcome, via link: SaveLink, current: Bool) {
-        if !outcome.isError, current {
-            if saveSubject == .keys { confirmedKeymapSaves += 1 } else { confirmedSaves += 1 }
-        }
-        saveResult = outcome.text
-        saveResultIsError = outcome.isError
+    private func finishSave(_ outcome: CableSaveOutcome, via link: SaveLink, current: Bool, subject: SaveSubject) {
+        saveResults.finish(outcome, subject: subject, current: current)
         lastSave = "\(Self.timestamp()) · \(link == .cable ? tr("por cable") : tr("por el receptor")) · \(outcome.summary)"
         lastSaveEcho = outcome.echo
     }
@@ -911,4 +898,45 @@ final class AppModel {
 /// What a save writes: each tab shows only the result of its own saves.
 enum SaveSubject: Equatable {
     case lighting, keys
+}
+
+/// The result line of the last save and the confirmed-save counters, by what each save wrote.
+/// Each save carries its own subject from start to end, so a key save never resets the lighting
+/// draft or shows its result in «Iluminación», nor the reverse.
+struct SaveResults: Equatable {
+    struct Shown: Equatable {
+        let text: String
+        let isError: Bool
+        let subject: SaveSubject
+    }
+
+    /// «Guardado y comprobado», or the error of the last save; kept until the next save starts.
+    private(set) var shown: Shown?
+    /// Grow by one with each confirmed save of that subject on the connection shown.
+    private(set) var confirmedSaves = 0
+    private(set) var confirmedKeymapSaves = 0
+
+    var lightingResult: Shown? { shown?.subject == .lighting ? shown : nil }
+    var keysResult: Shown? { shown?.subject == .keys ? shown : nil }
+
+    /// A save of `subject` passed its checks and starts: the last result goes.
+    mutating func start(_ subject: SaveSubject) {
+        shown = nil
+    }
+
+    /// A save of `subject` was not made, for `text`.
+    mutating func refuse(_ text: String, subject: SaveSubject) {
+        shown = Shown(text: text, isError: true, subject: subject)
+    }
+
+    /// A save of `subject` ended; `current`: on the connection the window shows.
+    mutating func finish(_ outcome: CableSaveOutcome, subject: SaveSubject, current: Bool) {
+        if !outcome.isError, current {
+            switch subject {
+            case .lighting: confirmedSaves += 1
+            case .keys: confirmedKeymapSaves += 1
+            }
+        }
+        shown = Shown(text: outcome.text, isError: outcome.isError, subject: subject)
+    }
 }

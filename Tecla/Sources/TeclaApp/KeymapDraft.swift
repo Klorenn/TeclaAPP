@@ -23,6 +23,10 @@ struct KeymapDraft: Equatable {
     private(set) var base: KeymapBlock
     /// The first layer 0 Tecla read for this model (`KeymapReference`): each key's original.
     private(set) var reference: KeymapBlock?
+    /// The keyboard's map looks like the reference (`KeymapPlan.implausibleIndices` is empty):
+    /// otherwise `KeymapPlan` refuses any save. Worked out once: `base` and `reference` never
+    /// change (`follow` makes a new draft).
+    let isPlausible: Bool
     /// The key being edited, by its index.
     var selection: Int?
     /// Index → what it will do, only where that differs from `base`.
@@ -32,6 +36,7 @@ struct KeymapDraft: Equatable {
         self.base = base
         self.reference = reference
         self.selection = selection
+        isPlausible = reference.flatMap { KeymapPlan.implausibleIndices(base, reference: $0)?.isEmpty } == true
     }
 
     /// What the key at `index` will do: the change, or what the keyboard has.
@@ -46,13 +51,6 @@ struct KeymapDraft: Equatable {
         if reference[index] == .empty { return .noKey }
         if !isPlausible { return .mapMismatch }
         return nil
-    }
-
-    /// The keyboard's map looks like the reference (`KeymapPlan.implausibleIndices` is empty):
-    /// otherwise `KeymapPlan` refuses any save.
-    var isPlausible: Bool {
-        guard let reference else { return false }
-        return KeymapPlan.implausibleIndices(base, reference: reference)?.isEmpty == true
     }
 
     /// `0D……`, the type byte `KeymapPlan` locks (Fn, Fn1).

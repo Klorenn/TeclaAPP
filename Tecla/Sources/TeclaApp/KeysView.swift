@@ -136,6 +136,8 @@ struct KeysView: View {
         }
         if !save.isByCable {
             notes.append(StageNote(text: tr("Conecta el cable para cambiar teclas"), symbol: "cable.connector"))
+        } else if save.availability == .unsupported {
+            notes.append(StageNote(text: tr("Este modelo no admite cambiar teclas por cable"), symbol: "exclamationmark.triangle"))
         } else if save.availability == .referenceUnusable {
             notes.append(StageNote(text: save.referenceProblem ?? tr("No se puede usar el mapa original de este teclado; no se cambian teclas"),
                                    symbol: "exclamationmark.triangle"))
@@ -146,7 +148,8 @@ struct KeysView: View {
             } ?? StageNote(text: tr("Leyendo las teclas del teclado por el cable…"), symbol: "hourglass"))
         }
         if let marks, !marks.changed.isEmpty {
-            notes.append(StageNote(text: tr("En azul, las teclas que no hacen lo original"), symbol: "square.fill"))
+            notes.append(StageNote(text: tr("En azul, las teclas que no hacen lo original"), symbol: "square.fill",
+                                   tint: KeyMarks.changedColor))
         }
         if let marks, !marks.dimmed.isEmpty {
             notes.append(StageNote(text: tr("Las teclas atenuadas no están en el mapa del teclado"), symbol: "circle.dashed"))
@@ -160,8 +163,9 @@ struct KeysView: View {
         if let draft, let index = draft.selection {
             details(of: index, in: draft)
         } else {
-            Text(draft == nil ? tr("Las teclas se muestran cuando se leen del teclado")
-                              : tr("Haz clic en una tecla para cambiarla"))
+            Text(draft != nil ? tr("Haz clic en una tecla para cambiarla")
+                 : save.isByCable && save.availability == .unsupported ? tr("Este modelo no admite cambiar teclas por cable")
+                 : tr("Las teclas se muestran cuando se leen del teclado"))
                 .foregroundStyle(.secondary)
                 .frame(maxWidth: .infinity, minHeight: 120)
                 .multilineTextAlignment(.center)

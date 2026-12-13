@@ -95,7 +95,12 @@ import Testing
     #expect(members(.modifiers).count == 7)
     #expect(members(.functionRow).prefix(12).map(KeyActionText.label) == (1...12).map { "F\($0)" })
     #expect(members(.numericPad).count == 17)
-    #expect(members(.media).count == 15)
+    #expect(members(.media).count == 9)
+    // What macOS does nothing with, last and apart, so nobody picks it expecting it to work.
+    #expect(Set(members(.windowsOnly)) == Set([0x0183, 0x018A, 0x0192, 0x0194, 0x0223, 0x022A].map {
+        KeyAction.consumer(usage: $0)
+    }))
+    #expect(KeyActionGroup.allCases.last == .windowsOnly)
     #expect(members(.shortcuts).count == 30)
     #expect(members(.navigation).count == 8)
     #expect(members(.media).first == .consumer(usage: 0x00CD))

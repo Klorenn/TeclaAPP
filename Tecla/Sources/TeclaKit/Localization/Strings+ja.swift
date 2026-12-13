@@ -237,6 +237,7 @@ extension Strings {
         "Inicio del navegador": "ブラウザのホーム",
         "Favoritos del navegador": "ブラウザのお気に入り",
         "El mapa del teclado no coincide con el original en las teclas vacías o Fn, así que no se cambian teclas.": "キーボードのキーマップが、空のキーやFnキーで元のキーマップと一致しないため、キーは変更しません。",
+        "Solo en Windows": "Windowsのみ",
         "Te damos la bienvenida a Tecla": "Teclaへようこそ",
         "Tecla reconoce tu teclado y vigila su batería desde la barra de menús. En los teclados AULA también configura la iluminación.": "Teclaは、メニューバーからキーボードを認識し、バッテリーを見守ります。AULAキーボードでは、ライティングの設定もできます。",
         "Continuar": "続ける",

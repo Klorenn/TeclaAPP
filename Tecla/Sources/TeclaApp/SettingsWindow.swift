@@ -96,8 +96,9 @@ struct SettingsWindow: View {
     private var keyboardSave: KeyboardSave {
         KeyboardSave(
             link: model.saveLink,
-            availability: model.saveAvailability, result: model.saveSubject == .lighting ? model.saveResult : nil,
-            resultIsError: model.saveResultIsError, confirmedSaves: model.confirmedSaves,
+            availability: model.saveAvailability, result: model.saveResults.lightingResult?.text,
+            resultIsError: model.saveResults.lightingResult?.isError == true,
+            confirmedSaves: model.saveResults.confirmedSaves,
             needsConfirmation: model.saveNeedsConfirmation,
             confirm: { [model] asked in model.confirmSave(asked: asked) },
             apply: { [model, preview] change, color, link in
@@ -116,8 +117,8 @@ struct SettingsWindow: View {
     private var keymapSave: KeymapSave {
         KeymapSave(
             link: model.saveLink, availability: model.keymapSaveAvailability,
-            result: model.saveSubject == .keys ? model.saveResult : nil, resultIsError: model.saveResultIsError,
-            confirmedSaves: model.confirmedKeymapSaves, needsConfirmation: !model.keymapSaveConfirmed,
+            result: model.saveResults.keysResult?.text, resultIsError: model.saveResults.keysResult?.isError == true,
+            confirmedSaves: model.saveResults.confirmedKeymapSaves, needsConfirmation: !model.keymapSaveConfirmed,
             confirm: { [model] in model.confirmKeymapSave() },
             apply: { [model, preview] changes in
                 model.startKeymapSave(changes) { await preview.stopAndWait() }

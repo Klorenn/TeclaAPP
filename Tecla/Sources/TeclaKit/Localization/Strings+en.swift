@@ -237,6 +237,7 @@ extension Strings {
         "Inicio del navegador": "Browser Home",
         "Favoritos del navegador": "Browser Favorites",
         "El mapa del teclado no coincide con el original en las teclas vacías o Fn, así que no se cambian teclas.": "The keyboard’s map doesn’t match the original where keys are empty or Fn, so keys aren’t changed.",
+        "Solo en Windows": "Windows Only",
         "Te damos la bienvenida a Tecla": "Welcome to Tecla",
         "Tecla reconoce tu teclado y vigila su batería desde la barra de menús. En los teclados AULA también configura la iluminación.": "Tecla recognizes your keyboard and keeps an eye on its battery, right from the menu bar. On AULA keyboards it also sets up the lighting.",
         "Continuar": "Continue",

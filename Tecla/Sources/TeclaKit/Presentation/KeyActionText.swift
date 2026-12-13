@@ -3,7 +3,10 @@ import Foundation
 /// Where an assignable action is listed in «Teclas». Every action of `KeyActionCatalog` is in
 /// exactly one, in this order.
 public enum KeyActionGroup: CaseIterable, Hashable, Sendable {
-    case lettersAndDigits, symbols, editing, modifiers, functionRow, navigation, numericPad, media, shortcuts
+    /// `windowsOnly`: consumer keys macOS does nothing with (calculator, mail…), listed last and
+    /// apart so nobody picks one expecting it to work on a Mac.
+    case lettersAndDigits, symbols, editing, modifiers, functionRow, navigation, numericPad, media, shortcuts,
+         windowsOnly
 
     /// In `Localization.current`.
     public var title: String {
@@ -17,6 +20,7 @@ public enum KeyActionGroup: CaseIterable, Hashable, Sendable {
         case .numericPad: tr("Teclado numérico")
         case .media: tr("Multimedia")
         case .shortcuts: tr("Atajos")
+        case .windowsOnly: tr("Solo en Windows")
         }
     }
 }
@@ -54,7 +58,8 @@ public enum KeyActionText {
             }
         case .modifier(let bits): bits.nonzeroBitCount == 1 ? .modifiers : nil
         case .combo: .shortcuts
-        case .consumer(let usage): consumerName(usage) == nil ? nil : .media
+        case .consumer(let usage):
+            consumerName(usage) == nil ? nil : windowsOnlyUsages.contains(usage) ? .windowsOnly : .media
         case .macro, .fn, .empty, .other: nil
         }
     }
@@ -64,7 +69,7 @@ public enum KeyActionText {
     public static var groups: [(group: KeyActionGroup, actions: [KeyAction])] {
         KeyActionGroup.allCases.map { group in
             var actions = KeyActionCatalog.assignable.filter { Self.group(of: $0) == group }
-            if group == .media {
+            if group == .media || group == .windowsOnly {
                 actions.sort { mediaOrder.firstIndex(of: $0.raw & 0xFFFF) ?? .max < mediaOrder.firstIndex(of: $1.raw & 0xFFFF) ?? .max }
             }
             return (group, actions)
@@ -194,6 +199,9 @@ public enum KeyActionText {
     }
 
     // MARK: - Media
+
+    /// Application-launch and browser keys: Windows acts on them, macOS does not.
+    private static let windowsOnlyUsages: Set<UInt16> = [0x0183, 0x018A, 0x0192, 0x0194, 0x0223, 0x022A]
 
     /// Playback first, then volume, brightness and the app keys.
     private static let mediaOrder: [UInt32] = [0x00CD, 0x00B6, 0x00B5, 0x00B7, 0x00E2, 0x00EA, 0x00E9, 0x0070, 0x006F,

@@ -9,6 +9,9 @@ struct KeyPainting {
     var paint: @MainActor (Int) -> Void
 }
 
+/// A changed key's face in «Teclas», and the swatch of its note.
+private let changedKey = RGB(r: 0.0, g: 0.48, b: 1.0)
+
 /// «Teclas» on the drawing: the keys unlit, the changed ones tinted, the selected one ringed,
 /// and a click selects. Positions are in `keys`.
 struct KeyMarks {
@@ -19,6 +22,9 @@ struct KeyMarks {
     var dimmed: Set<Int> = []
     /// Called with the position of the key clicked.
     var select: @MainActor (Int) -> Void
+
+    /// The tint of changed keys, for the legend.
+    static var changedColor: Color { changedKey.color }
 }
 
 /// The keyboard drawing: one `Canvas` inside a `TimelineView`, no view per key. It animates the
@@ -132,6 +138,8 @@ private struct Stroke {
 struct StageNote: Identifiable {
     let text: String
     let symbol: String
+    /// The symbol's colour, when it stands for one in the drawing; secondary otherwise.
+    var tint: Color?
     var id: String { text }
 }
 
@@ -164,7 +172,14 @@ struct KeyboardStage: View {
     }
 
     private var noteLabels: some View {
-        ForEach(notes) { Label($0.text, systemImage: $0.symbol) }
+        ForEach(notes) { note in
+            Label {
+                Text(note.text)
+            } icon: {
+                Image(systemName: note.symbol)
+                    .foregroundStyle(note.tint.map(AnyShapeStyle.init) ?? AnyShapeStyle(.secondary))
+            }
+        }
     }
 }
 
@@ -378,7 +393,7 @@ private struct KeyboardPainter {
         static let legendPlain = RGB(r: 0.86, g: 0.86, b: 0.89)
         /// «Teclas»: a changed key's face, and the selection ring (the system blue, fixed: the
         /// drawing is a picture of a black keyboard).
-        static let changed = RGB(r: 0.0, g: 0.48, b: 1.0)
+        static let changed = changedKey
         static let selected = RGB(r: 0.25, g: 0.6, b: 1.0)
     }
 }
