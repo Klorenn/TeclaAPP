@@ -68,6 +68,11 @@ struct Captures {
         try discharging.write(to: Self.folder.appendingPathComponent("bateria-descargando.png"))
     }
 
+    /// The real logo, from `Resources/`: an unbundled test run has only a generic icon.
+    private static let logo = NSImage(contentsOf: URL(fileURLWithPath: #filePath)
+        .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        .appendingPathComponent("Resources/AppIcon-1024.png"))
+
     /// The first run's window in each language, light, at the size its content asks for (the
     /// window is `.contentSize`): nothing may be cut off, the longest language included.
     @Test func welcome() throws {
@@ -80,7 +85,7 @@ struct Captures {
             defer { defaults.removePersistentDomain(forName: suite) }
             let prefs = AppPreferences(defaults: defaults, setCurrent: { _ in })
             let (png, size) = try renderFitting(
-                WelcomeView(prefs: prefs).background(Color(nsColor: .windowBackgroundColor)),
+                WelcomeView(prefs: prefs, logo: Self.logo).background(Color(nsColor: .windowBackgroundColor)),
                 appearance: .aqua, language: language)
             #expect(size.width == 520 && size.height > 400, "\(language): \(size)")
             try png.write(to: Self.welcomeFolder.appendingPathComponent("bienvenida-\(language.rawValue).png"))

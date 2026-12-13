@@ -7,6 +7,8 @@ import TeclaKit
 /// is in use, so it does not ask again.
 struct WelcomeView: View {
     let prefs: AppPreferences
+    /// Tecla's logo; `nil` takes the app's own (`AppLogo.image`).
+    var logo: NSImage?
 
     @Environment(\.openWindow) private var openWindow
     @Environment(\.dismissWindow) private var dismissWindow
@@ -15,9 +17,10 @@ struct WelcomeView: View {
         // Read for Observation: every text below follows the language picked.
         let language = prefs.currentLanguage
         VStack(spacing: 0) {
-            Image(nsImage: NSApp?.applicationIconImage ?? NSImage())
+            Image(nsImage: logo ?? AppLogo.image)
                 .resizable()
-                .frame(width: 64, height: 64)
+                .interpolation(.high)
+                .frame(width: 72, height: 72)
                 .accessibilityHidden(true)
             Text(tr("Te damos la bienvenida a Tecla"))
                 .font(.title.weight(.semibold))
@@ -184,5 +187,15 @@ private struct MiniWindow: View {
             }
             .padding(8)
         }
+    }
+}
+
+/// Tecla's logo: the `AppIcon.icns` of the app bundle. Asked by name, because the process icon
+/// (`NSApp.applicationIconImage`) is a generic folder or document whenever the system has not
+/// read the bundle's icon; that one is only the fallback outside a bundle (`swift run`).
+@MainActor
+enum AppLogo {
+    static var image: NSImage {
+        Bundle.main.image(forResource: "AppIcon") ?? NSApp?.applicationIconImage ?? NSImage()
     }
 }
