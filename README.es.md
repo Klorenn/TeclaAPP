@@ -47,6 +47,10 @@ Para los teclados AULA es una alternativa al software oficial (AULA HUB): sin na
   - todos los efectos del teclado, con su brillo, velocidad y color, y una animación en pantalla de cómo se verán;
   - en «Personalizado», **pintas cada tecla**: haz clic o arrastra sobre el dibujo, borra, pinta todas o apaga todas;
   - «Aplicar» guarda en el teclado: por cable si está enchufado y, si no, por radio a través del receptor (**experimental**: todavía no se ha probado con un teclado real). La primera vez que se guarda por radio, Tecla lo pregunta antes.
+- **Cambiar teclas** (por cable, solo la capa base; **experimental**: todavía no se ha probado con un teclado real):
+  - haz clic en una tecla del dibujo y elige qué hace: otra tecla, un modificador, una tecla multimedia o un atajo, con los nombres del Mac (⌃ Control, ⌥ Option, ⌘ Command…);
+  - las teclas cambiadas se ven en azul; «Restaurar esta tecla» y «Restaurar todas» vuelven a poner lo que hacía cada una al principio;
+  - «Aplicar» hace antes una copia, escribe solo las teclas que cambiaste y las vuelve a leer para comprobarlo. Fn no se cambia nunca. La primera vez, Tecla lo pregunta antes.
 - **Idiomas:** English, Español, Português, 简体中文 y 日本語.
 - **Apariencia:** Sistema, Claro u Oscuro.
 - El idioma y la apariencia se eligen la primera vez que abres la app, y se pueden cambiar después en Ajustes › General.
@@ -63,6 +67,9 @@ Para los teclados AULA es una alternativa al software oficial (AULA HUB): sin na
   <tr>
     <td align="center"><img src="docs/capturas/iluminacion-cable.png" width="420" alt="Guardar por cable"><br><sub>«Aplicar» guarda por cable, con copia y comprobación</sub></td>
     <td align="center"><img src="docs/capturas/iluminacion-ansi.png" width="420" alt="Distribución ANSI"><br><sub>Dibujo ANSI o ISO, con las letras de tu Mac</sub></td>
+  </tr>
+  <tr>
+    <td align="center" colspan="2"><img src="docs/capturas/teclas.png" width="420" alt="Cambiar teclas"><br><sub>Cambiar una tecla por cable (experimental)</sub></td>
   </tr>
   <tr>
     <td align="center"><img src="docs/capturas/bateria-cargando.png" width="240" alt="Batería cargando"><br><sub>Cuenta atrás de la carga</sub></td>
@@ -92,6 +99,7 @@ Con los teclados AULA, Tecla hace todo. Los de otras marcas los reconoce y muest
 | Reconoce el nombre (por IOKit, sin abrirlo) | Unos 70 modelos del catálogo de AULA (110 identificadores) |
 | Lee modelo, batería e iluminación (receptor 2.4G y cable) | AULA F75, F87, F87 Pro, F99, F99 Pro, H108 |
 | Guarda iluminación y pinta teclas (por cable; por el receptor, **experimental**) | AULA F75, F87, F87 Pro, F99, F99 Pro |
+| Cambia teclas, solo la capa base (solo por cable; **experimental**, todavía sin probar con un teclado real) | AULA F75, F87, F87 Pro, F99, F99 Pro |
 
 Está probada con un **AULA F99 Pro** y un **AULA F75** reales.
 
@@ -160,13 +168,13 @@ Tecla usa IOKit HID. Nunca abre un dispositivo en modo exclusivo, así que el te
 
 **Cable USB** (`258A:010C`, interfaz de fabricante FF00/1): *feature reports* 0x06 de 520 bytes. Cada orden es un SET seguido de un GET.
 - Lecturas: `0x82` identidad, `0x87` batería, `0x84` iluminación, `0x8A` paleta, `0x83` mapa de teclas y `0x86` colores por tecla.
-- Escrituras: `0x04` iluminación, `0x0A` paleta y `0x06` colores por tecla. **Nada más.**
+- Escrituras: `0x04` iluminación, `0x0A` paleta, `0x06` colores por tecla y `0x03` mapa de teclas, solo la capa base (**experimental**). **Nada más.**
 
 El protocolo está documentado en [docs/protocolo-cable-hub.md](docs/protocolo-cable-hub.md), [docs/protocolo-receptor-escritura.md](docs/protocolo-receptor-escritura.md) y [docs/colores-por-tecla.md](docs/colores-por-tecla.md). Se dedujo leyendo el software oficial y comprobándolo con teclados reales.
 
 ### Seguridad: cómo evita estropear el teclado
 
-- **Puertas byte a byte:** `SafetyGate` (receptor) y `CableSafetyGate` (cable) solo dejan pasar tramas con una forma exacta y conocida. Cualquier otra se rechaza antes de llegar al teclado. No existe ninguna forma de escribir el mapa de teclas, macros ni firmware.
+- **Puertas byte a byte:** `SafetyGate` (receptor) y `CableSafetyGate` (cable) solo dejan pasar tramas con una forma exacta y conocida. Cualquier otra se rechaza antes de llegar al teclado. No existe ninguna forma de escribir macros ni firmware, ni el mapa de teclas por el receptor.
 - **Solo modelos identificados:** por cable o por el receptor, solo escribe en los modelos de la lista y solo después de identificarlos en esa misma conexión. Con los dos conectados, guarda por cable.
 - **Copia, escritura y relectura.** Así es un guardado con «Aplicar»:
 
