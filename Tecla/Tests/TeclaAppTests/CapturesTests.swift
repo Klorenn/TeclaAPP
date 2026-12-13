@@ -147,7 +147,7 @@ private struct LightingCapture: View {
             LightingView(keys: KeyboardLayout.keys(for: .f99Pro, physical: physical), keyboard: .f99Pro,
                          saved: LightingSummary(effect: 7, effectName: "Ondas al pulsar", brightness: 7, speed: 2),
                          canPreview: !cable, preview: preview,
-                         save: cable ? KeyboardSave(availability: .ready, result: tr("Guardado y comprobado")) : .unavailable)
+                         save: KeyboardSave(availability: .ready, result: cable ? tr("Guardado y comprobado") : nil))
         }
         .background(Color(nsColor: .windowBackgroundColor))
     }
