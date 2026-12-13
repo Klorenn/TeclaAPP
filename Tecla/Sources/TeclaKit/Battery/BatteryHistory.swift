@@ -67,13 +67,38 @@ public struct BatteryHistory: Sendable {
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
         let file = try? decoder.decode(LoadedFile.self, from: Data(contentsOf: url))
-        samples = file?.samples.compactMap { loaded in
+        samples = Self.withoutConnectionNotices(file?.samples.compactMap { loaded in
             loaded.keyboard.map {
                 BatterySample(date: loaded.date, percent: loaded.percent, charging: loaded.charging, full: loaded.full,
                               keyboard: $0)
             }
-        } ?? []
+        } ?? [])
         learnedRates = file?.learnedRates ?? [:]
+    }
+
+    /// How close in time a higher reading must be for a 0 % or 1 % to count as a connection notice.
+    static let connectionNoticeWindow: TimeInterval = 30 * 60
+
+    /// Tecla 1.0 took the keyboard's «connected / not connected» notices (`0A 01 00 04 02 01` and
+    /// `… 02 00`) for readings of 1 % and 0 %, and stored them. This drops them: a reading of 0 % or
+    /// 1 %, not charging, whose nearest other reading of the same keyboard, before or after and at
+    /// most 30 min away, is 10 % or more. A battery that really runs out has low readings around it.
+    static func withoutConnectionNotices(_ samples: [BatterySample]) -> [BatterySample] {
+        func suspect(_ sample: BatterySample) -> Bool { sample.percent <= 1 && !sample.charging && !sample.full }
+        var drop = Set<Int>()
+        for keyboard in Set(samples.map(\.keyboard)) {
+            let own = samples.indices.filter { samples[$0].keyboard == keyboard }
+            for (position, index) in own.enumerated() where suspect(samples[index]) {
+                let before = own[..<position].last { !suspect(samples[$0]) }
+                let after = own[(position + 1)...].first { !suspect(samples[$0]) }
+                let contradicted = [before, after].compactMap { $0 }.contains { other in
+                    samples[other].percent >= 10
+                        && abs(samples[other].date.timeIntervalSince(samples[index].date)) <= connectionNoticeWindow
+                }
+                if contradicted { drop.insert(index) }
+            }
+        }
+        return samples.indices.filter { !drop.contains($0) }.map { samples[$0] }
     }
 
     /// `keyboard`'s samples, oldest first.

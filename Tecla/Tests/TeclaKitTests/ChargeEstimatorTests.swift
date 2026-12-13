@@ -84,10 +84,10 @@ private func minutes(_ estimate: BatteryEstimate?) -> Double? {
 
 @Test func missedChargeStartsANewStretch() throws {
     // Discharging 60 → 55, Tecla closed, the keyboard charged meanwhile: back at 95, then
-    // 95 → 90 in 2 h. Only the part after the jump counts: 90 % at 2.5 %/h.
+    // 95 → 85 in 8 h. Only the part after the jump counts: 85 % at 1.25 %/h.
     let before = (0...10).map { h in sample(Double(h) * hour, 60 - h / 2, charging: false) }
-    let after = (0...12).map { i in
-        sample(40 * hour + Double(i) * 10 * minute, 95 - Int((5 * Double(i) / 12).rounded()), charging: false)
+    let after = (0...48).map { i in
+        sample(40 * hour + Double(i) * 10 * minute, 95 - Int((10 * Double(i) / 48).rounded()), charging: false)
     }
     let samples = before + after
     let estimate = ChargeEstimator.estimate(samples, now: samples.last!.date)
@@ -95,7 +95,7 @@ private func minutes(_ estimate: BatteryEstimate?) -> Double? {
         Issue.record("expected a time left, got \(String(describing: estimate))")
         return
     }
-    #expect(abs(t / hour - 36) < 3)
+    #expect(abs(t / hour - 68) < 5)
 }
 
 @Test func notEnoughDataGivesNothing() {

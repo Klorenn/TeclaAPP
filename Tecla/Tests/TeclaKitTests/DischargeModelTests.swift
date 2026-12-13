@@ -98,16 +98,26 @@ private func approxHours(_ estimate: BatteryEstimate?) -> Double? {
 }
 
 @Test func aMeasuredSlopeWinsOverTheNominalTimeLeft() {
-    // 100 % to 96 % in 2 h: 1 % every 30 min, 48 h left.
-    let drain = (0...4).map { i in sample(Double(i) * 30 * minute, 100 - i) }
+    // 100 % to 92 % in 8 h: 1 % every hour, 92 h left.
+    let drain = (0...8).map { i in sample(Double(i) * hour, 100 - i) }
     let estimate = ChargeEstimator.estimate(drain, now: drain.last!.date, hoursOnFullCharge: 400)
     guard case .timeLeft(let t)? = estimate else {
         Issue.record("expected a measured time left, got \(String(describing: estimate))"); return
     }
-    #expect(abs(t - 48 * hour) < 1)
+    #expect(abs(t - 92 * hour) < 1)
     // Too little drop yet: the nominal one.
-    let short = (0...2).map { i in sample(Double(i) * 30 * minute, 100 - i) }
-    #expect(ChargeEstimator.estimate(short, now: short.last!.date, hoursOnFullCharge: 400) == .timeLeftApprox(392 * hour))
+    let short = (0...4).map { i in sample(Double(i) * hour, 100 - i) }
+    #expect(ChargeEstimator.estimate(short, now: short.last!.date, hoursOnFullCharge: 400) == .timeLeftApprox(384 * hour))
+}
+
+/// The readings of a real F99 Pro on the receiver, just charged: 100 % for an hour, then 97 and
+/// 95 within minutes (the voltage settling). That is not the consumption: the nominal time stays.
+@Test func theHourAfterAChargeIsNotAMeasuredSlope() {
+    let readings: [(Double, Int)] = [(0, 100), (5, 100), (15, 100), (20, 100), (40, 100), (50, 100), (55, 100),
+                                     (60, 97), (65, 95)]
+    let samples = readings.map { sample($0.0 * minute, $0.1) }
+    #expect(ChargeEstimator.estimate(samples, now: samples.last!.date, hoursOnFullCharge: 93.6)
+            == .timeLeftApprox(93.6 * hour * 0.95))
 }
 
 @Test func chargingGetsNoNominalTimeLeft() {

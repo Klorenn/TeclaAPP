@@ -42,8 +42,11 @@ public enum ChargeEstimator {
     /// Charging with the same percent in every sample for this long: no progress is reported.
     static let noProgressSpan: TimeInterval = 20 * 60
     /// Discharging needs this drop over at least `minDischargeSpan`; the slope uses the last 7 days.
-    static let minDischargeDrop = 3
-    static let minDischargeSpan: TimeInterval = 3600
+    /// Six hours and 5 %: the keyboard's level follows its voltage, which sags a few percent in the
+    /// first hour after a charge and jumps back up when it wakes, so a shorter stretch measures
+    /// that and not the consumption (a real F99 Pro gave «2 días» for a battery of about four).
+    static let minDischargeDrop = 5
+    static let minDischargeSpan: TimeInterval = 6 * 3600
     static let dischargeWindow: TimeInterval = 7 * 86_400
     /// A jump this big against the direction of the stretch means a charge or a discharge
     /// Tecla did not see (it was closed): the stretch starts again after it.

@@ -311,3 +311,38 @@ private func charge(_ history: inout BatteryHistory, _ status: BatteryStatus, ke
                  at: start.addingTimeInterval(15 * 60), remeasured: true)
     #expect(quick.learnedRates["h108"] == 1.0)
 }
+
+/// Tecla 1.0 stored the keyboard's «connected / not connected» notices as readings of 1 % and 0 %.
+/// A history that has them is cleaned when it is read; a battery that really runs out stays.
+@Test func historyDropsConnectionNoticesMistakenForBattery() {
+    let url = temporaryHistoryURL()
+    defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
+    var written = BatteryHistory(url: url)
+    let stored: [(TimeInterval, Int)] = [
+        (0, 100), (220, 0), (285, 1), (292, 100), (366, 0), (385, 1), (480, 0), (489, 1), (540, 97), (835, 95),
+    ]
+    for (offset, percent) in stored { written.append(sample(offset, percent)) }
+    // Another keyboard whose battery really runs out, one percent at a time.
+    for (index, percent) in [3, 2, 1, 0].enumerated() {
+        written.append(sample(Double(index) * 3600, percent, keyboard: f75))
+    }
+    // And one whose only readings are low: nothing says they are wrong.
+    written.append(sample(0, 1, keyboard: "otro"))
+
+    let read = BatteryHistory(url: url)
+    #expect(read.samples(for: f99Pro).map(\.percent) == [100, 100, 97, 95])
+    #expect(read.samples(for: f75).map(\.percent) == [3, 2, 1, 0])
+    #expect(read.samples(for: "otro").map(\.percent) == [1])
+}
+
+/// A low reading while charging, or far in time from any higher one, is not a connection notice.
+@Test func historyKeepsLowReadingsThatAreNotConnectionNotices() {
+    let url = temporaryHistoryURL()
+    defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
+    var written = BatteryHistory(url: url)
+    written.append(sample(0, 50))
+    written.append(sample(2 * 3600, 1))                  // two hours after the 50 %
+    written.append(sample(2 * 3600 + 60, 1, charging: true))
+    written.append(sample(5 * 3600, 60, charging: true))
+    #expect(BatteryHistory(url: url).samples(for: f99Pro).map(\.percent) == [50, 1, 1, 60])
+}
