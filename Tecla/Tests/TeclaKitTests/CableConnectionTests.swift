@@ -13,8 +13,6 @@ actor FakeCableLink: CableLink {
     private var battery = BatteryStatus(percent: 88, isCharging: false)
     private var writes = true
     private var keymap = realF99ProKeymap
-    /// What the next keymap save leaves on the keyboard; `nil`: the block as read.
-    private var keymapAfterSave: [UInt8]?
     /// The changes of each keymap save, in order.
     private(set) var keymapChanges: [[KeymapChange]] = []
     private var keymapFailures: [any Error] = []
@@ -28,7 +26,6 @@ actor FakeCableLink: CableLink {
     /// The next saves find the keyboard already holding what they ask for.
     func setNothingToWrite() { writes = false }
     func setKeymap(_ keymap: [UInt8]) { self.keymap = keymap }
-    func setKeymapAfterSave(_ keymap: [UInt8]) { keymapAfterSave = keymap }
     func failKeymapSave(with error: any Error) { keymapFailures.append(error) }
 
     /// The calls since the last time, and forgets them.
@@ -90,9 +87,15 @@ actor FakeCableLink: CableLink {
         try next(.applyKeymap)
         keymapChanges.append(changes)
         if !keymapFailures.isEmpty { throw keymapFailures.removeFirst() }
-        let block = try #require(KeymapBlock(keymapAfterSave ?? keymap))
-        return KeymapSaveReceipt(backup: writes ? URL(fileURLWithPath: "/copias/cable/2026-12-12_10-00-00") : nil,
-                                 keymap: block)
+        // As the writer does: the plan from what the keyboard holds now.
+        let fresh = try #require(KeymapBlock(keymap))
+        do {
+            let planned = try KeymapPlan.apply(changes, to: fresh, reference: reference, macroCount: 0)
+            keymap = planned.bytes
+            return KeymapSaveReceipt(backup: URL(fileURLWithPath: "/copias/cable/2026-12-12_10-00-00"), keymap: planned)
+        } catch .nothingToChange {
+            return KeymapSaveReceipt(backup: nil, keymap: fresh)
+        }
     }
 }
 
@@ -391,21 +394,18 @@ private let capsRemapped = keymap(realF99ProKeymap, setting: 3, to: 0x0001_0000)
     await plain.round()
     #expect(plain.keyMaps[.ansi]?.index(of: 0x39) == nil)
     #expect(plain.keymapReference == nil && plain.keymapSaveAvailability == .reading)
-    #expect(await plain.applyKeymap([KeymapChange(index: 3, action: .key(usage: 0x39), expected: nil)]) {} == nil)
+    #expect(await plain.applyKeymap([KeymapChange(index: 3, action: .key(usage: 0x39), expected: .key(usage: 0x39))]) {} == nil)
 }
 
-/// A keymap save: busy while it runs, the block the reread confirms, the texts; a save the reread
-/// could not confirm forgets the keymap, so the next round reads it again.
+/// A keymap save: busy while it runs, the block the reread confirms, the texts.
 @MainActor @Test func cableKeymapSaveOutcomes() async throws {
     let root = temporaryBackupRoot()
     defer { try? FileManager.default.removeItem(at: root) }
     let link = FakeCableLink()
-    let clock = VirtualClock()
-    let connection = CableConnection(link: link, clock: clock, reference: KeymapReference(root: root))
+    let connection = CableConnection(link: link, clock: VirtualClock(), reference: KeymapReference(root: root))
     await connection.round()
     _ = await link.takeCalls()
     let changes = [KeymapChange(index: 3, action: .modifier(bits: 0x01), expected: .key(usage: 0x39))]
-    await link.setKeymapAfterSave(capsRemapped)
     var busyBeforeSending = false
     let saved = await connection.applyKeymap(changes) {
         busyBeforeSending = connection.busy && connection.keymapSaveAvailability == .saving
@@ -416,27 +416,105 @@ private let capsRemapped = keymap(realF99ProKeymap, setting: 3, to: 0x0001_0000)
     #expect(connection.keymapBlock?.bytes == capsRemapped && connection.keymap == capsRemapped)
     #expect(connection.keymapReference?.bytes == realF99ProKeymap)
     #expect(await link.keymapChanges == [changes])
+    #expect(await link.takeCalls() == [.applyKeymap])
 
-    await link.setNothingToWrite()
-    let nothing = await connection.applyKeymap(changes) {}
+    let same = [KeymapChange(index: 3, action: .modifier(bits: 0x01), expected: .modifier(bits: 0x01))]
+    let nothing = await connection.applyKeymap(same) {}
     #expect(nothing?.summary == "Teclas · Ya estaba así; no se envió nada")
+    #expect(await link.takeCalls() == [.applyKeymap])
+}
 
-    await link.failKeymapSave(with: KeymapError.locked(index: 59))
-    let refused = await connection.applyKeymap(changes) {}
-    #expect(refused?.isError == true && refused?.text == ErrorText.message(for: KeymapError.locked(index: 59)))
-    #expect(connection.keymapBlock != nil)
+/// Any keymap save that fails or is refused reads the map again at once (the usual 0x83), so the
+/// next save starts from what the keyboard holds: here the keyboard was remapped behind Tecla's
+/// back, the first save is refused, and one decided on the block read again goes through.
+@MainActor @Test func cableKeymapRefusedSaveReadsTheMapAgain() async throws {
+    let root = temporaryBackupRoot()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let link = FakeCableLink()
+    let connection = CableConnection(link: link, clock: VirtualClock(), reference: KeymapReference(root: root))
+    await connection.round()
+    _ = await link.takeCalls()
+    await link.setKeymap(capsRemapped)  // changed with the HUB meanwhile
+    let draft = try #require(connection.keymapBlock)
+    let refused = await connection.applyKeymap([KeymapChange(index: 3, action: .key(usage: 0x04), expected: draft[3])]) {}
+    #expect(refused?.text == ErrorText.message(for: KeymapError.changedMeanwhile(indices: [3])))
+    #expect(await link.takeCalls() == [.applyKeymap, .keymap])
+    let current = try #require(connection.keymapBlock)
+    #expect(current.bytes == capsRemapped && connection.keymapSaveAvailability == .ready)
+    let saved = await connection.applyKeymap([KeymapChange(index: 3, action: .key(usage: 0x04), expected: current[3])]) {}
+    #expect(saved?.isError == false)
+    #expect(connection.keymapBlock?[3] == .key(usage: 0x04))
 
-    await link.failKeymapSave(with: CableError.writeNotConfirmed(backup: URL(fileURLWithPath: "/copias/cable/x"),
-                                                                 mismatch: true))
-    let failed = await connection.applyKeymap(changes) {}
-    #expect(failed?.isError == true)
-    #expect(connection.keymapBlock == nil && connection.keymap == nil && connection.lighting != nil)
-    #expect(connection.keymapSaveAvailability == .reading)
+    // Not confirmed, or any other failure: the same; a read that fails leaves it to the next round.
+    for error: any Error in [CableError.writeNotConfirmed(backup: URL(fileURLWithPath: "/copias/cable/x"), mismatch: true),
+                             CableError.noResponse, KeymapError.implausibleBlock(indices: [59])] {
+        _ = await link.takeCalls()
+        await link.failKeymapSave(with: error)
+        let failed = await connection.applyKeymap([KeymapChange(index: 3, action: .key(usage: 0x05),
+                                                                expected: .key(usage: 0x04))]) {}
+        #expect(failed?.isError == true)
+        #expect(await link.takeCalls() == [.applyKeymap, .keymap], "\(error)")
+        #expect(connection.keymapBlock?[3] == .key(usage: 0x04) && connection.lighting != nil)
+    }
+    await link.failKeymapSave(with: CableError.noResponse)
+    await link.fail(.keymap, with: .noResponse)
+    _ = await connection.applyKeymap([KeymapChange(index: 3, action: .key(usage: 0x05), expected: .key(usage: 0x04))]) {}
+    #expect(connection.keymapBlock == nil && connection.keymapSaveAvailability == .reading)
     #expect(connection.keyMaps.count == 2)   // still painted by the reference
+    _ = await link.takeCalls()
+    await connection.round()
+    #expect(await link.takeCalls() == [.keymap, .perKey])
+    #expect(connection.keymapSaveAvailability == .ready)
+}
+
+/// A reference file that is not 504 bytes, or has no Fn, is reported and never replaced; the
+/// keymap cannot be saved meanwhile.
+@MainActor @Test func cableKeymapUnusableReferenceIsReported() async throws {
+    let code = ModelCode(bytes: [0x03, 0x00, 0x00, 0x00, 0x01, 0x58])
+    for content in [[UInt8]([1, 2, 3]), keymap(realF99ProKeymap, setting: 59, to: 0x0000_0004)] {
+        let root = temporaryBackupRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        let file = root.appendingPathComponent("keymap-0-030000000158.bin")
+        try Data(content).write(to: file)
+        let references = KeymapReference(root: root)
+        #expect(references.stored(code: code) == .unusable(file))
+        #expect(references.load(code: code) == nil)
+        let link = FakeCableLink()
+        let connection = CableConnection(link: link, clock: VirtualClock(), reference: references)
+        await connection.round()
+        #expect(connection.keymapReference == nil)
+        #expect(connection.keymapSaveAvailability == .referenceUnusable)
+        #expect(connection.keymapReferenceProblem?.contains("keymap-0-030000000158.bin") == true)
+        #expect(CableSaveAvailability.referenceUnusable.note(via: .cable)
+                == "No se puede usar el mapa original de este teclado; no se cambian teclas")
+        #expect(await connection.applyKeymap([KeymapChange(index: 3, action: .key(usage: 0x04),
+                                                           expected: .key(usage: 0x39))]) {} == nil)
+        #expect(try Data(contentsOf: file) == Data(content))
+        // Painting goes by the live map meanwhile.
+        #expect(connection.keyMaps[.ansi] == KeyIndexMap.parse(realF99ProKeymap, physical: .ansi))
+    }
+}
+
+/// A first read with no Fn is not kept as the reference: the map is read again on the next round.
+@MainActor @Test func cableKeymapImplausibleFirstReadIsNotKept() async throws {
+    let root = temporaryBackupRoot()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let code = ModelCode(bytes: [0x03, 0x00, 0x00, 0x00, 0x01, 0x58])
+    let references = KeymapReference(root: root)
+    let link = FakeCableLink()
+    await link.setKeymap([UInt8](repeating: 0, count: 504))
+    let clock = VirtualClock()
+    let connection = CableConnection(link: link, clock: clock, reference: references)
+    await connection.round()
+    #expect(references.stored(code: code) == .absent)
+    #expect(connection.keymapReference == nil && connection.keymapSaveAvailability == .reading)
+    await link.setKeymap(realF99ProKeymap)
     _ = await link.takeCalls()
     clock.advance(by: .seconds(30))
     await connection.round()
     #expect(await link.takeCalls() == [.keymap, .perKey])
+    #expect(references.load(code: code)?.bytes == realF99ProKeymap)
     #expect(connection.keymapSaveAvailability == .ready)
 }
 
@@ -449,7 +527,7 @@ private let capsRemapped = keymap(realF99ProKeymap, setting: 3, to: 0x0001_0000)
     let connection = CableConnection(link: link, clock: VirtualClock(), reference: KeymapReference(root: root))
     await connection.round()
     #expect(connection.keymapSaveAvailability == .unsupported)
-    #expect(await connection.applyKeymap([KeymapChange(index: 3, action: .key(usage: 0x04), expected: nil)]) {} == nil)
+    #expect(await connection.applyKeymap([KeymapChange(index: 3, action: .key(usage: 0x04), expected: .key(usage: 0x39))]) {} == nil)
     #expect(await link.takeCalls() == [.identify, .battery])
     #expect(!FileManager.default.fileExists(atPath: root.path))
 }

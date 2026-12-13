@@ -35,6 +35,11 @@ func keymap(_ bytes: [UInt8], setting index: Int, to raw: UInt32) -> [UInt8] {
 
 // MARK: - KeymapPlan
 
+/// The change of `index` to `action`, decided on `block` (its `expected` is what `block` holds).
+func change(_ index: Int, _ action: KeyAction, on block: KeymapBlock) -> KeymapChange {
+    KeymapChange(index: index, action: action, expected: block[index])
+}
+
 /// PTM §H.1: Caps Lock → Left Control changes only bytes 12–15 of the block, to `00 01 00 00`.
 @Test func keymapPlanCapsLockToLeftControl() throws {
     let fresh = try realBlock()
@@ -46,13 +51,13 @@ func keymap(_ bytes: [UInt8], setting index: Int, to raw: UInt32) -> [UInt8] {
     #expect(planned.changedIndices(from: fresh) == [3])
 }
 
-/// Several keys at once, each from the catalog; without `expected` the fresh value is not checked.
+/// Several keys at once, each from the catalog.
 @Test func keymapPlanSeveralKeys() throws {
     let fresh = try realBlock()
     let planned = try KeymapPlan.apply([
-        KeymapChange(index: 3, action: .modifier(bits: 0x01), expected: nil),
+        change(3, .modifier(bits: 0x01), on: fresh),
         KeymapChange(index: 60, action: .consumer(usage: 0x00CD), expected: .key(usage: 0x42)),
-        KeymapChange(index: 0, action: .combo(modifiers: 0x01, usage: 0x29, usageInLowByte: true), expected: nil),
+        change(0, .combo(modifiers: 0x01, usage: 0x29, usageInLowByte: true), on: fresh),
     ], to: fresh, reference: fresh, macroCount: 0)
     #expect(planned.changedIndices(from: fresh) == [0, 3, 60])
     #expect(planned[60] == .consumer(usage: 0x00CD))
@@ -63,49 +68,76 @@ func keymap(_ bytes: [UInt8], setting index: Int, to raw: UInt32) -> [UInt8] {
     let fresh = try realBlock()
     for action: KeyAction in [.other(raw: 0x0700_0004), .other(raw: 0x0803_0200), .other(raw: 0x0101_0100), .fn, .empty,
                               .other(raw: 0x2000_0000), .combo(modifiers: 0x04, usage: 0x2B, usageInLowByte: true),
-                              .key(usage: 0x00), .key(usage: 0xE0), .modifier(bits: 0x03), .consumer(usage: 0x0001)] {
+                              .key(usage: 0x00), .key(usage: 0xE0), .modifier(bits: 0x03), .consumer(usage: 0x0001),
+                              .other(raw: 0x0D01_0000)] {
         #expect(throws: KeymapError.notAssignable(index: 3), "\(action)") {
-            try KeymapPlan.apply([KeymapChange(index: 3, action: action, expected: nil)], to: fresh, reference: fresh,
-                                 macroCount: 0)
+            try KeymapPlan.apply([change(3, action, on: fresh)], to: fresh, reference: fresh, macroCount: 0)
         }
     }
     // Index 108 holds `07 00 00 1D` in the reference: after a remap it may be put back, and only to that.
     let remapped = try #require(KeymapBlock(keymap(realF99ProKeymap, setting: 108, to: 0x0000_0004)))
-    let restored = try KeymapPlan.apply([KeymapChange(index: 108, action: .other(raw: 0x0700_001D), expected: nil)],
+    let restored = try KeymapPlan.apply([change(108, .other(raw: 0x0700_001D), on: remapped)],
                                         to: remapped, reference: fresh, macroCount: 0)
     #expect(restored == fresh)
     #expect(throws: KeymapError.notAssignable(index: 108)) {
-        try KeymapPlan.apply([KeymapChange(index: 108, action: .other(raw: 0x0700_0004), expected: nil)],
-                             to: remapped, reference: fresh, macroCount: 0)
+        try KeymapPlan.apply([change(108, .other(raw: 0x0700_0004), on: remapped)], to: remapped, reference: fresh,
+                             macroCount: 0)
     }
     // A combination in the low-byte form, as the reference holds it at that index.
     let reference = try #require(KeymapBlock(keymap(realF99ProKeymap, setting: 3, to: 0x0004_002B)))
-    let back = try KeymapPlan.apply([KeymapChange(index: 3, action: .combo(modifiers: 0x04, usage: 0x2B, usageInLowByte: true),
-                                                  expected: nil)], to: fresh, reference: reference, macroCount: 0)
+    let back = try KeymapPlan.apply([change(3, .combo(modifiers: 0x04, usage: 0x2B, usageInLowByte: true), on: fresh)],
+                                    to: fresh, reference: reference, macroCount: 0)
     #expect(back[3].raw == 0x0004_002B)
 }
 
-/// Fn (now or in the reference) and the positions empty in the reference are never changed.
+/// Any `0D……` entry (Fn, Fn1), now or in the reference, and the positions empty in the
+/// reference are never changed.
 @Test func keymapPlanLockedPositions() throws {
     let fresh = try realBlock()
     #expect(throws: KeymapError.locked(index: 59)) {
-        try KeymapPlan.apply([KeymapChange(index: 59, action: .key(usage: 0x04), expected: nil)], to: fresh,
-                             reference: fresh, macroCount: 0)
+        try KeymapPlan.apply([change(59, .key(usage: 0x04), on: fresh)], to: fresh, reference: fresh, macroCount: 0)
     }
-    // Fn moved on the keyboard (not by Tecla) to index 3: index 3 is locked, and so is 59.
-    let fnMoved = try #require(KeymapBlock(keymap(keymap(realF99ProKeymap, setting: 3, to: 0x0D00_0000), setting: 59,
-                                                  to: 0x0000_0004)))
-    for index in [3, 59] {
-        #expect(throws: KeymapError.locked(index: index)) {
-            try KeymapPlan.apply([KeymapChange(index: index, action: .key(usage: 0x05), expected: nil)], to: fnMoved,
-                                 reference: fresh, macroCount: 0)
-        }
+    // Fn1 at index 3 in the keyboard and in the reference.
+    let fn1 = try #require(KeymapBlock(keymap(realF99ProKeymap, setting: 3, to: 0x0D01_0000)))
+    #expect(throws: KeymapError.locked(index: 3)) {
+        try KeymapPlan.apply([change(3, .key(usage: 0x04), on: fn1)], to: fn1, reference: fn1, macroCount: 0)
+    }
+    // Fn1 only in the reference (the keyboard holds Caps Lock there now): the read does not look
+    // like this keyboard, so nothing is written at all.
+    #expect(throws: KeymapError.implausibleBlock(indices: [3])) {
+        try KeymapPlan.apply([change(3, .key(usage: 0x04), on: fresh)], to: fresh, reference: fn1, macroCount: 0)
     }
     // Empty in the reference: never changed, not even to a catalog value.
     let emptyIndex = try #require((0..<126).first { fresh[$0] == .empty })
     #expect(throws: KeymapError.locked(index: emptyIndex)) {
-        try KeymapPlan.apply([KeymapChange(index: emptyIndex, action: .key(usage: 0x04), expected: nil)], to: fresh,
-                             reference: fresh, macroCount: 0)
+        try KeymapPlan.apply([change(emptyIndex, .key(usage: 0x04), on: fresh)], to: fresh, reference: fresh, macroCount: 0)
+    }
+}
+
+/// A fresh read that does not look like this keyboard's map is never written back: zeroed, Fn
+/// missing or moved, or another emptiness pattern than the reference.
+@Test func keymapPlanRefusesAnImplausibleRead() throws {
+    let reference = try realBlock()
+    let emptyIndex = try #require((0..<126).first { reference[$0] == .empty })
+    let cases: [([UInt8], [Int])] = [
+        ([UInt8](repeating: 0, count: 504), (0..<126).filter { reference[$0] != .empty }),
+        (keymap(realF99ProKeymap, setting: 59, to: 0x0000_0004), [59]),                        // Fn gone
+        (keymap(keymap(realF99ProKeymap, setting: 3, to: 0x0D00_0000), setting: 59, to: 0x0000_0004), [59]),  // Fn moved
+        (keymap(realF99ProKeymap, setting: 0, to: 0x0000_0000), [0]),                          // a key now empty
+        (keymap(realF99ProKeymap, setting: emptyIndex, to: 0x0000_0004), [emptyIndex]),        // an empty place filled
+        ([UInt8](repeating: 0xFF, count: 504), ((0..<126).filter { reference[$0] == .empty } + [59]).sorted()),
+    ]
+    for (bytes, indices) in cases {
+        let fresh = try #require(KeymapBlock(bytes))
+        #expect(throws: KeymapError.implausibleBlock(indices: indices)) {
+            try KeymapPlan.apply([KeymapChange(index: 60, action: .key(usage: 0x43), expected: fresh[60])], to: fresh,
+                                 reference: reference, macroCount: 0)
+        }
+    }
+    // A reference without Fn is not one.
+    let noFn = try #require(KeymapBlock(keymap(realF99ProKeymap, setting: 59, to: 0x0000_0004)))
+    #expect(throws: KeymapError.implausibleBlock(indices: [])) {
+        try KeymapPlan.apply([change(3, .key(usage: 0x04), on: noFn)], to: noFn, reference: noFn, macroCount: 0)
     }
 }
 
@@ -113,8 +145,8 @@ func keymap(_ bytes: [UInt8], setting index: Int, to raw: UInt32) -> [UInt8] {
     let fresh = try realBlock()
     for index in [-1, 126, 127, 1000] {
         #expect(throws: KeymapError.outOfRange(index: index)) {
-            try KeymapPlan.apply([KeymapChange(index: index, action: .key(usage: 0x04), expected: nil)], to: fresh,
-                                 reference: fresh, macroCount: 0)
+            try KeymapPlan.apply([KeymapChange(index: index, action: .key(usage: 0x04), expected: .key(usage: 0x04))],
+                                 to: fresh, reference: fresh, macroCount: 0)
         }
     }
 }
@@ -134,24 +166,40 @@ func keymap(_ bytes: [UInt8], setting index: Int, to raw: UInt32) -> [UInt8] {
     }
 }
 
-/// A key pointing at a macro: only in mode 1, with a count of 1…255, at an index the page has.
+/// A key pointing at a macro: only in mode 1, with a count of 1…255, at an index the page has,
+/// whatever the reference holds there.
 @Test func keymapPlanMacros() throws {
     let fresh = try realBlock()
     #expect(throws: KeymapError.macroMissing(index: 60)) {
-        try KeymapPlan.apply([KeymapChange(index: 60, action: .macro(index: 0, count: 1), expected: nil)], to: fresh,
-                             reference: fresh, macroCount: 0)
+        try KeymapPlan.apply([change(60, .macro(index: 0, count: 1), on: fresh)], to: fresh, reference: fresh, macroCount: 0)
     }
     #expect(throws: KeymapError.macroMissing(index: 60)) {
-        try KeymapPlan.apply([KeymapChange(index: 60, action: .macro(index: 2, count: 1), expected: nil)], to: fresh,
-                             reference: fresh, macroCount: 2)
+        try KeymapPlan.apply([change(60, .macro(index: 2, count: 1), on: fresh)], to: fresh, reference: fresh, macroCount: 2)
     }
-    #expect(throws: KeymapError.notAssignable(index: 60)) {
-        try KeymapPlan.apply([KeymapChange(index: 60, action: .macro(index: 0, count: 0), expected: nil)], to: fresh,
-                             reference: fresh, macroCount: 1)
+    for bad: UInt32 in [0x0301_0000, 0x0302_0100, 0x0304_0100] {   // a count of 0; modes 2 and 4
+        #expect(throws: KeymapError.notAssignable(index: 60), "0x\(String(bad, radix: 16))") {
+            try KeymapPlan.apply([change(60, KeyAction(raw: bad), on: fresh)], to: fresh, reference: fresh, macroCount: 1)
+        }
     }
-    let planned = try KeymapPlan.apply([KeymapChange(index: 60, action: .macro(index: 1, count: 3), expected: nil)],
-                                       to: fresh, reference: fresh, macroCount: 2)
+    let planned = try KeymapPlan.apply([change(60, .macro(index: 1, count: 3), on: fresh)], to: fresh, reference: fresh,
+                                       macroCount: 2)
     #expect(Array(planned.bytes[240..<244]) == [0x03, 0x01, 0x03, 0x01])
+    // The reference was taken while F9 ran macro 0 (`03 01 01 00`); the keyboard no longer has
+    // it: putting the reference value back would point at a missing macro.
+    let reference = try #require(KeymapBlock(keymap(realF99ProKeymap, setting: 60, to: 0x0301_0100)))
+    #expect(throws: KeymapError.macroMissing(index: 60)) {
+        try KeymapPlan.apply([change(60, .macro(index: 0, count: 1), on: fresh)], to: fresh, reference: reference,
+                             macroCount: 0)
+    }
+    #expect(throws: KeymapError.macroMissing(index: 60)) {
+        try KeymapPlan.apply([change(60, .other(raw: 0x0301_0100), on: fresh)], to: fresh, reference: reference,
+                             macroCount: 0)
+    }
+    // A reference value in another macro mode is not written back either.
+    let mode2 = try #require(KeymapBlock(keymap(realF99ProKeymap, setting: 60, to: 0x0302_0100)))
+    #expect(throws: KeymapError.notAssignable(index: 60)) {
+        try KeymapPlan.apply([change(60, .other(raw: 0x0302_0100), on: fresh)], to: fresh, reference: mode2, macroCount: 4)
+    }
 }
 
 @Test func keymapPlanNothingToChange() throws {
@@ -221,6 +269,20 @@ func keymap(_ bytes: [UInt8], setting index: Int, to raw: UInt32) -> [UInt8] {
     #expect(reference.load(code: broken) == nil)
     try reference.saveIfAbsent(first, code: broken)
     #expect(try Data(contentsOf: brokenURL) == Data([1, 2, 3]))
+    #expect(reference.stored(code: broken) == .unusable(brokenURL))
+    #expect(reference.stored(code: code) == .usable(first))
+    let none = ModelCode(bytes: [0x03, 0x00, 0x00, 0x00, 0x00, 0x8F])
+    #expect(reference.stored(code: none) == .absent)
+    // A block without Fn is never kept as a reference.
+    let noFn = try #require(KeymapBlock(keymap(realF99ProKeymap, setting: 59, to: 0x0000_0004)))
+    try reference.saveIfAbsent(noFn, code: none)
+    #expect(reference.stored(code: none) == .absent)
+    try reference.saveIfAbsent(try #require(KeymapBlock([UInt8](repeating: 0, count: 504))), code: none)
+    #expect(reference.stored(code: none) == .absent)
+    // A 504-byte file without Fn is there, but not usable.
+    let noFnURL = root.appendingPathComponent("keymap-0-03000000008F.bin")
+    try Data(noFn.bytes).write(to: noFnURL)
+    #expect(reference.stored(code: none) == .unusable(noFnURL) && reference.load(code: none) == nil)
 }
 
 @Test func keymapReferenceDefaultRoot() {
@@ -232,7 +294,8 @@ func keymap(_ bytes: [UInt8], setting index: Int, to raw: UInt32) -> [UInt8] {
 /// Every refusal says nothing was written, in each language.
 @Test func keymapErrorTexts() {
     let errors: [KeymapError] = [.notAssignable(index: 3), .locked(index: 59), .outOfRange(index: 126),
-                                 .changedMeanwhile(indices: [3, 60]), .macroMissing(index: 60), .nothingToChange]
+                                 .changedMeanwhile(indices: [3, 60]), .macroMissing(index: 60), .nothingToChange,
+                                 .implausibleBlock(indices: [59])]
     #expect(ErrorText.message(for: KeymapError.notAssignable(index: 3))
             == "Esa función no se puede asignar a una tecla. No se ha escrito nada.")
     #expect(ErrorText.message(for: KeymapError.locked(index: 59))
@@ -244,6 +307,8 @@ func keymap(_ bytes: [UInt8], setting index: Int, to raw: UInt32) -> [UInt8] {
     #expect(ErrorText.message(for: KeymapError.macroMissing(index: 60))
             == "La macro elegida no está en el teclado. No se ha escrito nada.")
     #expect(ErrorText.message(for: KeymapError.nothingToChange) == "Ya estaba así; no se envió nada")
+    #expect(ErrorText.message(for: KeymapError.implausibleBlock(indices: [59]))
+            == "El mapa de teclas leído no se parece al de este teclado (teclas vacías o Fn distintas del mapa original). No se ha escrito nada.")
     Localization.withLanguage(.en) {
         #expect(ErrorText.message(for: KeymapError.locked(index: 59))
                 == "The Fn key and keys that are empty in the original map aren’t changed. Nothing was written.")

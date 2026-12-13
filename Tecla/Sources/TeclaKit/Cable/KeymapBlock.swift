@@ -31,13 +31,13 @@ public struct KeymapBlock: Equatable, Sendable {
 }
 
 /// One key to change: entry `index` to `action`. `expected` is what the key did when the change
-/// was decided (the draft's read); `nil` does not check it.
+/// was decided (the draft's read); the change is refused if the keyboard no longer has it.
 public struct KeymapChange: Equatable, Sendable {
     public let index: Int
     public let action: KeyAction
-    public let expected: KeyAction?
+    public let expected: KeyAction
 
-    public init(index: Int, action: KeyAction, expected: KeyAction?) {
+    public init(index: Int, action: KeyAction, expected: KeyAction) {
         self.index = index
         self.action = action
         self.expected = expected
@@ -50,7 +50,7 @@ public enum KeymapError: Error, Equatable, Sendable {
     /// The action is not in `KeyActionCatalog`, not a macro Tecla may write, and not the
     /// reference's own value for that key.
     case notAssignable(index: Int)
-    /// Fn (now or in the reference) or empty in the reference: never changed.
+    /// `0D……` (Fn, Fn1) now or in the reference, or empty in the reference: never changed.
     case locked(index: Int)
     /// Not one of the 126 entries.
     case outOfRange(index: Int)
@@ -60,6 +60,18 @@ public enum KeymapError: Error, Equatable, Sendable {
     case macroMissing(index: Int)
     /// The keyboard already holds every change.
     case nothingToChange
+    /// The block read (or the one that would be written) does not look like this keyboard's map
+    /// (`KeymapPlan.implausibleIndices`): these keys differ from the reference in being empty, or
+    /// in their `0D……` value. No indices: the reference itself has no Fn.
+    case implausibleBlock(indices: [Int])
+}
+
+extension KeymapBlock {
+    /// Whether the entry holds `0D……` (Fn, Fn1): its type byte.
+    func isFnLayer(_ index: Int) -> Bool { bytes[4 * index] == 0x0D }
+
+    /// At least one entry is exactly Fn (`0D 00 00 00`), as on every keyboard of the family.
+    public var hasFn: Bool { (0..<Self.entryCount).contains { self[$0] == .fn } }
 }
 
 /// The block to write, worked out from the block just read (`fresh`): pure, so every rule can be
@@ -68,41 +80,64 @@ public enum KeymapPlan {
     /// `fresh` with each change applied (a later change of the same key wins), or why not:
     ///
     /// 1. every index is one of the 126 (`outOfRange`);
-    /// 2. every key with an `expected` still does that in `fresh` (`changedMeanwhile`, listing
-    ///    them all, ascending), so a draft made on an older read never overwrites blindly;
-    /// 3. no key is Fn in `fresh` or in `reference`, or empty in `reference` (`locked`);
-    /// 4. each action is (a) in `KeyActionCatalog`, (b) a macro `03 01 NN II` with `NN` 1…255
-    ///    and `II < macroCount` (else `macroMissing`), or (c) exactly the reference's value for
-    ///    that key (`notAssignable` otherwise), compared by the four bytes written;
-    /// 5. something changes (`nothingToChange`).
+    /// 2. `fresh` is plausible against `reference` (`implausibleBlock`, see `implausibleIndices`),
+    ///    so a zeroed or shifted read is never written back whole;
+    /// 3. every key still does what the change was decided on (`changedMeanwhile`, listing them
+    ///    all, ascending), so a draft made on an older read never overwrites blindly;
+    /// 4. no key is `0D……` (Fn, Fn1) in `fresh` or in `reference`, or empty in `reference`
+    ///    (`locked`);
+    /// 5. each action, by the four bytes written: a `03……` entry only as a macro of mode 1 with
+    ///    a count of 1…255 (`notAssignable`) whose index `II < macroCount` (`macroMissing`),
+    ///    whatever the reference holds; anything else (a) in `KeyActionCatalog` or (b) exactly
+    ///    the reference's value for that key (`notAssignable` otherwise);
+    /// 6. the block to write is plausible too (`implausibleBlock`);
+    /// 7. something changes (`nothingToChange`).
     public static func apply(_ changes: [KeymapChange], to fresh: KeymapBlock, reference: KeymapBlock,
                              macroCount: Int) throws(KeymapError) -> KeymapBlock {
         let range = 0..<KeymapBlock.entryCount
         if let outside = changes.first(where: { !range.contains($0.index) }) { throw .outOfRange(index: outside.index) }
-        let moved = Set(changes.filter { change in
-            change.expected.map { $0.raw != fresh[change.index].raw } ?? false
-        }.map(\.index))
+        try requirePlausible(fresh, reference: reference)
+        let moved = Set(changes.filter { $0.expected.raw != fresh[$0.index].raw }.map(\.index))
         guard moved.isEmpty else { throw .changedMeanwhile(indices: moved.sorted()) }
         var planned = fresh
         for change in changes {
             let index = change.index
-            let original = reference[index]
-            guard fresh[index] != .fn, original != .fn, original != .empty else { throw .locked(index: index) }
-            try check(change.action, at: index, reference: original, macroCount: macroCount)
+            guard !fresh.isFnLayer(index), !reference.isFnLayer(index), reference[index] != .empty
+            else { throw .locked(index: index) }
+            try check(change.action, at: index, reference: reference[index], macroCount: macroCount)
             planned = planned.setting(index, to: change.action)
         }
+        try requirePlausible(planned, reference: reference)
         guard planned != fresh else { throw .nothingToChange }
         return planned
     }
 
+    /// The keys where `block` does not look like `reference`: empty in one and not in the other,
+    /// or a `0D……` value of the reference that `block` does not hold exactly. `nil` when the
+    /// reference has no Fn at all (it is not a reference).
+    public static func implausibleIndices(_ block: KeymapBlock, reference: KeymapBlock) -> [Int]? {
+        guard reference.hasFn else { return nil }
+        return (0..<KeymapBlock.entryCount).filter { index in
+            (block[index] == .empty) != (reference[index] == .empty)
+                || (reference.isFnLayer(index) && block[index].raw != reference[index].raw)
+        }
+    }
+
+    private static func requirePlausible(_ block: KeymapBlock, reference: KeymapBlock) throws(KeymapError) {
+        guard let indices = implausibleIndices(block, reference: reference) else { throw .implausibleBlock(indices: []) }
+        guard indices.isEmpty else { throw .implausibleBlock(indices: indices) }
+    }
+
     private static func check(_ action: KeyAction, at index: Int, reference: KeyAction,
                               macroCount: Int) throws(KeymapError) {
-        if action.raw == reference.raw || KeyActionCatalog.isAssignable(action) { return }
-        // By the bytes written: only mode 1 with a count of 1…255 reads back as `.macro`.
-        if case .macro(let macro, _) = KeyAction(raw: action.raw) {
+        // Macros first: the reference may hold one the keyboard no longer has.
+        if action.raw >> 24 == 0x03 {
+            // By the bytes written: only mode 1 with a count of 1…255 reads back as `.macro`.
+            guard case .macro(let macro, _) = KeyAction(raw: action.raw) else { throw .notAssignable(index: index) }
             guard Int(macro) < macroCount else { throw .macroMissing(index: index) }
             return
         }
+        if action.raw == reference.raw || KeyActionCatalog.isAssignable(action) { return }
         throw .notAssignable(index: index)
     }
 }

@@ -24,7 +24,8 @@ public enum SaveLink: Sendable, Hashable {
 /// (`ReceiverConnection`).
 public enum CableSaveAvailability: Equatable, Sendable {
     /// `needsCable`: this save is only done by cable. `needsKeyboard`: no link can save now.
-    case ready, saving, needsCable, needsKeyboard, identifying, reading, unsupported
+    /// `referenceUnusable`: the keymap's reference map cannot be used (`keymapReferenceProblem`).
+    case ready, saving, needsCable, needsKeyboard, identifying, reading, unsupported, referenceUnusable
 
     /// Shown beside «Aplicar» when it cannot be used, for a save by cable.
     public var note: String? { note(via: .cable) }
@@ -42,6 +43,7 @@ public enum CableSaveAvailability: Equatable, Sendable {
         case (.reading, .receiver): tr("Leyendo la iluminación del teclado por el receptor…")
         case (.unsupported, .cable): tr("Este modelo no admite guardar la iluminación por cable")
         case (.unsupported, .receiver): tr("Este modelo no admite guardar la iluminación por el receptor")
+        case (.referenceUnusable, _): tr("No se puede usar el mapa original de este teclado; no se cambian teclas")
         }
     }
 
@@ -98,6 +100,9 @@ public final class CableConnection {
     public private(set) var keymap: [UInt8]?
     /// The reference map of this model code (`KeymapReference`): the first layer 0 Tecla read.
     public private(set) var keymapReference: KeymapBlock?
+    /// Why there is no usable reference map (a file that is not one, or one that could not be
+    /// kept); keymap saves are unavailable meanwhile.
+    public private(set) var keymapReferenceProblem: String?
     /// The reference map (or, without one, `keymap`) parsed once for each physical layout of the
     /// drawing: which key each colour index lights.
     public private(set) var keyMaps: [PhysicalLayout: KeyIndexMap] = [:]
@@ -157,6 +162,7 @@ public final class CableConnection {
         if busy { return .saving }
         guard identity != nil else { return .identifying }
         guard writable else { return .unsupported }
+        if keymapReference == nil, keymapReferenceProblem != nil { return .referenceUnusable }
         return keymapBlock == nil || keymapReference == nil ? .reading : .ready
     }
 
@@ -205,23 +211,28 @@ public final class CableConnection {
     }
 
     /// Saves `changes` to layer 0 of the keymap (`CableLightingWriter.applyKeymap`), against the
-    /// reference map; `nil`, sending nothing, unless `keymapSaveAvailability` is `.ready`. A save
-    /// the reread could not confirm forgets the keymap, so the next round reads it again.
+    /// reference map; `nil`, sending nothing, unless `keymapSaveAvailability` is `.ready`. After
+    /// a save that fails or is refused the map is read again at once (0x83), so `keymapBlock` is
+    /// what the keyboard holds and the next save can start from it; if that read fails too, the
+    /// next round reads it.
     public func applyKeymap(_ changes: [KeymapChange],
                             beforeSending: @MainActor () async -> Void) async -> CableSaveOutcome? {
         guard keymapSaveAvailability == .ready, let reference = keymapReference else { return nil }
         busy = true
-        defer { busy = false }
         await beforeSending()
         let what = tr("Teclas")
+        let outcome: CableSaveOutcome
         do {
             let receipt = try await link.applyKeymap(changes, reference: reference)
             if !closed { keymap = receipt.keymap.bytes }
-            return Self.saved(what, backup: receipt.backup)
+            outcome = Self.saved(what, backup: receipt.backup)
         } catch {
-            if case CableError.writeNotConfirmed = error, !closed { keymap = nil }
-            return Self.failed(what, error)
+            if !closed { keymap = nil }
+            outcome = Self.failed(what, error)
         }
+        busy = false
+        if keymap == nil, !closed, !Task.isCancelled { await readKeymapAgain() }
+        return outcome
     }
 
     // MARK: - Rounds
@@ -294,20 +305,52 @@ public final class CableConnection {
         }
     }
 
+    /// Layer 0 again, after a keymap save that did not go through.
+    private func readKeymapAgain() async {
+        do {
+            let keymap = try await link.readKeymap()
+            guard !closed, self.keymap == nil else { return }
+            self.keymap = keymap
+            if keymapReference == nil { paint(by: keymap) }
+        } catch {
+            // `keymap` stays unknown: the next round reads it.
+        }
+    }
+
     /// The reference map of this model code: the one kept, or `keymap` kept now as it. Paints by
-    /// it. Unless it can be kept, there is none (and no keymap save); tried again every round.
+    /// it. Without one there is no keymap save; tried again every round. A file that is not a
+    /// reference, or one that cannot be kept, is said (`keymapReferenceProblem`); a read with no
+    /// Fn is not kept, and the map is read again on the next round.
     private func adoptReference(_ keymap: [UInt8]) {
         guard let references, let code = identity?.code, let block = KeymapBlock(keymap) else { return }
-        do {
-            try references.saveIfAbsent(block, code: code)
-        } catch {
-            message = ErrorText.message(for: error)
-            return
+        if references.stored(code: code) == .absent {
+            guard block.hasFn else {
+                self.keymap = nil
+                return
+            }
+            do {
+                try references.saveIfAbsent(block, code: code)
+            } catch {
+                keymapReferenceProblem = tr("No se pudo guardar el mapa original de este teclado: %@", ErrorText.message(for: error))
+                return
+            }
         }
         // Whatever the file holds now, even if another read kept it first.
-        guard let kept = references.load(code: code) else { return }
-        keymapReference = kept
-        paint(by: kept.bytes)
+        switch references.stored(code: code) {
+        case .usable(let kept):
+            keymapReference = kept
+            keymapReferenceProblem = nil
+            paint(by: kept.bytes)
+        case .unusable(let url):
+            keymapReferenceProblem = Self.unusableReference(url)
+        case .absent:
+            break
+        }
+    }
+
+    static func unusableReference(_ url: URL) -> String {
+        tr("El archivo del mapa original «%@» no es válido. No se cambian teclas mientras esté ahí, y Tecla no lo sobrescribe.",
+           ErrorText.displayPath(url))
     }
 
     private func paint(by map: [UInt8]) {
