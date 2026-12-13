@@ -177,7 +177,7 @@ sequenceDiagram
   - F99 Pro: about 53 h with lights and 400 h without;
   - F75: about 17.5 h with lights and 266 h without.
 
-  Once the battery drops by at least 3% in an hour, it uses what it has measured.
+  Once the battery drops by at least 5% over six hours, it uses what it has measured.
 
 ### Painting keys
 

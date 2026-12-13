@@ -177,7 +177,7 @@ sequenceDiagram
   - F99 Pro: unas 53 h con luces y 400 h sin luces;
   - F75: unas 17,5 h con luces y 266 h sin luces.
 
-  Cuando la batería baja al menos un 3 % en una hora, usa lo medido.
+  Cuando la batería baja al menos un 5 % en seis horas, usa lo medido.
 
 ### Pintar teclas
 
