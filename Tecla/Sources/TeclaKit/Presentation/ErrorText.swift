@@ -13,7 +13,7 @@ public enum ErrorText {
         case let error as ReceiverSaveError: message(for: error)
         case let error as KeymapError: message(for: error)
         case let error as MacroError: message(for: error)
-        case RestoreError.otherKeyboard: tr("La copia es de otro teclado. No se ha escrito nada.")
+        case let error as RestoreError: message(for: error)
         case AppError.notIdentified: tr("Todavía no se ha identificado el teclado.")
         case AppError.unknownModel: tr("Modelo desconocido: no se hacen copias.")
         case is CancellationError: tr("Operación cancelada.")
@@ -89,6 +89,34 @@ public enum ErrorText {
         case .unreadablePage: tr("Este teclado tiene macros que Tecla no sabe leer. No las tocará. No se ha escrito nada.")
         case .inUse(let index): tr("Una tecla usa la macro %ld. Cambia esa tecla antes. No se ha escrito nada.", index + 1)
         case .notLast: tr("Solo se puede borrar la última macro. No se ha escrito nada.")
+        }
+    }
+
+    static func message(for error: RestoreError) -> String {
+        switch error {
+        case .otherKeyboard: return tr("La copia es de otro teclado. No se ha escrito nada.")
+        case .notCompleted(let backup, let macros, let keys):
+            // Never «No se ha escrito nada»: the first write went out.
+            let parts: [String?] = [
+                tr("La restauración no se completó."),
+                restorePart(macros, restored: tr("Las macros se restauraron y se comprobaron."),
+                            notConfirmed: tr("Las macros se enviaron, pero no se pudieron comprobar."),
+                            notSent: tr("Las macros no se enviaron.")),
+                restorePart(keys, restored: tr("Las teclas se restauraron y se comprobaron."),
+                            notConfirmed: tr("Las teclas se enviaron, pero no se pudieron comprobar."),
+                            notSent: tr("Las teclas no se enviaron.")),
+                tr("No se ha reintentado. La copia de lo que tenía antes de restaurar está en «%@».", displayPath(backup)),
+            ]
+            return parts.compactMap { $0 }.joined(separator: " ")
+        }
+    }
+
+    private static func restorePart(_ part: RestorePart, restored: String, notConfirmed: String, notSent: String) -> String? {
+        switch part {
+        case .unchanged: nil
+        case .restored: restored
+        case .notConfirmed: notConfirmed
+        case .notSent: notSent
         }
     }
 

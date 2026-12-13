@@ -249,3 +249,63 @@ private func pointing(_ keymap: [UInt8], key: Int, at index: UInt8, mode: UInt8 
         #expect(CableRequest.writeMacros(wrong).bytes == [UInt8](repeating: 0, count: 520))
     }
 }
+
+// MARK: - Capacity and the firmware's marker
+
+/// Directory + one macro, laid out as Tecla would, whatever its size (bypasses `safeCapacity`).
+func rawPage(_ macro: Macro) -> [UInt8] {
+    let body = macro.bytes
+    let used = [4, 0, UInt8(body.count & 0xFF), UInt8(body.count >> 8)] + body
+    return used + [UInt8](repeating: 0, count: 512 - used.count)
+}
+
+private func taps(_ count: Int) -> [MacroEvent] {
+    Array(repeating: [key(0x04, true), key(0x04, false)], count: count).flatMap { $0 }
+}
+
+/// 126 bytes parse and round-trip; the same layout at 127 bytes is not a page Tecla writes.
+@Test func macroPageParseAtTheCapacity() throws {
+    let fits = rawPage(try Macro(name: "A", events: taps(15)))
+    #expect(fits[125] != 0 && fits[126...].allSatisfy { $0 == 0 })
+    #expect(MacroPage.parse(fits)?.usedBytes == 126 && MacroPage.parse(fits)?.bytes == fits)
+    let over = rawPage(try Macro(name: "AB", events: taps(15)))
+    #expect(over[126] != 0)
+    #expect(MacroPage.parse(over) == nil && MacroPage.read(over) == nil)
+}
+
+/// A page whose bytes 126–127 are `5A A5` and that is Tecla's once they are zeroed counts as that
+/// page when read (`read`, `isEmpty`); `parse` (what may be written) stays strict.
+@Test func macroPageReadToleratesTheMarker() throws {
+    func stamped(_ page: [UInt8]) -> [UInt8] {
+        var copy = page
+        copy[126] = 0x5A
+        copy[127] = 0xA5
+        return copy
+    }
+    let m1 = try MacroPage(macros: [try m1()])
+    #expect(MacroPage.read(stamped(m1.bytes)) == m1)
+    #expect(MacroPage.read(m1.bytes) == m1)
+    #expect(MacroPage.parse(stamped(m1.bytes)) == nil)
+    #expect(MacroPage.withoutMarker(stamped(m1.bytes)) == m1.bytes)
+    let zeros = [UInt8](repeating: 0, count: 512)
+    let none = try MacroPage(macros: [])
+    #expect(MacroPage.isEmpty(stamped(zeros)) && MacroPage.read(stamped(zeros)) == none)
+    // Only exactly `5A A5`, only there.
+    var other = m1.bytes
+    other[126] = 0xA5
+    other[127] = 0x5A
+    #expect(MacroPage.read(other) == nil && MacroPage.withoutMarker(other) == other)
+    var half = m1.bytes
+    half[126] = 0x5A
+    var halfZeros = zeros
+    halfZeros[126] = 0x5A
+    #expect(MacroPage.read(half) == nil && !MacroPage.isEmpty(halfZeros))
+    var elsewhere = m1.bytes
+    elsewhere[200] = 0x5A
+    elsewhere[201] = 0xA5
+    #expect(MacroPage.read(elsewhere) == nil)
+    // A 126-byte page has its last byte at 125: the marker never hides a byte of it.
+    let full = rawPage(try Macro(name: "A", events: taps(15)))
+    #expect(MacroPage.read(stamped(full))?.bytes == full)
+    #expect(MacroPage.read(Array(stamped(zeros).prefix(511))) == nil)
+}

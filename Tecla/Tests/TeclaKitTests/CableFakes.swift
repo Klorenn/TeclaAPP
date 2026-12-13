@@ -68,6 +68,11 @@ final class FakeCableTransport: CableTransport, @unchecked Sendable {
     var keymapTailWritten: [UInt8]?
     /// The 512-byte macro page (0x85, written by 0x05).
     var macros = [UInt8](repeating: 0, count: 512)
+    /// Like the F75 the community measured (PTM §D.14): every 0x05 is stored with `5A A5` at page
+    /// bytes 126–127.
+    var stampsMarker = false
+    /// A SET of this command throws this (the cable drops as it leaves).
+    var failSet: [UInt8: any Error] = [:]
     /// The device takes the writes but keeps its old bytes (a failed save).
     var ignoresWrites = false
     /// Changes one byte of what it stores for a 0x04, a 0x0A, a 0x06, a 0x03 or a 0x05 (a corrupted save).
@@ -106,6 +111,12 @@ final class FakeCableTransport: CableTransport, @unchecked Sendable {
 
     func setFeature(_ bytes: [UInt8]) async throws {
         await gate?(.set(bytes[1]))
+        let refusal: (any Error)? = lock.withLock {
+            guard let error = failSet[bytes[1]] else { return nil }
+            _entries.append(Entry(call: .set(bytes[1]), at: clock.now(), backups: backupCount()))
+            return error
+        }
+        if let refusal { throw refusal }
         lock.withLock {
             _frames.append(bytes)
             _entries.append(Entry(call: .set(bytes[1]), at: clock.now(), backups: backupCount()))
@@ -132,6 +143,10 @@ final class FakeCableTransport: CableTransport, @unchecked Sendable {
             if bytes[1] == 0x05 {
                 macros = Array(bytes[8..<520])
                 if corruptsWrite == 0x05 { macros[300] ^= 0x01 }
+                if stampsMarker {
+                    macros[126] = 0x5A
+                    macros[127] = 0xA5
+                }
             }
         }
         clock.advance(by: latency)

@@ -262,8 +262,8 @@ private func pointing(_ keymap: [UInt8], key: Int, at index: UInt8) -> [UInt8] {
     #expect(transport.setCommands == [0x82])
 }
 
-/// The 0x05 is built in one place only: `CableLightingWriter.saveMacros`, the method that checks
-/// the page and the keys, backs up and rereads (besides the frame's own definition).
+/// The 0x05 is built in one place only: `CableLightingWriter.writeMacrosConfirmed`, which sends
+/// it once and rereads; its callers (`saveMacros`, `restore`) check and back up first.
 @Test func macroWriteIsBuiltOnlyBySaveMacros() throws {
     let sources = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
         .deletingLastPathComponent().appendingPathComponent("Sources", isDirectory: true)
@@ -280,7 +280,74 @@ private func pointing(_ keymap: [UInt8], key: Int, at index: UInt8) -> [UInt8] {
     #expect(found["CableLightingWriter.swift"] == 1)
     let writer = try String(contentsOf: sources.appendingPathComponent("TeclaKit/Cable/CableLightingWriter.swift"),
                             encoding: .utf8)
-    let method = try #require(writer.range(of: "    private func saveMacros("))
+    let method = try #require(writer.range(of: "    private func writeMacrosConfirmed("))
     let end = try #require(writer.range(of: "\n    }\n", range: method.upperBound ..< writer.endIndex))
     #expect(writer[method.lowerBound ..< end.upperBound].contains(".writeMacros("))
+}
+
+/// The 0x83 a macro save reads to find the keys that use macros must look like this keyboard's
+/// map: with no Fn at all it is refused; with the reference map, by the full rule. Nothing more
+/// is sent, nothing backed up.
+@Test func macroSaveRefusesAnImplausibleKeymap() async throws {
+    let reference = try #require(KeymapBlock(realF99ProKeymap))
+    let cases: [([UInt8], KeymapBlock?, KeymapError)] = [
+        ([UInt8](repeating: 0, count: 504), nil, .implausibleBlock(indices: [])),
+        ([UInt8](repeating: 0, count: 504), reference,
+         .implausibleBlock(indices: (0..<126).filter { reference[$0] != .empty })),
+        (keymap(realF99ProKeymap, setting: 59, to: 0x0000_0004), nil, .implausibleBlock(indices: [])),
+        (keymap(realF99ProKeymap, setting: 59, to: 0x0000_0004), reference, .implausibleBlock(indices: [59])),
+        (keymap(realF99ProKeymap, setting: 3, to: 0x0000_0000), reference, .implausibleBlock(indices: [3])),
+    ]
+    for (map, reference, error) in cases {
+        let clock = VirtualClock()
+        let root = temporaryBackupRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let transport = FakeCableTransport(clock: clock, backupRoot: root, keymap: map)
+        transport.macros = try page(["A", "B"]).bytes
+        let writer = try await identified(transport, clock, root: root)
+        await #expect(throws: error) { try await writer.applyMacros(try page(["A"]), reference: reference) }
+        #expect(transport.setCommands == [0x82, 0x85, 0x83], "\(error)")
+        #expect(!FileManager.default.fileExists(atPath: root.path))
+    }
+    // The real map with the reference: accepted.
+    let clock = VirtualClock()
+    let root = temporaryBackupRoot()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let transport = FakeCableTransport(clock: clock, backupRoot: root)
+    let writer = try await identified(transport, clock, root: root)
+    #expect(try await writer.applyMacros(try m1Page(), reference: reference).wroteAnything)
+}
+
+/// A keyboard that stamps `5A A5` into page bytes 126–127: the write is confirmed (only that
+/// difference is forgiven), the page reads as Tecla's afterwards, and the same page again is
+/// nothing to change. Any other difference is still not confirmed.
+@Test func macroSaveWithAStampingFirmware() async throws {
+    let clock = VirtualClock()
+    let root = temporaryBackupRoot()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let transport = FakeCableTransport(clock: clock, backupRoot: root)
+    transport.stampsMarker = true
+    let writer = try await identified(transport, clock, root: root)
+    let receipt = try await writer.applyMacros(try m1Page())
+    let m1 = try m1Page()
+    #expect(receipt.wroteAnything && receipt.page == m1)
+    #expect(Array(transport.macros[126..<128]) == [0x5A, 0xA5])
+    // What went out is canonical, zeros at 126–127.
+    #expect(transport.frames.last { $0[1] == 0x05 } == h2Frame)
+    let read = try await writer.readMacros()
+    #expect(MacroPageState(read) == .page(try m1Page()))
+    let again = try await writer.applyMacros(try m1Page())
+    #expect(!again.wroteAnything)
+    _ = try await writer.applyMacros(try page(["M1", "M2"]))
+    #expect(MacroPage.read(transport.macros) == (try page(["M1", "M2"])))
+    // A key map save counts the stamped page's macros.
+    _ = try await writer.applyKeymap([KeymapChange(index: 60, action: .macro(index: 1, count: 1), expected: .key(usage: 0x42))],
+                                     reference: try #require(KeymapBlock(realF99ProKeymap)))
+    #expect(Array(transport.keymap[240..<244]) == [0x03, 0x01, 0x01, 0x01])
+
+    let other = FakeCableTransport(clock: clock, backupRoot: root)
+    other.stampsMarker = true
+    other.corruptsWrite = 0x05
+    let broken = try await identified(other, clock, root: root)
+    await #expect(throws: CableError.self) { try await broken.applyMacros(try m1Page()) }
 }

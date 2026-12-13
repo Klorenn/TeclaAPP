@@ -21,7 +21,9 @@ actor FakeCableLink: CableLink {
     private var macros = [UInt8](repeating: 0, count: 512)
     private var macroFailures: [any Error] = []
     /// The arguments of each restore, in order.
-    private(set) var restores: [(keymap: KeymapBlock?, macros: [UInt8]?)] = []
+    private(set) var restores: [(keymap: KeymapBlock?, macros: [UInt8]?, restoresMacros: Bool)] = []
+    /// The reference given to each macro save.
+    private(set) var macroReferences: [KeymapBlock?] = []
 
     func fail(_ call: Call, with error: CableError, times: Int = 1) {
         failures[call, default: []] += Array(repeating: error, count: times)
@@ -114,8 +116,9 @@ actor FakeCableLink: CableLink {
     }
 
     /// As the writer does: refused for an unreadable page or by the keys; nothing written when equal.
-    func applyMacros(_ page: MacroPage) async throws -> MacroSaveReceipt {
+    func applyMacros(_ page: MacroPage, reference: KeymapBlock?) async throws -> MacroSaveReceipt {
         try next(.applyMacros)
+        macroReferences.append(reference)
         if !macroFailures.isEmpty { throw macroFailures.removeFirst() }
         guard let old = MacroPage.parse(macros) else { throw MacroError.unreadablePage }
         guard page.bytes != macros else { return MacroSaveReceipt(backup: nil, page: old) }
@@ -124,31 +127,32 @@ actor FakeCableLink: CableLink {
         return MacroSaveReceipt(backup: URL(fileURLWithPath: "/copias/cable/2026-12-12_10-00-01"), page: page)
     }
 
-    /// Macros, then keys, as the writer does (without its checks on the keys of the macros).
-    func restore(keymap backup: KeymapBlock?, macros page: [UInt8]?, reference: KeymapBlock) async throws -> RestoreReceipt {
+    /// Macros, then keys, with one backup, as the writer does (without its checks on the keys of the macros).
+    func restore(keymap backup: KeymapBlock?, macros page: [UInt8]?, restoresMacros: Bool,
+                 reference: KeymapBlock) async throws -> RestoreReceipt {
         try next(.restore)
-        restores.append((backup, page))
+        restores.append((backup, page, restoresMacros))
         if !macroFailures.isEmpty { throw macroFailures.removeFirst() }
+        let folder = URL(fileURLWithPath: "/copias/cable/2026-12-12_10-00-02")
         var macroReceipt: MacroSaveReceipt?
-        if let page {
-            let parsed = try #require(MacroPage.parse(page))
-            macroReceipt = MacroSaveReceipt(backup: page == macros ? nil : URL(fileURLWithPath: "/copias/cable/2026-12-12_10-00-02"),
-                                            page: parsed)
+        if restoresMacros, let page {
+            let parsed = try #require(MacroPage.read(page))
+            macroReceipt = MacroSaveReceipt(backup: page == macros ? nil : folder, page: parsed)
             macros = page
         }
-        guard let backup else { return RestoreReceipt(macros: macroReceipt, keymap: nil, skipped: []) }
+        guard let backup else { return RestoreReceipt(backup: macroReceipt?.backup, macros: macroReceipt, keymap: nil, skips: []) }
         let fresh = try #require(KeymapBlock(keymap))
-        let count = MacroPage.parse(macros)?.macros.count ?? 0
-        let plan = try KeymapPlan.restoring(backup, onto: fresh, reference: reference, macroCount: count)
+        let count = MacroPage.read(macros)?.macros.count ?? 0
+        let plan = try KeymapPlan.restoring(backup, onto: fresh, reference: reference, macroCount: count,
+                                            macrosFromBackup: page == macros)
         guard !plan.changes.isEmpty else {
-            return RestoreReceipt(macros: macroReceipt, keymap: KeymapSaveReceipt(backup: nil, keymap: fresh), skipped: plan.skipped)
+            return RestoreReceipt(backup: macroReceipt?.backup, macros: macroReceipt,
+                                  keymap: KeymapSaveReceipt(backup: nil, keymap: fresh), skips: plan.skips)
         }
         let planned = try KeymapPlan.apply(plan.changes, to: fresh, reference: reference, macroCount: count)
         keymap = planned.bytes
-        return RestoreReceipt(macros: macroReceipt,
-                              keymap: KeymapSaveReceipt(backup: URL(fileURLWithPath: "/copias/cable/2026-12-12_10-00-03"),
-                                                        keymap: planned),
-                              skipped: plan.skipped)
+        return RestoreReceipt(backup: folder, macros: macroReceipt, keymap: KeymapSaveReceipt(backup: folder, keymap: planned),
+                              skips: plan.skips)
     }
 }
 
@@ -710,10 +714,13 @@ private func macroPage(_ names: [String]) throws -> MacroPage {
     #expect(busyBeforeSending && !connection.busy)
     #expect(done == CableRestoreOutcome(outcome: CableSaveOutcome(
         text: "Guardado y comprobado", isError: false,
-        summary: "Restaurar copia · Guardado y comprobado · copia previa 2026-12-12_10-00-02"), skipped: [59]))
+        summary: "Restaurar copia · Guardado y comprobado · copia previa 2026-12-12_10-00-02"),
+        skips: [RestoreSkip(index: 59, reason: .locked)]))
+    #expect(done?.skipped == [59])
     #expect(await link.takeCalls() == [.restore])
     let restored = await link.restores
     #expect(restored.count == 1 && restored.first?.keymap?.bytes == saved && restored.first?.macros == blocks["macros"])
+    #expect(restored.first?.restoresMacros == true)
     #expect(connection.macroPage == .page(try macroPage(["M1"])))
     #expect(connection.keymapBlock?[3] == .modifier(bits: 0x01) && connection.keymapBlock?[60] == .macro(index: 0, count: 1))
     #expect(connection.keymapBlock?[59] == .fn)
@@ -721,7 +728,7 @@ private func macroPage(_ names: [String]) throws -> MacroPage {
     // Keys only: the macros are not sent.
     _ = await connection.restore(source("03 00 00 00 01 58"), keys: true, macros: false) {}
     let last = await link.restores.last
-    #expect(last?.macros == nil && last?.keymap != nil)
+    #expect(last?.restoresMacros == false && last?.macros == blocks["macros"] && last?.keymap != nil)
     _ = await link.takeCalls()
 
     // Any failure reads both again at once.
@@ -730,4 +737,39 @@ private func macroPage(_ names: [String]) throws -> MacroPage {
     #expect(failed?.outcome.isError == true && failed?.skipped == [])
     #expect(await link.takeCalls() == [.restore, .keymap, .macros])
     #expect(connection.restoreAvailability == .ready)
+
+    // Stopped halfway: the text says what happened and names the backup from before.
+    let before = URL(fileURLWithPath: "/copias/cable/2026-12-12_09-59-59")
+    await link.failMacroSave(with: RestoreError.notCompleted(backup: before, macros: .restored, keys: .notConfirmed))
+    let half = await connection.restore(source("03 00 00 00 01 58"), keys: true, macros: true) {}
+    #expect(half?.outcome.isError == true && half?.outcome.text.contains("2026-12-12_09-59-59") == true)
+    #expect(half?.outcome.text.contains("No se ha escrito nada") == false)
+}
+
+/// A macro save passes the reference map down, so the writer can check the 0x83 it reads.
+@MainActor @Test func cableMacroSavePassesTheReference() async throws {
+    let root = temporaryBackupRoot()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let link = FakeCableLink()
+    let connection = CableConnection(link: link, clock: VirtualClock(), reference: KeymapReference(root: root))
+    await connection.round()
+    _ = await connection.applyMacros(try macroPage(["M1"])) {}
+    let plain = CableConnection(link: link, clock: VirtualClock())
+    await plain.round()
+    _ = await plain.applyMacros(try macroPage(["M2"])) {}
+    let references = await link.macroReferences
+    let real = KeymapBlock(realF99ProKeymap)
+    #expect(real != nil && references == [real, nil])
+}
+
+/// A page stamped with the firmware's marker reads as the page.
+@Test func macroPageStateToleratesTheMarker() throws {
+    var stamped = try macroPage(["M1"]).bytes
+    stamped[126] = 0x5A
+    stamped[127] = 0xA5
+    #expect(MacroPageState(stamped) == .page(try macroPage(["M1"])))
+    var zeros = [UInt8](repeating: 0, count: 512)
+    zeros[126] = 0x5A
+    zeros[127] = 0xA5
+    #expect(MacroPageState(zeros) == .empty)
 }

@@ -41,17 +41,39 @@ public struct MacroPage: Equatable, Sendable {
         macros.reduce(4 * macros.count) { $0 + $1.bytes.count }
     }
 
-    /// 512 zeros: no macros (the HUB reads it so, PTM §D.2; the real F99 Pro's, PTM §G.4).
+    /// 512 zeros, as read (`withoutMarker`): no macros (the HUB reads it so, PTM §D.2; the real
+    /// F99 Pro's, PTM §G.4).
     public static func isEmpty(_ data: [UInt8]) -> Bool {
-        data.count == byteCount && data.allSatisfy { $0 == 0 }
+        data.count == byteCount && withoutMarker(data).allSatisfy { $0 == 0 }
+    }
+
+    /// Page bytes 126–127, where the firmware may stamp `5A A5` (PTM §D.14).
+    static let markerRange = 126..<128
+
+    /// `data` with page bytes 126–127 set to zero when they are exactly `5A A5`, the marker some
+    /// firmware stamps there (PTM §D.14); otherwise `data` as is. The one place that forgives the
+    /// marker: every page read from the keyboard or a backup goes through it (`read`, `isEmpty`,
+    /// the reread after a write); what Tecla writes, and the gate, never do.
+    public static func withoutMarker(_ data: [UInt8]) -> [UInt8] {
+        guard data.count == byteCount, Array(data[markerRange]) == [0x5A, 0xA5] else { return data }
+        var copy = data
+        copy.replaceSubrange(markerRange, with: [0, 0])
+        return copy
+    }
+
+    /// A page read from the keyboard or a backup: `parse` after `withoutMarker`. Its `bytes` are
+    /// what Tecla would write, with zeros at 126–127.
+    public static func read(_ data: [UInt8]) -> MacroPage? {
+        parse(withoutMarker(data))
     }
 
     /// The page in `data` only if Tecla itself would write exactly those bytes
     /// (`MacroPage(macros:).bytes == data`); an empty page for 512 zeros; `nil` for anything
-    /// else, including a valid page the HUB laid out differently (Tecla then leaves it alone).
+    /// else, including a valid page the HUB laid out differently (Tecla then leaves it alone) and
+    /// one with the firmware's marker (what may be written; for what is read, `read`).
     public static func parse(_ data: [UInt8]) -> MacroPage? {
         guard data.count == byteCount else { return nil }
-        if isEmpty(data) { return try? MacroPage(macros: []) }
+        if data.allSatisfy({ $0 == 0 }) { return try? MacroPage(macros: []) }
         let directory = Int(data[0]) | Int(data[1]) << 8
         guard directory >= 4, directory % 4 == 0, directory / 4 <= maxMacros else { return nil }
         var macros: [Macro] = []
