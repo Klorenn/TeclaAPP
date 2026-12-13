@@ -120,7 +120,8 @@ private let sameAsSpanish: [AppLanguage: Set<String>] = [
           "%@ · firmware %@", "Firmware: %@", "Error: %@", "%ld min", "%ld h %ld min"],
     .pt: ["Tab", "Fn", "Macros", "Teclas", "Teclado", "Diagnóstico", "Aplicar", "Cancelar", "Continuar",
           "Personalizado", "Estático", "Verde", "Turquesa", "Azul", "Sistema", "Claro", "Idioma", "Modelo",
-          "Código", "Firmware", "Modelo: %@", "Código: %@", "Firmware: %@", "Receptor: %@", "Receptor 2.4G",
+          "Código", "Firmware", "Modelo: %@", "Mapa de teclas: %@", "Código: %@", "Firmware: %@",
+          "Receptor: %@", "Receptor 2.4G",
           "%@ · receptor 2.4G", "%@ · firmware %@", "Código %@ · firmware %@", "Tecla · diagnóstico",
           "Automática (detectada: %@)", "Teclado AULA (%@:%@)", "Aviso: %@", "enviado: %@", "%ld de %ld",
           "Pintar", "%ld min", "%ld h %ld min", "menos de 1 h", "menos de 1 hora"],
@@ -221,6 +222,24 @@ private let sameAsSpanish: [AppLanguage: Set<String>] = [
         #expect(legend(0x31) == "スペース")
         #expect(LightingSummary.name(for: 277) == "カスタム")
         #expect(ChargeCompletePolicy.body(model: .f99Pro) == "AULA F99 Proのバッテリーがフル充電されました。")
+    }
+}
+
+@Test func receiverSaveTextsFollowTheLanguage() {
+    let backup = FileManager.default.homeDirectoryForCurrentUser
+        .appendingPathComponent("Library/Application Support/Tecla/Backups/2026-12-12_180000-f99Pro-receptor")
+    let path = "~/Library/Application Support/Tecla/Backups/2026-12-12_180000-f99Pro-receptor"
+    let noAck = ReceiverSaveError.writeNotConfirmed(backup: backup, reason: .noAck, reread: nil)
+    Localization.withLanguage(.en) {
+        #expect(ErrorText.message(for: noAck)
+                == "Not confirmed: the keyboard stopped acknowledging what was sent wirelessly and the save stopped. "
+                + "Nothing was retried or restored. The backup of what it had before is in “\(path)”.")
+        #expect(CableSaveAvailability.reading.note(via: .receiver) == "Reading the keyboard’s lighting through the receiver…")
+    }
+    Localization.withLanguage(.ja) {
+        #expect(ErrorText.message(for: noAck)
+                == "未確認：キーボードが無線で送信内容を確認しなくなったため、保存を中止しました。"
+                + "再試行も復元もしていません。以前の設定のバックアップは「\(path)」にあります。")
     }
 }
 
