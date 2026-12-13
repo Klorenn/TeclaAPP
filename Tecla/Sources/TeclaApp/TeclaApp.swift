@@ -8,8 +8,8 @@ extension Notification.Name {
 /// Opening Tecla again (Finder, Spotlight, `open`) shows the settings window: on a Mac with a
 /// notch the menu-bar icon can be hidden, and this is the way in that never depends on it.
 final class AppDelegate: NSObject, NSApplicationDelegate {
-    /// Whether a save to the keyboard is running (`AppModel.saveBusy`); `TeclaApp.init` sets it.
-    @MainActor static var isSaving: @MainActor () -> Bool = { false }
+    /// The saves to the keyboard that are running (`AppModel.saves`); `TeclaApp.init` sets it.
+    @MainActor static var saves: RunningSaves?
     /// A quit is waiting for a save: it is answered once.
     private var waitingToQuit = false
 
@@ -18,15 +18,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         Appearance.stored().apply()
     }
 
-    /// Quitting in the middle of a save would cut a block halfway: the quit waits for the save
-    /// to end (`QuitWhileSaving`, 15 s at most) and then goes ahead. `willTerminate` comes after
-    /// the answer, as with any quit.
+    /// Quitting in the middle of a save would cut a block halfway. So a quit first cancels the
+    /// saves, here and now: from this moment no block begins, by cable or over the receiver, and
+    /// no save starts. Then it waits for them to end (`RunningSaves.waitToQuit`): a block already
+    /// on its way over the receiver is sent whole (under 2 s) and the quit never cuts it; a
+    /// cancelled save with no block on its way is waited for 15 s at most. `willTerminate` comes
+    /// after the answer, as with any quit.
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         if waitingToQuit { return .terminateLater }
-        guard Self.isSaving() else { return .terminateNow }
+        guard let saves = Self.saves, saves.cancelForQuit() else { return .terminateNow }
         waitingToQuit = true
         Task { @MainActor in
-            _ = await QuitWhileSaving.wait { Self.isSaving() }
+            _ = await saves.waitToQuit()
             sender.reply(toApplicationShouldTerminate: true)
         }
         return .terminateLater
@@ -95,7 +98,7 @@ struct TeclaApp: App {
         _prefs = State(initialValue: prefs)
         let model = AppModel()
         _model = State(initialValue: model)
-        AppDelegate.isSaving = { model.saveBusy }
+        AppDelegate.saves = model.saves
         model.start()
     }
 

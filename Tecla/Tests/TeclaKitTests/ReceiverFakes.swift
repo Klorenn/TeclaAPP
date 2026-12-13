@@ -81,6 +81,9 @@ final class FakeReceiverKeyboard: ReceiverWriteLink, @unchecked Sendable {
     var latency = Duration.zero
     /// Runs right after each chunk has left, on the task that sent it.
     var onSend: (@Sendable (Chunk) -> Void)?
+    /// Awaited as each read or chunk is about to reach the keyboard, before anything else
+    /// happens to it (a test stops the save exactly there).
+    var gate: (@Sendable (Call) async -> Void)?
 
     init(clock: VirtualClock, backupRoot: URL? = nil) {
         self.clock = clock
@@ -111,8 +114,15 @@ final class FakeReceiverKeyboard: ReceiverWriteLink, @unchecked Sendable {
     private struct Turn: ReceiverTurn {
         let keyboard: FakeReceiverKeyboard
 
-        func readRaw(_ block: Block) async throws -> BlockRead { try keyboard.read(block) }
-        func send(_ chunk: ReceiverFrame, waitForIdle: Bool) async throws { try keyboard.send(chunk, waitForIdle: waitForIdle) }
+        func readRaw(_ block: Block) async throws -> BlockRead {
+            await keyboard.gate?(.read(block.readCommand))
+            return try keyboard.read(block)
+        }
+
+        func send(_ chunk: ReceiverFrame, waitForIdle: Bool) async throws {
+            await keyboard.gate?(.write(chunk.command, index: chunk.index))
+            try keyboard.send(chunk, waitForIdle: waitForIdle)
+        }
         func echoes(of command: UInt8) async -> ReceiverBlockEcho { keyboard.echoes(of: command) }
     }
 

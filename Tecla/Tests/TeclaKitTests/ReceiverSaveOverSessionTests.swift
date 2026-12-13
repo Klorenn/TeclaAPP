@@ -23,14 +23,21 @@ private final class FakeRadioKeyboard: HIDTransport, @unchecked Sendable {
     /// Reports it sends on its own right after getting the write chunk at this position (0…46).
     let notices: [Int: [[UInt8]]]
     /// Runs as the write chunk at this position (0…46) arrives.
-    let onWrite: (@Sendable (Int) -> Void)?
+    let onWrite: (@Sendable (Int) async -> Void)?
+    /// A read of this command gets only this many packets of its answer, and then nothing.
+    let stallsAfter: [UInt8: Int]
+    /// Runs as a read request of this command arrives.
+    let onRead: (@Sendable (UInt8) -> Void)?
 
     init(padding: [UInt8] = zeroPadding, echoes: Bool = true, notices: [Int: [[UInt8]]] = [:],
-         onWrite: (@Sendable (Int) -> Void)? = nil) {
+         onWrite: (@Sendable (Int) async -> Void)? = nil, stallsAfter: [UInt8: Int] = [:],
+         onRead: (@Sendable (UInt8) -> Void)? = nil) {
         self.padding = padding
         self.echoes = echoes
         self.notices = notices
         self.onWrite = onWrite
+        self.stallsAfter = stallsAfter
+        self.onRead = onRead
         (inputReports, input) = AsyncStream.makeStream(of: [UInt8].self)
     }
 
@@ -42,8 +49,7 @@ private final class FakeRadioKeyboard: HIDTransport, @unchecked Sendable {
 
     func send(_ report: [UInt8]) async throws {
         var written: Int?
-        defer { if let written { onWrite?(written) } }
-        let replies: [[UInt8]] = lock.withLock {
+        var replies: [[UInt8]] = lock.withLock {
             _sent.append(report)
             _sentAt.append(.now)
             switch report[1] {
@@ -59,7 +65,10 @@ private final class FakeRadioKeyboard: HIDTransport, @unchecked Sendable {
             default: return []
             }
         }
+        if let packets = stallsAfter[report[1]] { replies = Array(replies.prefix(packets)) }
         for reply in replies { input.yield(reply) }
+        if [0x44, 0x49, 0x42].contains(report[1]) { onRead?(report[1]) }
+        if let written { await onWrite?(written) }
     }
 
     private func store(_ report: [UInt8]) {
@@ -203,4 +212,114 @@ private func save(over radio: FakeRadioKeyboard) async throws -> ReceiverSaveRec
     block[59] = 0x30
     #expect(radio.block == block)
     #expect(radio.palettes == realF99ProReceiverPalettes)
+}
+
+// MARK: - Quitting the app while a save runs
+
+/// What a save started through `RunningSaves` ended with.
+@MainActor
+private final class SaveEnd {
+    var receipt: ReceiverSaveReceipt?
+    var error: (any Error)?
+}
+
+/// A save of blue «Estático» over `radio`, started as the app starts it: a task `saves` keeps,
+/// its writer marking in `saves.blocks` the blocks on their way.
+@MainActor
+private func startSave(over radio: FakeRadioKeyboard, in saves: RunningSaves, timing: SessionTiming = .fast,
+                       idle: FakeIdle = FakeIdle()) async throws -> SaveEnd {
+    let session = KeyboardSession(transport: radio, idle: idle, timing: timing)
+    _ = try await session.identify()
+    let writer = ReceiverLightingWriter(link: session, backups: BackupStore(root: temporaryBackupRoot()),
+                                        timing: fastTiming, inFlight: saves.blocks)
+    let end = SaveEnd()
+    saves.start {
+        do {
+            end.receipt = try await writer.apply(estatico, color: blue)
+        } catch {
+            end.error = error
+        }
+    }
+    return end
+}
+
+/// A session that waits 30 s for an answer, or for the keys to rest: a quit must not.
+private let patient = SessionTiming(commandGap: .milliseconds(5), identityTimeout: .milliseconds(150), replyTimeout: .seconds(30),
+                                    burstTimeout: .seconds(30), idleRequired: .milliseconds(40), idleGiveUp: .seconds(30))
+
+/// ⌘Q while the keyboard's answer to 0x44 comes slowly (three packets, then nothing; the session
+/// would wait 30 s for the rest): the quit cancels the save in its read, so it ends at once and
+/// no write chunk ever leaves. Before, the save went on, and a block begun late was cut by the
+/// quit's 15 s.
+@MainActor
+@Test func quitDuringASlowReadSendsNoWriteChunk() async throws {
+    let (reading, readingSink) = AsyncStream.makeStream(of: Void.self)
+    let radio = FakeRadioKeyboard(stallsAfter: [0x44: 3], onRead: { if $0 == 0x44 { readingSink.yield() } })
+    let saves = RunningSaves()
+    let end = try await startSave(over: radio, in: saves, timing: patient)
+    for await _ in reading { break }
+    let asked = ContinuousClock.now
+    #expect(saves.cancelForQuit())
+    #expect(await saves.waitToQuit(poll: .milliseconds(1)))
+    #expect(ContinuousClock.now - asked < .seconds(5))
+    #expect(!saves.isRunning && !saves.blocks.any)
+    #expect(end.error is CancellationError)
+    #expect(radio.sent.map { $0[1] } == [0x05, 0x44])
+    #expect(radio.block == realF99ProBlock && radio.palettes == realF99ProReceiverPalettes)
+}
+
+/// ⌘Q while the first chunk waits for the keys to rest (the user types from the moment the reads
+/// are done): the save is cancelled in that wait. The chunk never leaves, and the quit does not
+/// wait for the keys.
+@MainActor
+@Test func quitWhileWaitingForTheKeysSendsNoWriteChunk() async throws {
+    let (waiting, waitingSink) = AsyncStream.makeStream(of: Void.self)
+    let radio = FakeRadioKeyboard()
+    let idle = FakeIdle(live: {
+        guard radio.sent.contains(where: { $0[1] == 0x49 }) else { return (false, 60) }
+        waitingSink.yield()
+        return (true, 0)
+    })
+    let saves = RunningSaves()
+    let end = try await startSave(over: radio, in: saves, timing: patient, idle: idle)
+    for await _ in waiting { break }
+    let asked = ContinuousClock.now
+    #expect(saves.cancelForQuit())
+    #expect(await saves.waitToQuit(poll: .milliseconds(1)))
+    #expect(ContinuousClock.now - asked < .seconds(5))
+    #expect(!saves.isRunning && !saves.blocks.any)
+    #expect(end.error is CancellationError)
+    #expect(radio.sent.map { $0[1] } == [0x05, 0x44, 0x49])
+    #expect(radio.block == realF99ProBlock && radio.palettes == realF99ProReceiverPalettes)
+}
+
+/// ⌘Q in the middle of the palettes block, and the quit's own limit already over: the quit still
+/// waits for that block. Its 37 chunks have all left when the wait returns; nothing is read back.
+@MainActor
+@Test func quitDuringABlockWaitsForItPastTheCap() async throws {
+    let saves = RunningSaves()
+    let (asked, askedSink) = AsyncStream.makeStream(of: Bool.self)
+    let radio = FakeRadioKeyboard(onWrite: { position in
+        guard position == 12 else { return }  // the third chunk of 0x09
+        askedSink.yield(await MainActor.run { saves.cancelForQuit() && saves.blocks.any })
+    })
+    let end = try await startSave(over: radio, in: saves)
+    for await runningWithABlockOnItsWay in asked {
+        #expect(runningWithABlockOnItsWay)
+        break
+    }
+    _ = await saves.waitToQuit(cap: .zero, poll: .milliseconds(1))
+    #expect(!saves.blocks.any)
+    #expect(radio.sent.map { $0[1] } == [0x05, 0x44, 0x49] + Array(repeating: 0x04, count: 10) + Array(repeating: 0x09, count: 37))
+    #expect(radio.sent.last == hex("13 09 25 24 08 00 00 5A A5 00 00 00 00 00 00 00 00 00 00 6C"))
+    #expect(await saves.waitToQuit(poll: .milliseconds(1)))  // and the save ends right after
+    guard case ReceiverSaveError.writeNotConfirmed(_, let reason, let reread, let echoes)? = end.error else {
+        Issue.record("expected writeNotConfirmed, got \(String(describing: end.error))")
+        return
+    }
+    #expect(reason == .interrupted)
+    #expect(reread == nil)
+    #expect(echoes == [ReceiverBlockEcho(command: 0x04, sent: 10, echoed: 10, deviceError: false),
+                       ReceiverBlockEcho(command: 0x09, sent: 37, echoed: 37, deviceError: false)])
+    #expect(radio.sent.count == 50)  // still: no reread after it
 }

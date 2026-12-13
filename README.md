@@ -182,7 +182,7 @@ sequenceDiagram
 ```
 
   If anything doesn't match, it tells you and keeps the backup; it doesn't restore anything on its own. If there's nothing to change, it sends nothing.
-- **Wirelessly (experimental), the same as the official software:** over the receiver, Tecla sends what the official software sends: the same 14-byte chunks, in the same order, one every 50 ms, each of them once. It doesn't wait for the keyboard's replies and never sends a chunk again. A block that has started is always sent whole. Then it waits half a second, reads it back and compares; if it doesn't match, it warns "not confirmed". While saving, the preview stops and nothing else is sent over the receiver; don't type for those few seconds.
+- **Wirelessly (experimental), the same as the official software:** over the receiver, Tecla sends what the official software sends: the same 14-byte chunks, in the same order, one every 50 ms, each of them once. It doesn't wait for the keyboard's replies and never sends a chunk again. A block that has started is sent whole, unless sending a chunk itself fails (the receiver or the keyboard is gone, for instance), which stops the official software too. Then it waits half a second, reads it back and compares; if it doesn't match, it warns "not confirmed". While saving, the preview stops and nothing else is sent over the receiver; don't type for those few seconds. If you quit Tecla during a save, it starts no new block and waits for the one on its way before closing.
 - **Never while you type:** it waits for the keyboard to be idle before starting a save. Caps Lock doesn't count as a pressed key.
 - **No network:** nothing leaves the Mac.
 

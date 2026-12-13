@@ -55,7 +55,10 @@ public enum SessionEvent: Sendable, Equatable {
 /// or later request failing with `.disconnected` once the input stream ends (`events` ends too).
 ///
 /// A cancelled caller never transmits: it leaves the queue, or stops waiting for its reply, at
-/// once and throws `CancellationError`.
+/// once and throws `CancellationError`. The one exception is the rest of a write block begun in
+/// a turn (`ReceiverTurn.send`): once its first chunk has left, the others are sent from a task
+/// of their own, so that the caller's cancellation cannot leave the block half-sent
+/// (`ReceiverLightingWriter`).
 public actor KeyboardSession {
     public nonisolated let events: AsyncStream<SessionEvent>
     public private(set) var identity: Identity?

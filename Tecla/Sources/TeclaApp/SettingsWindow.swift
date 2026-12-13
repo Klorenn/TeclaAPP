@@ -101,14 +101,14 @@ struct SettingsWindow: View {
             needsConfirmation: model.saveNeedsConfirmation,
             confirm: { [model] asked in model.confirmSave(asked: asked) },
             apply: { [model, preview] change, color, link in
-                await model.applyLighting(change, color: color, over: link) { await preview.stopAndWait() }
+                model.startLightingSave(change, color: color, over: link) { await preview.stopAndWait() }
             },
             readError: model.saveReadError,
             perKeyAvailability: model.perKeySaveAvailability,
             perKeyReadError: model.savePerKeyReadError,
             connection: model.saveConnection,
             applyPerKey: { [model, preview] colors, link in
-                await model.applyPerKey(colors, over: link) { await preview.stopAndWait() }
+                model.startPerKeySave(colors, over: link) { await preview.stopAndWait() }
             })
     }
 

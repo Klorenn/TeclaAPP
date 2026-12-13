@@ -109,7 +109,8 @@ public enum ReceiverSaveError: Error, Equatable, Sendable {
 ///    chunk is ever sent again; what the keyboard sends back is only counted (`ReceiverBlockEcho`);
 /// 6. once the first chunk of a block has left, the block is sent to its end: an error reply,
 ///    missing echoes, the typing or the cancellation of the caller's task do not stop it. Only a
-///    send the transport refuses does (the receiver or the keyboard is gone);
+///    chunk the transport fails to send does (the receiver or the keyboard is gone, or any other
+///    error of the send itself), which stops the official software too;
 /// 7. waits `settle`, reads back what it wrote and compares it byte by byte. Matching, the save
 ///    is good, echoes or not. A difference is `writeNotConfirmed(.mismatch)` with what was read:
 ///    nothing is restored.
@@ -126,13 +127,17 @@ public struct ReceiverLightingWriter: Sendable {
     let backups: BackupStore
     private let timing: ReceiverTiming
     private let clock: any CableClock
+    private let inFlight: BlocksInFlight
 
+    /// `inFlight`: where a block on its way is marked, for whoever must not cut it (quitting the
+    /// app, `RunningSaves`).
     public init(link: any ReceiverWriteLink, backups: BackupStore, timing: ReceiverTiming = .standard,
-                clock: any CableClock = ContinuousCableClock()) {
+                clock: any CableClock = ContinuousCableClock(), inFlight: BlocksInFlight = BlocksInFlight()) {
         self.link = link
         self.backups = backups
         self.timing = timing
         self.clock = clock
+        self.inFlight = inFlight
     }
 
     /// The LED block and the palettes, for a writable model only.
@@ -437,11 +442,17 @@ public struct ReceiverLightingWriter: Sendable {
     /// Until its first chunk has left, the block may still not start: the first chunk of a save
     /// waits for the keys, and a cancelled save does not begin another block. Once it has left,
     /// the rest goes out whatever happens to the caller's task: the remaining chunks are sent
-    /// from a task of their own, which the caller's cancellation does not reach. Only a send the
-    /// transport refuses (the receiver or the keyboard is gone: there is nothing to send to)
-    /// ends a block early.
+    /// from a task of their own, which the caller's cancellation does not reach. Only a chunk the
+    /// transport fails to send (the receiver or the keyboard is gone, or any other error of the
+    /// send itself: the official software's queue stops there too) ends a block early.
+    ///
+    /// The block is marked as on its way (`inFlight`) for all of that, and before the last look
+    /// at the cancellation: a quit that cancels the save either sees the mark and waits for the
+    /// block, or comes before it, and then the first chunk never leaves.
     private func send(_ block: PreparedBlock, _ writing: Writing) async throws {
         let first = !writing.sent
+        inFlight.begin()
+        defer { inFlight.end() }
         do {
             try Task.checkCancellation()
             try await writing.turn.send(block.chunks[0], waitForIdle: first)
