@@ -377,4 +377,34 @@ private func cancellableSave<T: Sendable>(_ handle: TaskHandle,
     let method = try #require(writer.range(of: "    private func writeKeymapConfirmed("))
     let end = try #require(writer.range(of: "\n    }\n", range: method.upperBound ..< writer.endIndex))
     #expect(writer[method.lowerBound ..< end.upperBound].contains(".writeKeymap("))
+    // The helper checks nothing itself: only the methods that read, check and back up call it.
+    #expect(try callers(of: "writeKeymapConfirmed") == ["saveKeymap", "writeRestoredKeymap"])
+}
+
+/// The methods of `CableLightingWriter` that call `name(`, one entry per call, in source order;
+/// a call anywhere else in `Sources` is listed as `file:` + the file name.
+func callers(of name: String) throws -> [String] {
+    let sources = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+        .deletingLastPathComponent().appendingPathComponent("Sources", isDirectory: true)
+    let files = (FileManager.default.enumerator(at: sources, includingPropertiesForKeys: nil)?
+        .compactMap { $0 as? URL }.filter { $0.pathExtension == "swift" }) ?? []
+    var found: [String] = []
+    for file in files where file.lastPathComponent != "CableLightingWriter.swift" {
+        if try String(contentsOf: file, encoding: .utf8).contains(name + "(") { found.append("file:" + file.lastPathComponent) }
+    }
+    let writer = try String(contentsOf: sources.appendingPathComponent("TeclaKit/Cable/CableLightingWriter.swift"),
+                            encoding: .utf8)
+    var method = ""
+    for line in writer.split(separator: "\n", omittingEmptySubsequences: false) {
+        let trimmed = line.trimmingCharacters(in: .whitespaces)
+        if let range = trimmed.range(of: "func ") {
+            let declared = trimmed[range.upperBound...].prefix { $0.isLetter || $0.isNumber || $0 == "_" }
+            method = String(declared)
+            if method == name { continue }  // its own declaration
+        }
+        if trimmed.hasPrefix("//") { continue }
+        let calls = line.components(separatedBy: name + "(").count - 1
+        found += Array(repeating: method, count: calls)
+    }
+    return found
 }
