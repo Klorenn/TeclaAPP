@@ -4,7 +4,9 @@
 /// - Report 0x10 is short (7 bytes), 0x11 long (20 bytes). Tecla only sends long reports, on the
 ///   interface whose collection is page 0xFF00, usage 2 (the long one).
 /// - Request: `[0x11][device][feature index][function << 4 | software ID][parameters…]`.
-///   Solaar's software ID is 0x0B; Tecla uses the same.
+///   Tecla's software ID is 0x0E, one no known client uses: Solaar's `base.py` lists 0x01
+///   (Linux kernel), 0x07 (OpenRGB), 0x0A (LGSTrayEx), 0x0B (Solaar), 0x0D (G HUB) and 0x0F
+///   (firmware); logiops uses 0x02 and 0x03, libratbag 0x08. So their replies never carry it.
 /// - Device index: 0xFF for a keyboard on its cable, 1 to 6 behind a receiver (Tecla: 1 only).
 /// - Root feature 0x0000 sits at index 0; its function 0 (getFeature) takes a feature ID and
 ///   answers its index (0: not there). Function 1 is the ping, not used.
@@ -15,7 +17,7 @@ public enum HIDPP {
     public static let shortReportID: UInt8 = 0x10
     public static let longReportID: UInt8 = 0x11
     public static let longLength = 20
-    public static let softwareID: UInt8 = 0x0B
+    public static let softwareID: UInt8 = 0x0E
     /// The device on its own cable.
     public static let wiredDevice: UInt8 = 0xFF
     /// The first (and only) device Tecla asks for behind a LIGHTSPEED receiver.

@@ -96,8 +96,14 @@ Tecla también reconoce teclados de otras marcas, sin abrirlos: Logitech G, Raze
 | Qué | Teclados |
 |---|---|
 | Batería que da macOS (IORegistry, sin abrir nada) | Teclados Apple, y teclados Bluetooth que dan su batería a macOS |
-| Batería por HID++ 2.0 de Logitech (solo lectura, experimental) | G915 y G915 TKL por cable y por un receptor LIGHTSPEED |
+| Batería por HID++ 2.0 de Logitech (solo lectura, experimental, **apagada por defecto**) | G915 y G915 TKL por cable y por su receptor LIGHTSPEED |
 | Iluminación | Solo AULA, de momento |
+
+La batería que da macOS no abre nada y está siempre encendida. La lectura HID++ de Logitech envía tramas al teclado, no se ha probado con hardware real y está apagada por defecto. Para encenderla, ejecuta esto y vuelve a abrir Tecla:
+
+```
+defaults write local.tecla.Tecla bateriaLogitechExperimental -bool YES
+```
 
 Detalles, las tramas HID++ que Tecla puede enviar y lo que encontró la investigación para cada marca: [`docs/otras-marcas.md`](docs/otras-marcas.md).
 

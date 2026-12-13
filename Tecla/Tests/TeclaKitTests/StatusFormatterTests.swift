@@ -128,7 +128,7 @@ private let full100 = BatteryStatus(percent: 100, isCharging: true, isFull: true
                                    link: .usb, brand: nil, source: .generic)
     #expect(StatusFormatter.detail(.recognized(other), battery: nil) == "USB Keyboard · USB")
     Localization.withLanguage(.en) {
-        let receiver = RecognizedKeyboard(vendorID: 0x046D, productID: 0xC547, product: nil,
+        let receiver = RecognizedKeyboard(vendorID: 0x046D, productID: 0xC545, product: nil,
                                           name: "Receptor Logitech LIGHTSPEED", link: .receiver, brand: .logitech,
                                           source: .catalog)
         #expect(StatusFormatter.detail(.recognized(receiver), battery: nil)

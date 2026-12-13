@@ -3,7 +3,8 @@ extension KeyboardState {
     /// unknown model); otherwise the cable's when one is plugged in (a keyboard on its cable has
     /// its radio off), whatever the receiver's failure, or `.noPermission` when the cable could
     /// not be opened for lack of it; with no cable, a recognised keyboard while there is no
-    /// receiver (or no permission and no receiver seen), else the receiver's state.
+    /// receiver (or, for an AULA one only, no permission and no receiver seen), else the
+    /// receiver's state. Another brand's keyboard never hides the missing permission.
     public static func combined(receiver: KeyboardState, receiverSeen: Bool, cablePlugged: Bool, cableOpen: Bool,
                                 cablePermissionDenied: Bool, cableModel: KeyboardModel?,
                                 recognized: RecognizedKeyboard?) -> KeyboardState {
@@ -12,7 +13,8 @@ extension KeyboardState {
         default: break
         }
         guard cablePlugged else {
-            if let recognized, receiver == .noReceiver || (receiver == .noPermission && !receiverSeen) {
+            if let recognized,
+               receiver == .noReceiver || (receiver == .noPermission && !receiverSeen && recognized.isAula) {
                 return .recognized(recognized)
             }
             return receiver

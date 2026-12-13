@@ -24,16 +24,22 @@ struct IORegistryBatteryProperties: RegistryPropertyReading {
 public final class RecognizedKeyboardsFeed: Sendable {
     public static let pollInterval: Duration = .seconds(300)
 
-    private let watcher = IOKitPresenceWatcher()
+    private let watcher: IOKitPresenceWatcher
+    private let hidppBattery: Bool
 
-    public init() {}
+    /// `hidppBattery`: the experimental Logitech HID++ read, off unless the user turned it on
+    /// (the app reads it at launch). Off, no HID++ interface is ever opened.
+    public init(hidppBattery: Bool) {
+        self.hidppBattery = hidppBattery
+        watcher = IOKitPresenceWatcher(hidppBattery: hidppBattery)
+    }
 
     /// A list after the first arrival, then after every change (keyboards or batteries).
     /// Ending the stream stops the watch and the polls.
     public func keyboards() -> AsyncStream<[PresentKeyboard]> {
         let (stream, sink) = AsyncStream.makeStream(of: [PresentKeyboard].self, bufferingPolicy: .bufferingNewest(1))
         let monitor = RecognizedBatteryMonitor(registry: IORegistryBatteryProperties(), hidpp: IOKitHIDPPOpener(),
-                                               sink: { sink.yield($0) })
+                                               hidppBattery: hidppBattery, sink: { sink.yield($0) })
         let presences = watcher.presences()
         let watch = Task {
             for await list in presences { await monitor.update(list) }

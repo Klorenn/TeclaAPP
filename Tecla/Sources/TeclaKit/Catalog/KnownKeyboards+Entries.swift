@@ -3,8 +3,10 @@
 
 extension KnownKeyboards {
     /// OpenRGB `LogitechControllerDetect.cpp` (H). G213/G813/G815 are wired only (page 0xFF43);
-    /// the G915 family has its HID++ long interface (0xFF00/2) on the cable and on the receivers.
-    /// LIGHTSPEED receivers carry several devices: they name the receiver.
+    /// the G915 family has its HID++ long interface (0xFF00/2) on the cable and on its receivers
+    /// C541 and C545, which name the receiver. C547 is left out: the research lists it as a
+    /// shared LIGHTSPEED receiver that can come with mice, so it goes through the generic checks
+    /// (its mouse collection keeps it off the list) and is never a HID++ target.
     static let logitech: [KnownKeyboard] = [
         KnownKeyboard(0x046D, 0xC336, .model(.logitech, "G213 Prodigy")),
         KnownKeyboard(0x046D, 0xC232, .model(.logitech, "G813")),
@@ -13,7 +15,6 @@ extension KnownKeyboards {
         KnownKeyboard(0x046D, 0xC343, .model(.logitech, "G915 TKL"), hidppBattery: true),
         KnownKeyboard(0x046D, 0xC541, .receiver(.logitech, "Logitech LIGHTSPEED"), .receiver, hidppBattery: true),
         KnownKeyboard(0x046D, 0xC545, .receiver(.logitech, "Logitech LIGHTSPEED"), .receiver, hidppBattery: true),
-        KnownKeyboard(0x046D, 0xC547, .receiver(.logitech, "Logitech LIGHTSPEED"), .receiver, hidppBattery: true),
     ]
 
     /// OpenRazer `daemon/openrazer_daemon/hardware/keyboards.py` (H). The HyperSpeed dongle IDs

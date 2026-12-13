@@ -19,7 +19,7 @@ private func recognize(_ interface: HIDInterfaceInfo, among others: [HIDInterfac
 
 @Test func catalogSizePerBrand() {
     func count(_ brand: KeyboardBrand?) -> Int { KnownKeyboards.entries.filter { $0.brand == brand }.count }
-    #expect(count(.logitech) == 8)
+    #expect(count(.logitech) == 7)
     #expect(count(.razer) == 40)
     #expect(count(.corsair) == 31)
     #expect(count(.steelSeries) == 19)
@@ -28,7 +28,7 @@ private func recognize(_ interface: HIDInterfaceInfo, among others: [HIDInterfac
     #expect(count(.royalKludge) == 2)
     // SinoWealth 258A:0049 and the Rongyuan (Akko, Epomaker…) IDs: no single brand.
     #expect(count(nil) == 6)
-    #expect(KnownKeyboards.entries.count == 114)
+    #expect(KnownKeyboards.entries.count == 113)
 }
 
 @Test func catalogPairsAreUniqueAndLeaveAulaAlone() {
@@ -72,12 +72,30 @@ private func recognize(_ interface: HIDInterfaceInfo, among others: [HIDInterfac
 
 /// LIGHTSPEED receivers serve several keyboards (and mice): their name is the receiver's.
 @Test func receiversNameTheReceiverNotTheKeyboard() throws {
-    for pid: UInt16 in [0xC541, 0xC545, 0xC547] {
+    for pid: UInt16 in [0xC541, 0xC545] {
         let receiver = try #require(recognize(hid(0x046D, pid, "USB Receiver")))
         #expect(receiver.name == "Receptor Logitech LIGHTSPEED")
         #expect(receiver.brand == .logitech && receiver.link == .receiver)
     }
     #expect(recognize(hid(0x3151, 0x4011, "2.4G Wireless Receiver"))?.name == "Receptor Rongyuan 2.4G")
+}
+
+/// 046D:C547 is a shared LIGHTSPEED receiver that can come with mice: not catalogued, so it goes
+/// through the generic checks, and with its mouse collection next to it is no keyboard.
+@Test func sharedLightspeedReceiverC547IsNoCataloguedKeyboard() {
+    #expect(KnownKeyboards.entry(vid: 0x046D, pid: 0xC547) == nil)
+    let interfaces = [
+        hid(0x046D, 0xC547, "USB Receiver", id: 1),
+        hid(0x046D, 0xC547, "USB Receiver", page: 0x01, usage: 0x02, id: 2),
+        hid(0x046D, 0xC547, "USB Receiver", page: 0xFF00, usage: 0x01,
+            pairs: [HIDUsagePair(page: 0xFF00, usage: 0x01), HIDUsagePair(page: 0xFF00, usage: 0x02)], id: 3),
+    ]
+    #expect(recognize(interfaces[0], among: Array(interfaces.dropFirst())) == nil)
+    #expect(KnownKeyboards.presences(in: interfaces, hidppBattery: true).isEmpty)
+    // Even alone, with HID++ on, it is never a HID++ target.
+    let alone = [interfaces[0], interfaces[2]]
+    #expect(KnownKeyboards.presences(in: alone, hidppBattery: true).allSatisfy { $0.hidpp == nil })
+    #expect(KnownKeyboards.presences(in: alone, hidppBattery: true).first?.keyboard.source == .vendor)
 }
 
 /// One Redragon ID for several models: the brand, and the product name for the rest.
@@ -201,7 +219,7 @@ private func recognize(_ interface: HIDInterfaceInfo, among others: [HIDInterfac
         hid(0x1234, 0x5678, "USB Keyboard", location: 0x0200_0000, id: 20),
         hid(0x372E, 0x103E, "HERO 68 HE", page: 0xFF60, usage: 0x61, location: 0x0300_0000, id: 30),
     ]
-    let presences = KnownKeyboards.presences(in: interfaces)
+    let presences = KnownKeyboards.presences(in: interfaces, hidppBattery: true)
     // AULA first: it stays the keyboard the header shows.
     #expect(presences.map(\.keyboard.name) == ["AULA HERO 68 HE", "Logitech G915", "USB Keyboard"])
     #expect(presences[1].registryIDs == [10, 12])
@@ -215,18 +233,35 @@ private func recognize(_ interface: HIDInterfaceInfo, among others: [HIDInterfac
     func target(_ pid: UInt16, pairs: [HIDUsagePair], transport: String = "USB") -> HIDPPTarget? {
         let page = pairs.first?.page ?? 1, usage = pairs.first?.usage ?? 6
         return KnownKeyboards.presences(in: [hid(0x046D, pid, "G915", page: page, usage: usage, pairs: pairs,
-                                                 transport: transport, id: 7)]).first?.hidpp
+                                                 transport: transport, id: 7)], hidppBattery: true).first?.hidpp
     }
     let long = [HIDUsagePair(page: 0xFF00, usage: 0x01), HIDUsagePair(page: 0xFF00, usage: 0x02)]
     #expect(target(0xC33E, pairs: long) == HIDPPTarget(registryID: 7, deviceIndex: 0xFF))
     #expect(target(0xC343, pairs: long) == HIDPPTarget(registryID: 7, deviceIndex: 0xFF))
-    for receiver: UInt16 in [0xC541, 0xC545, 0xC547] {
+    for receiver: UInt16 in [0xC541, 0xC545] {
         #expect(target(receiver, pairs: long) == HIDPPTarget(registryID: 7, deviceIndex: 0x01))
     }
+    #expect(target(0xC547, pairs: long) == nil)                       // shared with mice
     #expect(target(0xC33E, pairs: [HIDUsagePair(page: 0xFF00, usage: 0x01)]) == nil)
     #expect(target(0xC33F, pairs: long) == nil)                       // G815: wired only, 0xFF43
     #expect(target(0xC33E, pairs: long, transport: "Bluetooth") == nil)
     #expect(target(0xB35B, pairs: long) == nil)                       // not in the catalog
+}
+
+/// The Logitech HID++ read is off unless the user turned it on: no target at all.
+@Test func hidppTargetsOnlyWhenTurnedOn() {
+    let interfaces = [
+        hid(0x046D, 0xC33E, "G915", id: 10),
+        hid(0x046D, 0xC33E, "G915", page: 0xFF00, usage: 0x01,
+            pairs: [HIDUsagePair(page: 0xFF00, usage: 0x01), HIDUsagePair(page: 0xFF00, usage: 0x02)], id: 12),
+    ]
+    #expect(KnownKeyboards.presences(in: interfaces).map(\.hidpp) == [nil])
+    #expect(KnownKeyboards.presences(in: interfaces, hidppBattery: false).map(\.hidpp) == [nil])
+    #expect(KnownKeyboards.presences(in: interfaces, hidppBattery: true).map(\.hidpp)
+            == [HIDPPTarget(registryID: 12, deviceIndex: 0xFF)])
+    // Recognition is the same either way.
+    #expect(KnownKeyboards.presences(in: interfaces).map(\.keyboard)
+            == KnownKeyboards.presences(in: interfaces, hidppBattery: true).map(\.keyboard))
 }
 
 @Test func recognizedKeyboardsKeepTheOldAulaShape() {

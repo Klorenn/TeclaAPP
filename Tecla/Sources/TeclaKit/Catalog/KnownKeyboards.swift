@@ -228,8 +228,9 @@ public enum KnownKeyboards {
     }
 
     /// One presence per keyboard, AULA's first (it stays the one the header shows), then in
-    /// order of first appearance.
-    public static func presences(in interfaces: [HIDInterfaceInfo]) -> [KeyboardPresence] {
+    /// order of first appearance. HID++ targets only when `hidppBattery` (the user turned the
+    /// experimental Logitech read on); otherwise none is built.
+    public static func presences(in interfaces: [HIDInterfaceInfo], hidppBattery: Bool = false) -> [KeyboardPresence] {
         var order: [RecognizedKeyboard] = []
         var ids: [RecognizedKeyboard: [UInt64]] = [:]
         var targets: [RecognizedKeyboard: HIDPPTarget] = [:]
@@ -237,7 +238,9 @@ public enum KnownKeyboards {
             guard let keyboard = recognize(interface, among: interfaces) else { continue }
             if ids[keyboard] == nil { order.append(keyboard) }
             ids[keyboard, default: []].append(interface.registryID)
-            if targets[keyboard] == nil, let target = hidppTarget(interface, keyboard) { targets[keyboard] = target }
+            if hidppBattery, targets[keyboard] == nil, let target = hidppTarget(interface, keyboard) {
+                targets[keyboard] = target
+            }
         }
         let sorted = order.filter(\.isAula) + order.filter { !$0.isAula }
         return sorted.map { KeyboardPresence(keyboard: $0, registryIDs: ids[$0] ?? [], hidpp: targets[$0]) }
