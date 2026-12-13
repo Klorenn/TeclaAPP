@@ -58,11 +58,13 @@ struct KeyboardSave {
     var needsConfirmation = true
     var confirm: @MainActor () -> Void = {}
     var apply: @MainActor (LightingChange, KeyColor?) async -> Void = { _, _ in }
-    /// «Personalizado»: also needs the keymap and the per-key colours read by cable.
-    var perKeyAvailability: CableSaveAvailability = .needsCable
-    /// Why the keymap or the per-key colours could not be read yet (tried again every 30 s).
+    /// «Personalizado»: also needs the keymap and the per-key colours read over `link`.
+    var perKeyAvailability: CableSaveAvailability = .needsKeyboard
+    /// Why the keymap or the per-key colours could not be read yet (tried again every 30 s by
+    /// cable, every 5 min over the receiver).
     var perKeyReadError: String?
-    /// Changes with each cable connection and identity: another keyboard, or the same one again.
+    /// Changes with each connection of `link` (by cable, also each identity): another keyboard,
+    /// or the same one again.
     var connection = ""
     /// Saves the per-key colours, switching the keyboard to «Personalizado» if needed.
     var applyPerKey: @MainActor (PerKeyColors) async -> Void = { _ in }
@@ -75,8 +77,8 @@ struct KeyboardSave {
 
 /// «Iluminación»: the drawing animates the chosen effect; the colour preview (0x88) reaches the
 /// keyboard only while its switch is on, and «Aplicar» saves after a backup, by cable or by
-/// radio through the receiver. On «Personalizado» the drawing shows the key colours read by
-/// cable and is painted with clicks and drags.
+/// radio through the receiver. On «Personalizado» the drawing shows the key colours read over
+/// that link and is painted with clicks and drags.
 struct LightingView: View {
     let keys: [KeyCap]
     let keyboard: KeyboardModel?
@@ -202,12 +204,15 @@ struct LightingView: View {
     private var customNotes: [StageNote] {
         guard keyMap != nil, savedPerKey != nil else {
             return switch save.perKeyAvailability {
-            case .needsCable, .needsKeyboard: [StageNote(text: "Conecta el cable para ver y pintar las teclas", symbol: "cable.connector")]
+            case .needsCable: [StageNote(text: "Conecta el cable para ver y pintar las teclas", symbol: "cable.connector")]
+            case .needsKeyboard: [StageNote(text: "Conecta el teclado por cable o por el receptor para ver y pintar las teclas",
+                                            symbol: "cable.connector")]
             case .unsupported: [StageNote(text: "Este modelo no admite colores por tecla", symbol: "exclamationmark.triangle")]
             default: save.perKeyReadError.map {
-                [StageNote(text: "No se pudieron leer los colores de las teclas: \($0) Se vuelve a intentar cada 30 s.",
+                [StageNote(text: "No se pudieron leer los colores de las teclas: \($0) Se vuelve a intentar cada \(save.isByRadio ? "5 min" : "30 s").",
                            symbol: "exclamationmark.triangle")]
-            } ?? [StageNote(text: "Leyendo los colores de las teclas por el cable…", symbol: "hourglass")]
+            } ?? [StageNote(text: "Leyendo los colores de las teclas \(save.isByRadio ? "por el receptor" : "por el cable")…",
+                            symbol: "hourglass")]
             }
         }
         var notes = [StageNote(text: "Haz clic en una tecla para pintarla; arrastra para pintar varias",
@@ -493,8 +498,8 @@ struct LightingView: View {
         }
     }
 
-    /// The link the notes speak of: per-key colours go by cable only.
-    private var noteLink: SaveLink { draft.isCustom ? .cable : save.link ?? .cable }
+    /// The link the notes speak of.
+    private var noteLink: SaveLink { save.link ?? .cable }
 
     private func apply() {
         if draft.isCustom {

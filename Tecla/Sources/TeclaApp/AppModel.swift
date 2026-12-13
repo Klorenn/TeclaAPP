@@ -17,6 +17,8 @@ final class AppModel {
     private var receiverLighting: LightingSummary?
     /// Saving over the receiver, once 0x05 has identified a known model on this connection.
     private(set) var receiverSave: ReceiverConnection?
+    /// Grows by one with each `receiverSave` made: painting starts again on another connection.
+    private(set) var receiverSaveConnections = 0
     private(set) var identity: Identity?
     private(set) var diagnostics: [String] = []
     private(set) var session: KeyboardSession?
@@ -131,10 +133,28 @@ final class AppModel {
         }
     }
 
-    /// Whether «Aplicar» can save the per-key colours now: by cable only.
+    /// Whether «Aplicar» can save the per-key colours now, over `saveLink`.
     var perKeySaveAvailability: CableSaveAvailability {
         if saveBusy { return .saving }
-        return cable?.perKeySaveAvailability ?? .needsCable
+        return switch saveLink {
+        case .cable?: cable?.perKeySaveAvailability ?? .needsKeyboard
+        case .receiver?: receiverSave?.perKeySaveAvailability ?? .needsKeyboard
+        case nil: .needsKeyboard
+        }
+    }
+
+    /// The per-key colours over `saveLink`, as read or as last saved, for painting.
+    var savePerKey: PerKeyColors? { saveLink == .receiver ? receiverSave?.perKey : cablePerKey }
+    /// The keymap over `saveLink`, parsed for each physical layout.
+    var saveKeyMaps: [PhysicalLayout: KeyIndexMap] { saveLink == .receiver ? receiverSave?.keyMaps ?? [:] : cableKeyMaps }
+    /// `KeyIndexMap.note(for:)` of the keymap over `saveLink`, for `estado.txt`.
+    var saveKeymapNote: String? { saveLink == .receiver ? receiverSave?.keymapNote : cableKeymapNote }
+    /// Why the keymap or the per-key colours over `saveLink` could not be read yet.
+    var savePerKeyReadError: String? { saveLink == .receiver ? receiverSave?.perKeyReadError : cablePerKeyReadError }
+    /// Changes with each connection of `saveLink` (and, by cable, each identity).
+    var saveConnection: String {
+        saveLink == .receiver ? "receptor \(receiverSaveConnections)"
+                              : "cable \(cableConnections) \(cableIdentity?.code.hex ?? "")"
     }
 
     /// The first save over `saveLink` of this run asks first.
@@ -186,14 +206,29 @@ final class AppModel {
     /// otherwise the receiver's while the state shows the receiver.
     var savedLighting: LightingSummary? { cableLighting ?? (isOnCable ? nil : lighting) }
 
-    /// Saves the per-key colours by cable, switching the keyboard to «Personalizado» first if it
-    /// is on another effect (`CableConnection.applyPerKey`). `beforeSending` runs once the save
-    /// is marked busy and before the first cable send (it stops the receiver preview).
+    /// Saves the per-key colours over `saveLink`, switching the keyboard to «Personalizado» first
+    /// if it is on another effect (`CableConnection.applyPerKey`, `ReceiverConnection.applyPerKey`).
+    /// `beforeSending` runs once the save is marked busy and before the first send (it stops the
+    /// receiver preview).
     func applyPerKey(_ colors: PerKeyColors, beforeSending: @MainActor () async -> Void) async {
-        guard let cable, perKeySaveAvailability == .ready else { return }
-        saveResult = nil
-        guard let outcome = await cable.applyPerKey(colors, beforeSending: beforeSending) else { return }
-        finishSave(outcome, via: .cable, current: cable === self.cable)
+        guard perKeySaveAvailability == .ready else { return }
+        switch saveLink {
+        case .cable?:
+            guard let cable else { return }
+            saveResult = nil
+            guard let outcome = await cable.applyPerKey(colors, beforeSending: beforeSending) else { return }
+            finishSave(outcome, via: .cable, current: cable === self.cable)
+        case .receiver?:
+            guard let receiverSave else { return }
+            saveResult = nil
+            // Counted as a request of this connection: no identify retry or poll meanwhile.
+            guard let outcome = await tracked({
+                await receiverSave.applyPerKey(colors, beforeSending: beforeSending)
+            }) else { return }
+            finishSave(outcome, via: .receiver, current: receiverSave === self.receiverSave)
+        case nil:
+            return
+        }
     }
 
     /// Saves the lighting over `saveLink` (the cable if one is open): backup, write, reread and
@@ -296,7 +331,7 @@ final class AppModel {
         guard let identity else { throw AppError.notIdentified }
         guard let model = ModelCatalog.model(for: identity.code) else { throw AppError.unknownModel }
         return try await tracked {
-            try await self.performBackup(session, generation, identity, model, lightingBlock: nil)
+            try await self.performBackup(session, generation, identity, model, known: [:])
         }
     }
 
@@ -516,13 +551,17 @@ final class AppModel {
         }
         guard current == generation else { return }
         let saving = receiverConnection(session, model)
-        let block: [UInt8]?
+        var known: [String: [UInt8]] = [:]
         if saving.writable {
             await saving.round(rereading: true)  // it may have changed while the keyboard slept
-            block = saving.block
+            known["lighting"] = saving.block
+            known["palettes"] = saving.palettes
+            known["keymap-0"] = saving.keymap
+            known["perKeyRGB"] = saving.perKey?.bytes
         } else {
-            block = await attempt(current) { try await session.readBlock(.lighting) }
+            let block = await attempt(current) { try await session.readBlock(.lighting) }
             guard current == generation else { return }
+            known["lighting"] = block
             receiverLighting = block.flatMap { LightingSummary.parse($0) }
         }
         guard current == generation else { return }
@@ -535,7 +574,7 @@ final class AppModel {
         }
         // A failed backup is logged once and not retried until the next connection.
         do {
-            _ = try await performBackup(session, current, identity, model, lightingBlock: block)
+            _ = try await performBackup(session, current, identity, model, known: known)
         } catch {
             fail(error, current, surfaceSoftErrors: true)
         }
@@ -548,11 +587,14 @@ final class AppModel {
         let writer = ReceiverLightingWriter(link: session, backups: BackupStore(root: BackupStore.defaultRoot))
         let connection = ReceiverConnection(model: model, link: writer)
         receiverSave = connection
+        receiverSaveConnections += 1
         return connection
     }
 
+    /// The receiver's full backup; the blocks in `known` were just read for saving and are not
+    /// read again.
     private func performBackup(_ session: KeyboardSession, _ current: Int, _ identity: Identity,
-                               _ model: KeyboardModel, lightingBlock: [UInt8]?) async throws -> URL {
+                               _ model: KeyboardModel, known: [String: [UInt8]]) async throws -> URL {
         let reads: [(key: String, block: Block, layer: UInt8)] = [
             ("keymap-0", .keymap, 0), ("keymap-1", .keymap, 1), ("perKeyRGB", .perKeyRGB, 0),
             ("macros", .macros, 0), ("lighting", .lighting, 0), ("palettes", .palettes, 0),
@@ -560,8 +602,8 @@ final class AppModel {
         var blocks: [String: [UInt8]] = [:]
         for read in reads {
             guard current == generation else { throw CancellationError() }
-            if read.key == "lighting", let lightingBlock {
-                blocks[read.key] = lightingBlock
+            if let block = known[read.key] {
+                blocks[read.key] = block
             } else {
                 blocks[read.key] = try await session.readBlock(read.block, layer: read.layer)
             }
@@ -584,8 +626,10 @@ final class AppModel {
             switch receiverState {
             case .connected:
                 await pollBattery(session, current)
-                // The lighting for saving, if it could not be read yet (or a save left it unknown).
-                if current == generation, let receiverSave, receiverSave.lighting == nil, receiverState != .keyboardAsleep {
+                // What saving needs (the lighting, the keymap, the per-key colours), if it could
+                // not be read yet (or a save left it unknown).
+                if current == generation, let receiverSave, receiverSave.perKeySaveAvailability == .reading,
+                   receiverState != .keyboardAsleep {
                     await tracked { await receiverSave.round() }
                 }
             case .keyboardAsleep:

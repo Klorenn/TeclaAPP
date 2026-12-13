@@ -11,17 +11,19 @@ public enum SafetyError: Error, Equatable {
 /// explicitly listed in `allowedCommands` are accepted, and commands in the
 /// per-channel "never" lists are rejected unconditionally.
 ///
-/// On the receiver the only writes are the lighting ones (`receiverWrites`), each chunk in the
+/// On the receiver the only writes are the lighting ones (`receiverWrites`: LED block, palettes
+/// and per-key colours), each chunk in the
 /// exact shape of `ReceiverWrite.Shape`, and only once 0x05 has identified a model in
 /// `writableOnReceiver` on this connection. The keymap (0x01) and macro (0x03) writes, the
 /// factory reset (0x06) and the unknown 0x07, 0x0B and 0x8E are never sent.
 public enum SafetyGate {
     public static let neverOnReceiver: Set<UInt8> = [
-        0x01, 0x02, 0x03, 0x06, 0x07, 0x08, 0x0A, 0x0B,
+        0x01, 0x03, 0x06, 0x07, 0x08, 0x0A, 0x0B,
         0x45, 0x46, 0x47, 0x48, 0x52, 0x81, 0x8E, 0xFC, 0xFD, 0xFE,
     ]
-    /// LED block (0x04) and palettes (0x09), as the HUB writes them over the receiver (PRE §4–§5).
-    public static let receiverWrites: Set<UInt8> = [0x04, 0x09]
+    /// Per-key colours (0x02), LED block (0x04) and palettes (0x09), as the HUB writes them over
+    /// the receiver (PRE §4–§6).
+    public static let receiverWrites: Set<UInt8> = [0x02, 0x04, 0x09]
     /// Models sharing the F99 Pro's effect list and block layout (as `CableSafetyGate.writableModels`).
     public static let writableOnReceiver: Set<KeyboardModel> = [.f75, .f87, .f87Pro, .f99, .f99Pro]
     public static let neverOnCable: Set<UInt8> = [

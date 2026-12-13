@@ -290,3 +290,138 @@ private func backupFolders(_ root: URL) -> [String] {
     #expect(lighting == ReceiverLighting(block: realF99ProBlock, palettes: realF99ProReceiverPalettes))
     #expect(keyboard.calls == [.read(0x44), .read(0x49)])
 }
+
+// MARK: - Per-key colours
+
+/// Esc red on the real colours.
+private func escRed() throws -> PerKeyColors {
+    var bytes = realF99ProPerKey
+    bytes[0] = 0xFF
+    return try #require(PerKeyColors.parse(bytes))
+}
+
+/// On another effect: 0x44 and 0x42, the backup, 0x04 to 277, 500 ms, 0x44 again, the 37 0x02
+/// chunks 50 ms apart, 500 ms, 0x42 again.
+@Test func receiverPerKeySwitchesToCustomThenPaints() async throws {
+    let (clock, root, keyboard) = makeKeyboard()
+    let colors = try escRed()
+    let receipt = try await makeWriter(keyboard, clock, root: root).applyPerKey(colors, ensureCustomMode: true)
+    let led = (0..<10).map { FakeReceiverKeyboard.Call.write(0x04, index: UInt8($0)) }
+    let rgb = (0..<37).map { FakeReceiverKeyboard.Call.write(0x02, index: UInt8($0)) }
+    #expect(keyboard.calls == [.read(0x44), .read(0x42)] + led + [.read(0x44)] + rgb + [.read(0x42)])
+    let times = keyboard.entries.map(\.at)
+    #expect(Array(times[2..<12]) == (0..<10).map { .milliseconds(50 * $0) })
+    #expect(times[12] == .milliseconds(950))                                   // 450 + 500
+    // The first colour chunk right after the reread (the session keeps its own 50 ms between sends).
+    #expect(Array(times[13..<50]) == (0..<37).map { .milliseconds(950 + 50 * $0) })
+    #expect(times[50] == .milliseconds(3250))                                  // 2750 + 500
+    #expect(keyboard.entries[2...].allSatisfy { $0.backups == 1 })
+    #expect(keyboard.entries[0...1].allSatisfy { $0.backups == 0 })
+    #expect(keyboard.entries.filter { if case .write = $0.call { $0.waitedForKeys } else { false } }.count == 1)
+    // Only bytes 9–10 change; the colours are those of PRE §9.2.
+    var custom = realF99ProBlock
+    custom[9] = 0x01
+    custom[10] = 0x15
+    #expect(keyboard.block == custom)
+    #expect(keyboard.perKey == colors.bytes)
+    #expect(keyboard.frames[10] == hex("13 02 25 00 0E FF 00 00 00 00 00 00 00 00 00 00 00 00 00 47"))
+    #expect(keyboard.frames.last == hex("13 02 25 24 02 00 00 00 00 00 00 00 00 00 00 00 00 00 00 60"))
+    #expect(receipt.lighting == ReceiverLighting(block: custom, palettes: nil, perKey: colors))
+    let folder = try #require(receipt.backup)
+    #expect(try BackupStore(root: root).list().first?.blocks == ["lighting", "perKeyRGB"])
+    #expect(try Data(contentsOf: folder.appendingPathComponent("perKeyRGB.bin")) == Data(realF99ProPerKey))
+    #expect(try Data(contentsOf: folder.appendingPathComponent("lighting.bin")) == Data(realF99ProBlock))
+}
+
+@Test func receiverPerKeyOnCustomOnlyPaints() async throws {
+    let (clock, root, keyboard) = makeKeyboard()
+    keyboard.block[9] = 0x01
+    keyboard.block[10] = 0x15
+    _ = try await makeWriter(keyboard, clock, root: root).applyPerKey(try escRed(), ensureCustomMode: true)
+    #expect(keyboard.writtenCommands == Array(repeating: 0x02, count: 37))
+}
+
+@Test func receiverPerKeyNothingToChange() async throws {
+    let (clock, root, keyboard) = makeKeyboard()
+    keyboard.block[9] = 0x01
+    keyboard.block[10] = 0x15
+    let same = try #require(PerKeyColors.parse(realF99ProPerKey))
+    let receipt = try await makeWriter(keyboard, clock, root: root).applyPerKey(same, ensureCustomMode: true)
+    #expect(!receipt.wroteAnything)
+    #expect(keyboard.calls == [.read(0x44), .read(0x42)])
+    #expect(backupFolders(root).isEmpty)
+    // Not switching: the same colours on another effect write nothing either.
+    keyboard.block = realF99ProBlock
+    #expect(!(try await makeWriter(keyboard, clock, root: root).applyPerKey(same, ensureCustomMode: false)).wroteAnything)
+    #expect(keyboard.writtenCommands.isEmpty)
+}
+
+/// The switch to 277 does not read back: no colour is sent.
+@Test func receiverPerKeySwitchMismatchSendsNoColour() async throws {
+    let (clock, root, keyboard) = makeKeyboard()
+    keyboard.corruptsWrite = 0x04
+    do {
+        _ = try await makeWriter(keyboard, clock, root: root).applyPerKey(try escRed(), ensureCustomMode: true)
+        Issue.record("expected writeNotConfirmed")
+    } catch ReceiverSaveError.writeNotConfirmed(_, let reason, let reread) {
+        #expect(reason == .mismatch)
+        #expect(reread?.block == keyboard.block)
+        #expect(reread?.perKey == PerKeyColors.parse(realF99ProPerKey))
+    }
+    #expect(keyboard.writtenCommands == Array(repeating: 0x04, count: 10))
+    #expect(keyboard.perKey == realF99ProPerKey)
+}
+
+@Test func receiverPerKeyColoursMismatch() async throws {
+    let (clock, root, keyboard) = makeKeyboard()
+    keyboard.corruptsWrite = 0x02
+    do {
+        _ = try await makeWriter(keyboard, clock, root: root).applyPerKey(try escRed(), ensureCustomMode: false)
+        Issue.record("expected writeNotConfirmed")
+    } catch ReceiverSaveError.writeNotConfirmed(let backup, let reason, let reread) {
+        #expect(reason == .mismatch)
+        #expect(reread?.perKey?.bytes == keyboard.perKey)
+        #expect(backupFolders(root) == [backup.lastPathComponent])
+    }
+    #expect(keyboard.writtenCommands == Array(repeating: 0x02, count: 37))
+}
+
+/// A lost echo in the colours: resent, as for the lighting.
+@Test func receiverPerKeyNoEchoStops() async throws {
+    let (clock, root, keyboard) = makeKeyboard()
+    keyboard.lostEchoes = [.init(command: 0x02, index: 30): .max]
+    await #expect(throws: ReceiverSaveError.self) {
+        try await makeWriter(keyboard, clock, root: root).applyPerKey(try escRed(), ensureCustomMode: false)
+    }
+    #expect(keyboard.calls.filter { $0 == .write(0x02, index: 30) }.count == 4)
+    #expect(keyboard.calls.last == .write(0x02, index: 30))
+}
+
+@Test func receiverPerKeyRefusals() async throws {
+    let (clock, root, keyboard) = makeKeyboard()
+    let writer = makeWriter(keyboard, clock, root: root)
+    keyboard.perKey = Array(realF99ProPerKey.prefix(300))
+    await #expect(throws: ReceiverSaveError.badPerKey) { try await writer.applyPerKey(try escRed(), ensureCustomMode: true) }
+    keyboard.perKey = realF99ProPerKey
+    keyboard.block[126] = 0x00
+    await #expect(throws: ReceiverSaveError.badBlock) { try await writer.applyPerKey(try escRed(), ensureCustomMode: true) }
+    keyboard.block = realF99ProBlock
+    keyboard.identityValue = Identity(code: ModelCode(bytes: [0x03, 0x00, 0x00, 0x00, 0x03, 0x7C]), firmware: [])
+    await #expect(throws: ReceiverSaveError.modelNotSupported) { try await writer.applyPerKey(try escRed(), ensureCustomMode: true) }
+    await #expect(throws: ReceiverSaveError.modelNotSupported) { try await writer.readKeymap() }
+    await #expect(throws: ReceiverSaveError.modelNotSupported) { try await writer.readPerKey() }
+    #expect(keyboard.writtenCommands.isEmpty)
+    #expect(backupFolders(root).isEmpty)
+}
+
+/// The keymap is read from 0x41 layer 0, in the cable's 0x83 format: it maps the keys to their
+/// colour indices.
+@Test func receiverReadsKeymapAndColours() async throws {
+    let (clock, root, keyboard) = makeKeyboard()
+    let writer = makeWriter(keyboard, clock, root: root)
+    let keymap = try await writer.readKeymap()
+    #expect(keymap == realF99ProKeymap)
+    #expect(KeyIndexMap.parse(keymap, physical: .iso) != nil)
+    #expect(try await writer.readPerKey() == PerKeyColors.parse(realF99ProPerKey))
+    #expect(keyboard.calls == [.read(0x41), .read(0x42)])
+}

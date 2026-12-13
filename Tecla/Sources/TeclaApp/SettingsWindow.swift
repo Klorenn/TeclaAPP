@@ -94,8 +94,8 @@ struct SettingsWindow: View {
                 await model.applyLighting(change, color: color) { await preview.stopAndWait() }
             },
             perKeyAvailability: model.perKeySaveAvailability,
-            perKeyReadError: model.cablePerKeyReadError,
-            connection: "\(model.cableConnections) \(model.cableIdentity?.code.hex ?? "")",
+            perKeyReadError: model.savePerKeyReadError,
+            connection: model.saveConnection,
             applyPerKey: { [model, preview] colors in
                 await model.applyPerKey(colors) { await preview.stopAndWait() }
             })
@@ -106,8 +106,8 @@ struct SettingsWindow: View {
         switch section {
         case .lighting:
             LightingView(keys: keys, keyboard: keyboard ?? model.cableModel, saved: model.savedLighting,
-                         savedPerKey: model.cablePerKey,
-                         keyMap: model.cableKeyMaps[keyLabels.physical],
+                         savedPerKey: model.savePerKey,
+                         keyMap: model.saveKeyMaps[keyLabels.physical],
                          canPreview: keyboard != nil && model.session != nil && !model.saveBusy, preview: preview,
                          save: keyboardSave)
         case .keys, .macros:

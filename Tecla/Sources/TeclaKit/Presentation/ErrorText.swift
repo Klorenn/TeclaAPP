@@ -64,6 +64,7 @@ public enum ErrorText {
         case .settingsOutOfRange: message(for: CableError.settingsOutOfRange)
         case .badBlock: "El bloque de iluminación leído por el receptor no tiene la forma esperada. No se ha escrito nada."
         case .badPalette: "La paleta de colores leída por el receptor está vacía o no tiene la forma esperada. No se ha escrito nada."
+        case .badPerKey: "Los colores por tecla leídos por el receptor no tienen la forma esperada. No se ha escrito nada."
         case .notSavedWhileTyping: message(for: CableError.notSavedWhileTyping)
         case .writeNotConfirmed(let backup, let reason, _):
             notConfirmed(reason)

@@ -455,7 +455,7 @@ private final class TypingSwitch: @unchecked Sendable {
 @Test func turnWritesGoThroughTheGate() async throws {
     // A keymap or macro write never leaves, whatever its shape.
     let (fake, session) = try await identifiedSession()
-    for command: UInt8 in [0x01, 0x02, 0x03, 0x06] {
+    for command: UInt8 in [0x01, 0x03, 0x06] {
         var shaped = ledChunks[0]
         shaped.command = command
         let chunk = shaped

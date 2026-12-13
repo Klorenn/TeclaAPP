@@ -5,15 +5,19 @@ import Observation
 /// a fake in tests.
 public protocol ReceiverSaveLink: Sendable {
     func read() async throws -> ReceiverLighting
+    func readKeymap() async throws -> [UInt8]
+    func readPerKey() async throws -> PerKeyColors
     func apply(_ change: LightingChange, color: (UInt8, UInt8, UInt8)?) async throws -> ReceiverSaveReceipt
+    func applyPerKey(_ colors: PerKeyColors, ensureCustomMode: Bool) async throws -> ReceiverSaveReceipt
 }
 
 extension ReceiverLightingWriter: ReceiverSaveLink {}
 
 /// Saving over the receiver, for a keyboard 0x05 identified on the connection as `model`: what
 /// has been read for it (the LED block and the palettes, so the controls start from what the
-/// keyboard holds) and the saves (`ReceiverLightingWriter`). The app reads through `round`
-/// when the keyboard answers (after the identity, on its own ticks); nothing here polls.
+/// keyboard holds; the keymap and the per-key colours, for painting) and the saves
+/// (`ReceiverLightingWriter`). The app reads through `round` when the keyboard answers (after
+/// the identity, on its own ticks); nothing here polls.
 @MainActor @Observable
 public final class ReceiverConnection {
     public let model: KeyboardModel
@@ -23,8 +27,19 @@ public final class ReceiverConnection {
     public private(set) var palettes: [UInt8]?
     /// `block` and `palettes` for the controls.
     public private(set) var lighting: LightingSummary?
-    /// Why the last read failed (`ErrorText`).
+    /// Per-key colours (0x42), as read or as confirmed by the last per-key save.
+    public private(set) var perKey: PerKeyColors?
+    /// Layer 0 of the keymap (0x41, 504 bytes, as the cable's 0x83), read once: which key each
+    /// colour index lights.
+    public private(set) var keymap: [UInt8]?
+    /// `keymap` parsed once for each physical layout of the drawing.
+    public private(set) var keyMaps: [PhysicalLayout: KeyIndexMap] = [:]
+    /// `KeyIndexMap.note(for:)` of `keymap`, for `estado.txt`.
+    public private(set) var keymapNote: String?
+    /// Why the last lighting read failed (`ErrorText`).
     public private(set) var message: String?
+    /// Why the keymap or the per-key colours could not be read yet; tried again every round.
+    public private(set) var perKeyReadError: String?
     /// A save is running.
     public private(set) var busy = false
 
@@ -47,20 +62,51 @@ public final class ReceiverConnection {
         return lighting == nil ? .reading : .ready
     }
 
-    /// Reads the lighting if it is not known yet, or with `rereading` anyway (the keyboard may
-    /// have changed it while it slept). Nothing for a model that cannot be saved.
+    /// As `saveAvailability`, and only once the keymap and the per-key colours have been read.
+    public var perKeySaveAvailability: CableSaveAvailability {
+        let lighting = saveAvailability
+        guard lighting == .ready else { return lighting }
+        return keymap == nil || perKey == nil ? .reading : .ready
+    }
+
+    /// Reads what is not known yet: the lighting, then the keymap (once) and the per-key colours.
+    /// With `rereading`, the lighting and the colours anyway (the keyboard may have changed them
+    /// while it slept). A read that fails ends the round. Nothing for a model that cannot be saved.
     public func round(rereading: Bool = false) async {
-        guard writable, !closed, !busy, rereading || lighting == nil else { return }
+        guard writable, !closed, !busy else { return }
+        if rereading || lighting == nil {
+            do {
+                let read = try await link.read()
+                guard !closed, !busy else { return }
+                remember(block: read.block, palettes: read.palettes)
+                message = nil
+            } catch {
+                if !(error is CancellationError), error as? SessionError != .userTyping, !closed {
+                    message = ErrorText.message(for: error)
+                }
+                return
+            }
+        }
         do {
-            let read = try await link.read()
-            guard !closed, !busy else { return }
-            remember(block: read.block, palettes: read.palettes)
-            message = nil
-        } catch SessionError.userTyping {
-            // Read on the next round.
+            if keymap == nil {
+                let keymap = try await link.readKeymap()
+                guard !closed else { return }
+                self.keymap = keymap
+                keymapNote = KeyIndexMap.note(for: keymap)
+                keyMaps = Dictionary(uniqueKeysWithValues: PhysicalLayout.allCases.compactMap { physical in
+                    KeyIndexMap.parse(keymap, physical: physical).map { (physical, $0) }
+                })
+            }
+            if rereading || perKey == nil {
+                let colors = try await link.readPerKey()
+                guard !closed, !busy else { return }
+                perKey = colors
+            }
+            perKeyReadError = nil
         } catch {
-            guard !closed, !(error is CancellationError) else { return }
-            message = ErrorText.message(for: error)
+            if !(error is CancellationError), error as? SessionError != .userTyping, !closed {
+                perKeyReadError = ErrorText.message(for: error)
+            }
         }
     }
 
@@ -73,45 +119,73 @@ public final class ReceiverConnection {
         block = nil
         palettes = nil
         lighting = nil
+        perKey = nil
     }
 
     /// Saves the lighting (`ReceiverLightingWriter.apply`); `nil`, sending nothing, unless
     /// `saveAvailability` is `.ready`. `beforeSending` runs once the save is marked busy (it stops
     /// the preview, which shares the receiver).
-    ///
-    /// Then the state is what the save read back: confirmed, or (not confirmed) what the reread
-    /// found. A save not confirmed without a reread forgets the lighting and reads it at once.
     public func applyLighting(_ change: LightingChange, color: KeyColor?,
                               beforeSending: @MainActor () async -> Void) async -> CableSaveOutcome? {
         guard saveAvailability == .ready else { return nil }
+        let link = link
+        return await save(nil, beforeSending) {
+            try await link.apply(change, color: color.map { ($0.r, $0.g, $0.b) })
+        }
+    }
+
+    /// Saves the per-key colours, switching to «Personalizado» first if needed
+    /// (`ReceiverLightingWriter.applyPerKey`); `nil` unless `perKeySaveAvailability` is `.ready`.
+    public func applyPerKey(_ colors: PerKeyColors,
+                            beforeSending: @MainActor () async -> Void) async -> CableSaveOutcome? {
+        guard perKeySaveAvailability == .ready else { return nil }
+        let link = link
+        return await save("Colores por tecla", beforeSending) {
+            try await link.applyPerKey(colors, ensureCustomMode: true)
+        }
+    }
+
+    /// Busy, `beforeSending`, the write; then the state is what the save read back: confirmed,
+    /// or (not confirmed) what the reread found. A save not confirmed without a reread forgets
+    /// what it may have changed and reads it again at once.
+    private func save(_ what: String?, _ beforeSending: @MainActor () async -> Void,
+                      _ write: () async throws -> ReceiverSaveReceipt) async -> CableSaveOutcome {
         busy = true
         await beforeSending()
-        let link = link
+        let prefix = what.map { "\($0) · " } ?? ""
         let outcome: CableSaveOutcome
         var unknown = false
         do {
-            let receipt = try await link.apply(change, color: color.map { ($0.r, $0.g, $0.b) })
-            if !closed { remember(block: receipt.lighting.block, palettes: receipt.lighting.palettes ?? palettes) }
+            let receipt = try await write()
+            if !closed { remember(receipt.lighting) }
             let text = receipt.wroteAnything ? "Guardado por el receptor y comprobado" : "Ya estaba así; no se envió nada"
             let backup = receipt.backup.map { " · copia previa \($0.lastPathComponent)" } ?? ""
-            outcome = CableSaveOutcome(text: text, isError: false, summary: text + backup)
+            outcome = CableSaveOutcome(text: text, isError: false, summary: prefix + text + backup)
         } catch {
             if case ReceiverSaveError.writeNotConfirmed(_, _, let reread) = error, !closed {
                 if let reread {
-                    remember(block: reread.block, palettes: reread.palettes ?? palettes)
+                    remember(reread)
+                    if what != nil, reread.perKey == nil { perKey = nil }
                 } else {
                     block = nil
                     palettes = nil
                     lighting = nil
-                    unknown = true
+                    if what != nil { perKey = nil }
                 }
+                unknown = lighting == nil || perKey == nil
             }
             let text = ErrorText.message(for: error)
-            outcome = CableSaveOutcome(text: text, isError: true, summary: text)
+            outcome = CableSaveOutcome(text: text, isError: true, summary: prefix + text)
         }
         busy = false
         if unknown { await round() }
         return outcome
+    }
+
+    /// What a save read back: the palettes and the colours it did not read stay as they were.
+    private func remember(_ lighting: ReceiverLighting) {
+        remember(block: lighting.block, palettes: lighting.palettes ?? palettes)
+        if let colors = lighting.perKey { perKey = colors }
     }
 
     private func remember(block: [UInt8], palettes: [UInt8]?) {

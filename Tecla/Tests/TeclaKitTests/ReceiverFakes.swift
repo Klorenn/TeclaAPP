@@ -42,9 +42,13 @@ final class FakeReceiverKeyboard: ReceiverWriteLink, @unchecked Sendable {
     var identityValue: Identity? = Identity(code: ModelCode(bytes: [0x03, 0x00, 0x00, 0x00, 0x01, 0x58]), firmware: [0x01, 0x00])
     var block: [UInt8] = realF99ProBlock
     var palettes: [UInt8] = realF99ProReceiverPalettes
+    /// 378 bytes, planes R G B (0x42 / 0x02).
+    var perKey: [UInt8] = realF99ProPerKey
+    /// 504 bytes of layer 0 (0x41).
+    var keymap: [UInt8] = realF99ProKeymap
     /// The keyboard takes the chunks but keeps its old bytes.
     var ignoresWrites = false
-    /// Changes one byte of what it stores for a 0x04 or a 0x09 (a corrupted save).
+    /// Changes one byte of what it stores for a 0x04, a 0x09 or a 0x02 (a corrupted save).
     var corruptsWrite: UInt8?
     /// Echoes lost: each time a chunk is sent, one is taken off its count and it gets no echo.
     var lostEchoes: [Chunk: Int] = [:]
@@ -94,6 +98,8 @@ final class FakeReceiverKeyboard: ReceiverWriteLink, @unchecked Sendable {
             return switch requested {
             case .lighting: .success(block)
             case .palettes: .success(palettes)
+            case .perKeyRGB: .success(perKey)
+            case .keymap: .success(keymap)
             default: .success([])
             }
         }
@@ -141,6 +147,9 @@ final class FakeReceiverKeyboard: ReceiverWriteLink, @unchecked Sendable {
         case 0x09:
             palettes = Array(data.prefix(490))
             if corruptsWrite == 0x09 { palettes[400] ^= 0x01 }
+        case 0x02:
+            perKey = Array(data.prefix(378))
+            if corruptsWrite == 0x02 { perKey[300] ^= 0x01 }
         default:
             break
         }

@@ -113,6 +113,8 @@ private func normalized(_ bytes: [UInt8]) -> [UInt8]? {
             == "La paleta de colores leída por el receptor está vacía o no tiene la forma esperada. No se ha escrito nada.")
     #expect(ErrorText.message(for: ReceiverSaveError.notSavedWhileTyping)
             == "No se guardó nada porque se estaba usando el teclado. Vuelve a intentarlo sin tocarlo.")
+    #expect(ErrorText.message(for: ReceiverSaveError.badPerKey)
+            == "Los colores por tecla leídos por el receptor no tienen la forma esperada. No se ha escrito nada.")
 }
 
 @Test func spanishCableErrorTexts() {

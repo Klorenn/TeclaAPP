@@ -1,5 +1,5 @@
 /// A lighting write over the 2.4G receiver, cut into the same chunks as the official HUB's
-/// receiver class (`i3t`), byte for byte (docs/protocolo-receptor-escritura.md, PRE §3–§5).
+/// receiver class (`i3t`), byte for byte (docs/protocolo-receptor-escritura.md, PRE §3–§6).
 ///
 /// Each chunk is a `ReceiverFrame`: `[13, cmd, total, index, len, 14 data bytes, sum]`, with
 /// `len` 14 in every chunk but the last. The block is sent as a page: the bytes read, then zeros,
@@ -10,6 +10,9 @@ public enum ReceiverWrite: Equatable, Sendable {
     case lighting([UInt8])
     /// 0x09: the 490-byte palettes as read with 0x49, sent as a 512-byte page (PRE §5).
     case palettes([UInt8])
+    /// 0x02: the 378-byte per-key colours (planes R G B) as read with 0x42, sent as a 512-byte
+    /// page with no signature (PRE §6).
+    case perKey([UInt8])
 
     /// The exact chunks of one kind of write, for building them and for `SafetyGate`.
     public struct Shape: Equatable, Sendable {
@@ -25,7 +28,8 @@ public enum ReceiverWrite: Equatable, Sendable {
 
         public static let lighting = Shape(command: 0x04, total: 10, lastLength: 2, dataLength: 128, signatureOffset: 126)
         public static let palettes = Shape(command: 0x09, total: 37, lastLength: 8, dataLength: 490, signatureOffset: 506)
-        public static let all: [Shape] = [.lighting, .palettes]
+        public static let perKey = Shape(command: 0x02, total: 37, lastLength: 2, dataLength: 378, signatureOffset: nil)
+        public static let all: [Shape] = [.lighting, .palettes, .perKey]
 
         public static func of(command: UInt8) -> Shape? { all.first { $0.command == command } }
 
@@ -81,6 +85,7 @@ public enum ReceiverWrite: Equatable, Sendable {
         switch self {
         case .lighting: .lighting
         case .palettes: .palettes
+        case .perKey: .perKey
         }
     }
 
@@ -89,7 +94,7 @@ public enum ReceiverWrite: Equatable, Sendable {
     /// The block as given.
     public var data: [UInt8] {
         switch self {
-        case .lighting(let data), .palettes(let data): data
+        case .lighting(let data), .palettes(let data), .perKey(let data): data
         }
     }
 

@@ -39,7 +39,7 @@ Es una alternativa al software oficial (AULA HUB): sin navegador, sin cuentas y 
   - Lleva un historial separado para cada teclado.
 - **Iluminación** (por cable o por el receptor):
   - todos los efectos del teclado, con su brillo, velocidad y color, y una animación en pantalla de cómo se verán;
-  - en «Personalizado», **pintas cada tecla** (por cable): haz clic o arrastra sobre el dibujo, borra, pinta todas o apaga todas;
+  - en «Personalizado», **pintas cada tecla**: haz clic o arrastra sobre el dibujo, borra, pinta todas o apaga todas;
   - «Aplicar» guarda en el teclado: por cable si está enchufado y, si no, por radio a través del receptor. La primera vez que se guarda por radio, Tecla lo pregunta antes.
 - **Copias de seguridad** de la configuración del teclado: automáticas por el receptor, y antes de cada guardado. Nunca se borran.
 - **Diagnóstico:** muestra cada trama enviada (→) y recibida (←).
@@ -78,7 +78,7 @@ Necesita **macOS 15** o superior.
 |---|---|
 | Reconoce el nombre (por IOKit, sin abrirlo) | 110 teclados del catálogo de AULA |
 | Lee modelo, batería e iluminación (receptor 2.4G y cable) | AULA F75, F87, F87 Pro, F99, F99 Pro, H108 |
-| Guarda iluminación por cable o por el receptor, y pinta teclas por cable | AULA F75, F87, F87 Pro, F99, F99 Pro |
+| Guarda iluminación y pinta teclas (por cable o por el receptor) | AULA F75, F87, F87 Pro, F99, F99 Pro |
 
 Está probada con un **AULA F99 Pro** y un **AULA F75** reales.
 
@@ -124,7 +124,7 @@ Tecla usa IOKit HID. Nunca abre un dispositivo en modo exclusivo, así que el te
 - `0x41`–`0x49`: lectura de bloques (mapa de teclas, colores, macros, iluminación, paletas), para las copias y para guardar.
 - `0x88`: vista previa de color en vivo, que nunca se guarda.
 - El teclado también manda avisos `0x0A`; uno de ellos lleva la batería.
-- Escrituras: `0x04` iluminación (10 trozos) y `0x09` paletas (37 trozos), troceadas igual que el HUB oficial y cada trozo confirmado por el eco del teclado. **Nada más:** ni mapa de teclas (`0x01`) ni macros (`0x03`).
+- Escrituras: `0x04` iluminación (10 trozos), `0x09` paletas (37 trozos) y `0x02` colores por tecla (37 trozos), troceadas igual que el HUB oficial y cada trozo confirmado por el eco del teclado. **Nada más:** ni mapa de teclas (`0x01`) ni macros (`0x03`). El mapa de teclas solo se lee (`0x41`, capa 0) para saber qué tecla enciende cada color.
 
 **Cable USB** (`258A:010C`, interfaz de fabricante FF00/1): *feature reports* 0x06 de 520 bytes. Cada orden es un SET seguido de un GET.
 - Lecturas: `0x82` identidad, `0x87` batería, `0x84` iluminación, `0x8A` paleta, `0x83` mapa de teclas y `0x86` colores por tecla.

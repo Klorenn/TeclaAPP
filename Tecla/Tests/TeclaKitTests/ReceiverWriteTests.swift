@@ -46,6 +46,21 @@ private func staticBlock() throws -> [UInt8] {
     }
 }
 
+/// PRE §9.2: Esc red; 37 chunks of 0x02, zeros after the 378 bytes, `len 2` in the last, no `5A A5`.
+@Test func perKeyChunksMatchTheHUB() throws {
+    var colors = realF99ProPerKey
+    colors[0] = 0xFF
+    let chunks = try #require(ReceiverWrite.perKey(colors).chunks).map { $0.encoded() }
+    #expect(chunks.count == 37)
+    #expect(chunks[0] == hex("13 02 25 00 0E FF 00 00 00 00 00 00 00 00 00 00 00 00 00 47"))
+    #expect(chunks[26] == hex("13 02 25 1A 0E 00 00 00 00 00 00 00 00 00 00 00 00 00 00 62"))
+    #expect(chunks[27] == hex("13 02 25 1B 0E 00 00 00 00 00 00 00 00 00 00 00 00 00 00 63"))
+    #expect(chunks[35] == hex("13 02 25 23 0E 00 00 00 00 00 00 00 00 00 00 00 00 00 00 6B"))
+    #expect(chunks[36] == hex("13 02 25 24 02 00 00 00 00 00 00 00 00 00 00 00 00 00 00 60"))
+    #expect(chunks[0..<27].flatMap { Array($0[5..<19]) } == colors)
+    #expect(chunks[27...].allSatisfy { $0[5..<19].allSatisfy { $0 == 0 } })
+}
+
 /// Wrong lengths give no chunks; a lighting block without `5A A5` at 126–127 neither.
 @Test func writesRefuseWrongData() {
     var noSignature = realF99ProBlock
@@ -55,11 +70,14 @@ private func staticBlock() throws -> [UInt8] {
     #expect(ReceiverWrite.lighting(realF99ProBlock + [0]).chunks == nil)
     #expect(ReceiverWrite.palettes(Array(realF99ProReceiverPalettes.prefix(483))).chunks == nil)
     #expect(ReceiverWrite.palettes(realF99ProReceiverPalettes + [0]).chunks == nil)
+    #expect(ReceiverWrite.perKey(Array(realF99ProPerKey.prefix(377))).chunks == nil)
+    #expect(ReceiverWrite.perKey([UInt8](repeating: 0, count: 504)).chunks == nil)
 }
 
 /// Every chunk Tecla can build passes the gate for a writable model, and none for the H108.
 @Test func builtChunksPassTheGateOnlyForWritableModels() throws {
-    let writes: [ReceiverWrite] = [.lighting(realF99ProBlock), .palettes(realF99ProReceiverPalettes)]
+    let writes: [ReceiverWrite] = [.lighting(realF99ProBlock), .palettes(realF99ProReceiverPalettes),
+                                   .perKey(realF99ProPerKey)]
     for write in writes {
         for chunk in try #require(write.chunks) {
             for model: KeyboardModel in [.f75, .f87, .f87Pro, .f99, .f99Pro] {

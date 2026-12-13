@@ -17,8 +17,8 @@ enum StatusFile {
             "Modelo: \(model.currentIdentity.map { "\($0.code.hex) · firmware \(firmware($0))" } ?? "—")",
             "Cable: \(cable(model))",
             "Luces: \(model.savedLighting.map { "\($0.effectName) (\($0.effect)), brillo \($0.brightness), velocidad \($0.speed)" } ?? "—")",
-            "Colores por tecla: \(model.cablePerKey.map { "\($0.litIndices.count) de \(PerKeyColors.count) encendidas" } ?? "—")",
-            "Mapa de teclas por cable: \(model.cableKeymapNote ?? "—")",
+            "Colores por tecla: \(model.savePerKey.map { "\($0.litIndices.count) de \(PerKeyColors.count) encendidas" } ?? "—")",
+            "Mapa de teclas: \(model.saveKeymapNote ?? "—")",
             "Guardar en el teclado: \(saveLink(model))",
             "Último guardado: \(model.lastSave ?? "—")",
         ]
