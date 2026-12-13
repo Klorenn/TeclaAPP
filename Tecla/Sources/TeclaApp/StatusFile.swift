@@ -27,6 +27,7 @@ enum StatusFile {
                 tr("%ld de %ld encendidas", $0.litIndices.count, PerKeyColors.count)
             } ?? "—"),
             tr("Mapa de teclas: %@", model.saveKeymapNote ?? "—"),
+            tr("Macros: %@", macros(model)),
             tr("Guardar en el teclado: %@", saveLink(model)),
             tr("Último guardado: %@", model.lastSave ?? "—"),
         ]
@@ -64,6 +65,19 @@ enum StatusFile {
         guard !model.cableInterfaces.isEmpty else { return "—" }
         guard let identity = model.cableIdentity else { return tr("conectado, sin identificar") }
         return "\(identity.code.hex) (\(model.cableModel?.displayName ?? tr("modelo desconocido")))"
+    }
+
+    /// By cable only: how many macros the page holds and the bytes they take, «ninguna en el
+    /// teclado», data Tecla cannot read, why the read failed, or «—» (not read, or not by cable).
+    private static func macros(_ model: AppModel) -> String {
+        switch model.macroPage {
+        case .empty: tr("ninguna en el teclado")
+        case .page(let page):
+            tr("%1$ld en el teclado, %2$ld de %3$ld bytes", page.macros.count, page.usedBytes, MacroPage.safeCapacity)
+        case .unreadable: tr("datos que Tecla no entiende")
+        case .unknown:
+            if model.saveLink == .cable, let error = model.cable?.macroReadError { tr("sin leer (%@)", error) } else { "—" }
+        }
     }
 
     static func write(_ text: String) {

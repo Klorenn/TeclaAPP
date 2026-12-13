@@ -192,10 +192,10 @@ private let keyWithoutWords: Set<String> = ["%ld %%", "Cable USB"]
 
 /// Words that are the same in Spanish and the language; nothing else may be left as the key.
 private let sameAsSpanish: [AppLanguage: Set<String>] = [
-    .en: ["Tab", "Fn", "General", "Macros", "Color", "Multicolor", "Firmware", "Cable", "Cable: %@",
+    .en: ["Tab", "Fn", "General", "Macros", "Macros: %@", "Color", "Multicolor", "Firmware", "Cable", "Cable: %@",
           "%@ · firmware %@", "Firmware: %@", "Error: %@", "%ld min", "%ld h %ld min", "Bluetooth", "USB",
           "%@ (experimental)", "Original", "Macro %ld ×%ld"],
-    .pt: ["Tab", "Fn", "Macros", "Teclas", "Teclado", "Diagnóstico", "Aplicar", "Cancelar", "Continuar",
+    .pt: ["Tab", "Fn", "Macros", "Macros: %@", "Teclas", "Teclado", "Diagnóstico", "Aplicar", "Cancelar", "Continuar",
           "Personalizado", "Estático", "Verde", "Turquesa", "Azul", "Sistema", "Idioma", "Modelo",
           "Código", "Firmware", "Modelo: %@", "Mapa de teclas: %@", "Código: %@", "Firmware: %@",
           "Receptor: %@", "Receptor 2.4G",
