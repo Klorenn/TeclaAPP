@@ -1,220 +1,227 @@
 <p align="center">
-  <img src="Tecla/Resources/AppIcon-1024.png" width="128" alt="Icono de Tecla">
+  <img src="Tecla/Resources/AppIcon-1024.png" width="128" alt="Tecla icon">
 </p>
 
 <h1 align="center">Tecla</h1>
 
 <p align="center">
-  <b>Una app nativa de Mac para los teclados AULA.</b><br>
-  Batería, iluminación y colores por tecla, desde la barra de menús.
+  <b>A native Mac app for AULA keyboards.</b><br>
+  Battery, lighting and per-key colors, from the menu bar.
 </p>
 
 <p align="center">
-  <a href="../../releases/latest"><img src="https://img.shields.io/github/v/release/Klorenn/TeclaAPP?label=versi%C3%B3n&color=6f42c1" alt="Última versión"></a>
-  <img src="https://img.shields.io/badge/macOS-15%2B-000000?logo=apple" alt="macOS 15 o superior">
+  <a href="../../releases/latest"><img src="https://img.shields.io/github/v/release/Klorenn/TeclaAPP?label=version&color=6f42c1" alt="Latest release"></a>
+  <img src="https://img.shields.io/badge/macOS-15%2B-000000?logo=apple" alt="macOS 15 or later">
   <img src="https://img.shields.io/badge/Swift-6-F05138?logo=swift&logoColor=white" alt="Swift 6">
-  <img src="https://img.shields.io/badge/SwiftUI-nativa-0A84FF" alt="SwiftUI">
-  <a href="LICENSE"><img src="https://img.shields.io/badge/licencia-MIT-green" alt="Licencia MIT"></a>
+  <img src="https://img.shields.io/badge/SwiftUI-native-0A84FF" alt="SwiftUI">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-green" alt="MIT License"></a>
 </p>
 
 <p align="center">
-  <img src="docs/capturas/personalizado.png" width="760" alt="Pintar teclas en «Personalizado»">
+  <b>English</b> · <a href="README.es.md">Español</a>
 </p>
 
-Tecla vive en la barra de menús. Reconoce el teclado que conectes, te dice cuánta batería le queda y cuánto le falta para cargarse, y te deja cambiar la iluminación y pintar cada tecla de un color.
+<p align="center">
+  <img src="docs/capturas/personalizado.png" width="760" alt="Painting keys in “Custom”">
+</p>
 
-Es una alternativa al software oficial (AULA HUB): sin navegador, sin cuentas y sin red. Está hecha en Swift y SwiftUI.
+Tecla lives in the menu bar. It recognizes the keyboard you plug in, tells you how much battery it has left and how long until it's fully charged, and lets you change the lighting and paint each key a different color.
+
+It's an alternative to the official software (AULA HUB): no browser, no accounts and no network. It's written in Swift and SwiftUI.
 
 > [!NOTE]
-> **Proyecto no oficial.** No está afiliado a AULA ni a Ajazz, ni cuenta con su apoyo. «AULA» es una marca de sus dueños y aquí se usa solo para decir con qué teclados funciona. Úsala bajo tu responsabilidad.
+> **Unofficial project.** It is not affiliated with or endorsed by AULA or Ajazz. "AULA" is a trademark of its owners and is used here only to say which keyboards it works with. Use it at your own risk.
 
-## Qué hace
+## What it does
 
-- **Reconoce el teclado solo**, por el receptor 2.4G o por el cable USB. Muestra el modelo y cómo está conectado.
-  - Reconoce 110 teclados del catálogo oficial de AULA; los que no puede manejar solo los nombra, sin abrirlos.
-- **Batería, siempre con un tiempo:**
-  - **Descargando:** «Quedan unas 53 h (aprox.)» desde el primer momento, con la duración del manual de cada modelo y según cómo tengas las luces. Cuando ve bajar la batería, usa lo que mide.
-  - **Cargando:** «Lleno en unos 25 min (aprox.)» desde que enchufas, con una cuenta atrás. Aprende la velocidad de carga de cada modelo.
-  - **Avisos:** al 20 % y al 10 %, y «Teclado cargado» cuando se llena.
-  - Lleva un historial separado para cada teclado.
-- **Iluminación** (por cable o por el receptor):
-  - todos los efectos del teclado, con su brillo, velocidad y color, y una animación en pantalla de cómo se verán;
-  - en «Personalizado», **pintas cada tecla**: haz clic o arrastra sobre el dibujo, borra, pinta todas o apaga todas;
-  - «Aplicar» guarda en el teclado: por cable si está enchufado y, si no, por radio a través del receptor. La primera vez que se guarda por radio, Tecla lo pregunta antes.
-- **Copias de seguridad** de la configuración del teclado: automáticas por el receptor, y antes de cada guardado. Nunca se borran.
-- **Diagnóstico:** muestra cada trama enviada (→) y recibida (←).
+- **Recognizes the keyboard on its own**, through the 2.4G receiver or the USB cable. It shows the model and how it's connected.
+  - It recognizes 110 keyboards from the official AULA catalog; the ones it can't handle it only names, without opening them.
+- **Battery, always with a time:**
+  - **Discharging:** "About 53 h left (approx.)" from the very first moment, using the battery life from each model's manual and adjusted to how you have the lights set. Once it sees the battery drop, it uses what it measures.
+  - **Charging:** "Full in about 25 min (approx.)" from the moment you plug in, with a countdown. It learns each model's charging speed.
+  - **Alerts:** at 20% and 10%, and "Keyboard charged" when it's full.
+  - It keeps a separate history for each keyboard.
+- **Lighting** (over the cable or the receiver):
+  - all of the keyboard's effects, with their brightness, speed and color, and an on-screen animation of how they'll look;
+  - in "Custom", you **paint each key**: click or drag over the drawing, erase, paint all or turn all off;
+  - "Apply" saves to the keyboard: over the cable if it's plugged in and, if not, wirelessly through the receiver. The first time it saves wirelessly, Tecla asks first.
+- **5 languages:** English, Español, Português, 简体中文 and 日本語.
+- **Appearance:** System, Light or Dark.
+- Language and appearance are chosen the first time you open the app, and can be changed later in Settings › General.
+- **Backups** of the keyboard's configuration: automatic over the receiver, and before every save. They are never deleted.
+- **Diagnostics:** shows every frame sent (→) and received (←).
 
-## Capturas
+## Screenshots
 
 <table>
   <tr>
-    <td align="center"><img src="docs/capturas/iluminacion-iso.png" width="420" alt="Iluminación, modo claro"><br><sub>Efectos animados en el dibujo del teclado</sub></td>
-    <td align="center"><img src="docs/capturas/iluminacion-iso-oscuro.png" width="420" alt="Iluminación, modo oscuro"><br><sub>Modo oscuro</sub></td>
+    <td align="center"><img src="docs/capturas/iluminacion-iso.png" width="420" alt="Lighting, light mode"><br><sub>Animated effects on the keyboard drawing</sub></td>
+    <td align="center"><img src="docs/capturas/iluminacion-iso-oscuro.png" width="420" alt="Lighting, dark mode"><br><sub>Dark mode</sub></td>
   </tr>
   <tr>
-    <td align="center"><img src="docs/capturas/iluminacion-cable.png" width="420" alt="Guardar por cable"><br><sub>«Aplicar» guarda por cable, con copia y comprobación</sub></td>
-    <td align="center"><img src="docs/capturas/iluminacion-ansi.png" width="420" alt="Distribución ANSI"><br><sub>Dibujo ANSI o ISO, con las letras de tu Mac</sub></td>
+    <td align="center"><img src="docs/capturas/iluminacion-cable.png" width="420" alt="Saving over the cable"><br><sub>"Apply" saves over the cable, with a backup and verification</sub></td>
+    <td align="center"><img src="docs/capturas/iluminacion-ansi.png" width="420" alt="ANSI layout"><br><sub>ANSI or ISO drawing, with your Mac's letters</sub></td>
   </tr>
   <tr>
-    <td align="center"><img src="docs/capturas/bateria-cargando.png" width="240" alt="Batería cargando"><br><sub>Cuenta atrás de la carga</sub></td>
-    <td align="center"><img src="docs/capturas/bateria-descargando.png" width="240" alt="Batería descargando"><br><sub>Tiempo que le queda</sub></td>
+    <td align="center"><img src="docs/capturas/bateria-cargando.png" width="240" alt="Battery charging"><br><sub>Charging countdown</sub></td>
+    <td align="center"><img src="docs/capturas/bateria-descargando.png" width="240" alt="Battery discharging"><br><sub>Time remaining</sub></td>
   </tr>
 </table>
 
-## Instalar
+## Install
 
-1. Descarga `Tecla.zip` de la [última versión](../../releases/latest), descomprímelo y arrastra **Tecla.app** a **Aplicaciones**.
-2. La primera vez, abre la app con **clic derecho → Abrir**, porque no está notarizada por Apple. Si macOS no te deja, ejecuta:
+1. Download `Tecla.zip` from the [latest release](../../releases/latest), unzip it and drag **Tecla.app** to **Applications**.
+2. The first time, open the app with **right-click → Open**, because it isn't notarized by Apple. If macOS won't let you, run:
    ```sh
    xattr -dr com.apple.quarantine /Applications/Tecla.app
    ```
-3. Concede **Monitorización de entrada** a Tecla en Ajustes del Sistema → Privacidad y seguridad → Monitorización de entrada. El menú tiene un botón que te lleva ahí.
+3. Grant Tecla **Input Monitoring** in System Settings › Privacy & Security › Input Monitoring. The menu has a button that takes you there.
 
-Necesita **macOS 15** o superior.
+It requires **macOS 15** or later.
 
-## Teclados
+## Keyboards
 
-| Qué | Modelos |
+| What | Models |
 |---|---|
-| Reconoce el nombre (por IOKit, sin abrirlo) | 110 teclados del catálogo de AULA |
-| Lee modelo, batería e iluminación (receptor 2.4G y cable) | AULA F75, F87, F87 Pro, F99, F99 Pro, H108 |
-| Guarda iluminación y pinta teclas (por cable o por el receptor) | AULA F75, F87, F87 Pro, F99, F99 Pro |
+| Recognizes the name (through IOKit, without opening it) | 110 keyboards from the AULA catalog |
+| Reads model, battery and lighting (2.4G receiver and cable) | AULA F75, F87, F87 Pro, F99, F99 Pro, H108 |
+| Saves lighting and paints keys (over the cable or the receiver) | AULA F75, F87, F87 Pro, F99, F99 Pro |
 
-Está probada con un **AULA F99 Pro** y un **AULA F75** reales.
+It has been tested with a real **AULA F99 Pro** and a real **AULA F75**.
 
-## Cómo funciona
+## How it works
 
-### Partes
+### Parts
 
 ```mermaid
 flowchart LR
-    App["TeclaApp<br/>barra de menús y ventana"] --> Kit["TeclaKit<br/>lógica y pruebas"]
+    App["TeclaApp<br/>menu bar and window"] --> Kit["TeclaKit<br/>logic and tests"]
     CLI["tecla<br/>terminal"] --> Kit
-    Kit --> Gate{"Puertas<br/>byte a byte"}
-    Gate -- "informe 0x13 · 20 bytes" --> Rx["Receptor 2.4G<br/>3554:FA09"]
-    Gate -- "feature 0x06 · 520 bytes" --> USB["Cable USB<br/>258A:010C"]
-    Rx -.-> Kb[("Teclado AULA")]
+    Kit --> Gate{"Byte-by-byte<br/>gates"}
+    Gate -- "report 0x13 · 20 bytes" --> Rx["2.4G receiver<br/>3554:FA09"]
+    Gate -- "feature 0x06 · 520 bytes" --> USB["USB cable<br/>258A:010C"]
+    Rx -.-> Kb[("AULA keyboard")]
     USB -.-> Kb
 ```
 
 ```
 Tecla/
-  Sources/TeclaKit/   la lógica, sin interfaz y probada (266+ pruebas)
-    Protocol/         tramas del receptor (informe 0x13 de 20 bytes)
-    Cable/            tramas del cable (informe 0x06 de 520 bytes), escritura con comprobación
-    Safety/           las puertas: solo pasan tramas con forma exacta
-    Session/          conversación con el teclado (cola FIFO, tiempos, reintentos)
-    Battery/          historial por teclado, estimaciones de carga y descarga, avisos
-    Backup/           copias en ~/Library/Application Support/Tecla/Backups
-    Catalog/          catálogo de modelos AULA
-    Presentation/     textos, dibujo del teclado, simulador de efectos
-    System/           IOKit: dispositivos HID, permiso, teclado en reposo
-  Sources/TeclaApp/   la app SwiftUI (barra de menús y ventana de ajustes)
-  Sources/tecla/      herramienta de terminal para pruebas
-docs/                 protocolo, diseño, catálogo y capturas
+  Sources/TeclaKit/   the logic, with no UI and fully tested (266+ tests)
+    Protocol/         receiver frames (20-byte report 0x13)
+    Cable/            cable frames (520-byte report 0x06), writes with verification
+    Safety/           the gates: only frames with the exact shape get through
+    Session/          conversation with the keyboard (FIFO queue, timing, retries)
+    Battery/          per-keyboard history, charge and discharge estimates, alerts
+    Backup/           copies in ~/Library/Application Support/Tecla/Backups
+    Catalog/          catalog of AULA models
+    Presentation/     text, keyboard drawing, effects simulator
+    System/           IOKit: HID devices, permission, idle keyboard
+  Sources/TeclaApp/   the SwiftUI app (menu bar and settings window)
+  Sources/tecla/      terminal tool for testing
+docs/                 protocol, design, catalog and screenshots
 ```
 
-### Cómo habla con el teclado
+### How it talks to the keyboard
 
-Tecla usa IOKit HID. Nunca abre un dispositivo en modo exclusivo, así que el teclado sigue escribiendo normal.
+Tecla uses IOKit HID. It never opens a device in exclusive mode, so the keyboard keeps typing normally.
 
-**Receptor 2.4G** (Compx, `3554:FA09`, interfaz de fabricante FF02/2): informes de salida y entrada 0x13 de 20 bytes con suma de comprobación.
-- `0x05`: identidad (código de modelo y firmware).
-- `0x4A`: batería.
-- `0x41`–`0x49`: lectura de bloques (mapa de teclas, colores, macros, iluminación, paletas), para las copias y para guardar.
-- `0x88`: vista previa de color en vivo, que nunca se guarda.
-- El teclado también manda avisos `0x0A`; uno de ellos lleva la batería.
-- Escrituras: `0x04` iluminación (10 trozos), `0x09` paletas (37 trozos) y `0x02` colores por tecla (37 trozos), troceadas igual que el HUB oficial y cada trozo confirmado por el eco del teclado. **Nada más:** ni mapa de teclas (`0x01`) ni macros (`0x03`). El mapa de teclas solo se lee (`0x41`, capa 0) para saber qué tecla enciende cada color.
+**2.4G receiver** (Compx, `3554:FA09`, vendor interface FF02/2): 20-byte 0x13 output and input reports with a checksum.
+- `0x05`: identity (model code and firmware).
+- `0x4A`: battery.
+- `0x41`–`0x49`: block reads (key map, colors, macros, lighting, palettes), for the backups and for saving.
+- `0x88`: live color preview, which is never saved.
+- The keyboard also sends `0x0A` notifications; one of them carries the battery.
+- Writes: `0x04` lighting (10 chunks), `0x09` palettes (37 chunks) and `0x02` per-key colors (37 chunks), split the same way as the official HUB does, with each chunk confirmed by the keyboard's echo. **Nothing else:** no key map (`0x01`) and no macros (`0x03`). The key map is only read (`0x41`, layer 0) to know which key each color lights.
 
-**Cable USB** (`258A:010C`, interfaz de fabricante FF00/1): *feature reports* 0x06 de 520 bytes. Cada orden es un SET seguido de un GET.
-- Lecturas: `0x82` identidad, `0x87` batería, `0x84` iluminación, `0x8A` paleta, `0x83` mapa de teclas y `0x86` colores por tecla.
-- Escrituras: `0x04` iluminación, `0x0A` paleta y `0x06` colores por tecla. **Nada más.**
+**USB cable** (`258A:010C`, vendor interface FF00/1): 520-byte 0x06 *feature reports*. Each command is a SET followed by a GET.
+- Reads: `0x82` identity, `0x87` battery, `0x84` lighting, `0x8A` palette, `0x83` key map and `0x86` per-key colors.
+- Writes: `0x04` lighting, `0x0A` palette and `0x06` per-key colors. **Nothing else.**
 
-El protocolo está documentado en [docs/protocolo-cable-hub.md](docs/protocolo-cable-hub.md), [docs/protocolo-receptor-escritura.md](docs/protocolo-receptor-escritura.md) y [docs/colores-por-tecla.md](docs/colores-por-tecla.md). Se dedujo leyendo el software oficial y comprobándolo con teclados reales.
+The protocol is documented in [docs/protocolo-cable-hub.md](docs/protocolo-cable-hub.md), [docs/protocolo-receptor-escritura.md](docs/protocolo-receptor-escritura.md) and [docs/colores-por-tecla.md](docs/colores-por-tecla.md) (in Spanish). It was worked out by reading the official software and checking it against real keyboards.
 
-### Seguridad: cómo evita estropear el teclado
+### Safety: how it avoids damaging the keyboard
 
-- **Puertas byte a byte:** `SafetyGate` (receptor) y `CableSafetyGate` (cable) solo dejan pasar tramas con una forma exacta y conocida. Cualquier otra se rechaza antes de llegar al teclado. No existe ninguna forma de escribir el mapa de teclas, macros ni firmware.
-- **Solo modelos identificados:** por cable o por el receptor, solo escribe en los modelos de la lista y solo después de identificarlos en esa misma conexión. Con los dos conectados, guarda por cable.
-- **Copia, escritura y relectura.** Así es un guardado con «Aplicar»:
+- **Byte-by-byte gates:** `SafetyGate` (receiver) and `CableSafetyGate` (cable) only let through frames with an exact, known shape. Any other is rejected before it reaches the keyboard. There is no way to write the key map, macros or firmware.
+- **Identified models only:** over the cable or the receiver, it only writes to the models in the list, and only after identifying them on that same connection. With both connected, it saves over the cable.
+- **Backup, write and read back.** This is what a save with "Apply" looks like:
 
 ```mermaid
 sequenceDiagram
-    participant U as Tú
+    participant U as You
     participant T as Tecla
-    participant K as Teclado
-    U->>T: Aplicar
-    T->>T: ¿estás escribiendo? Espera a que el teclado esté en reposo
-    T->>K: lee la iluminación, la paleta y los colores
-    K-->>T: bloques actuales
-    T->>T: guarda una copia en Backups/
-    T->>K: escribe solo lo que cambia
-    T->>K: vuelve a leer
-    K-->>T: bloques nuevos
-    T->>T: compara byte a byte
-    T-->>U: «Guardado y comprobado»
+    participant K as Keyboard
+    U->>T: Apply
+    T->>T: Are you typing? Wait for the keyboard to be idle
+    T->>K: read the lighting, the palette and the colors
+    K-->>T: current blocks
+    T->>T: save a copy in Backups/
+    T->>K: write only what changes
+    T->>K: read again
+    K-->>T: new blocks
+    T->>T: compare byte by byte
+    T-->>U: "Saved and verified"
 ```
 
-  Si algo no coincide, lo avisa y deja la copia; no restaura nada solo. Si no hay nada que cambiar, no envía nada.
-- **Por radio, trozo a trozo:** por el receptor, cada trozo de 14 bytes espera el eco del teclado. Si no llega, lo reenvía hasta 3 veces; si sigue sin llegar, para y avisa «no confirmado». Después espera medio segundo, vuelve a leer y compara. Mientras guarda, la vista previa se para y no se envía nada más por el receptor.
-- **Nunca mientras escribes:** espera a que el teclado esté en reposo antes de empezar un guardado. Bloq Mayús no cuenta como tecla pulsada.
-- **Sin red:** nada sale del Mac.
+  If anything doesn't match, it tells you and keeps the backup; it doesn't restore anything on its own. If there's nothing to change, it sends nothing.
+- **Wirelessly, chunk by chunk:** over the receiver, each 14-byte chunk waits for the keyboard's echo. If it doesn't arrive, it is resent up to 3 times; if it still doesn't arrive, Tecla stops and warns "not confirmed". Then it waits half a second, reads it back and compares. While saving, the preview stops and nothing else is sent over the receiver.
+- **Never while you type:** it waits for the keyboard to be idle before starting a save. Caps Lock doesn't count as a pressed key.
+- **No network:** nothing leaves the Mac.
 
-### Batería
+### Battery
 
-- Con el **receptor**, el % llega en vivo.
-- Por **cable**, el firmware deja el % y el estado de carga congelados en el valor del momento en que lo enchufas. Solo vuelve a medir si lo desenchufas y lo enchufas otra vez. Por eso:
-  - el tiempo de carga es una **cuenta atrás desde que enchufas**, con la velocidad de cada modelo: unos 4 min por cada 1 % en el F75 y unos 6 min en el F99 Pro;
-  - cada vez que lo vuelves a enchufar, Tecla aprende la velocidad real.
-- **El tiempo que queda** sale desde el principio con la duración del manual, ajustada a tus luces:
-  - F99 Pro: unas 53 h con luces y 400 h sin luces;
-  - F75: unas 17,5 h con luces y 266 h sin luces.
+- With the **receiver**, the percentage arrives live.
+- Over the **cable**, the firmware leaves the percentage and charging state frozen at the value from the moment you plug it in. It only measures again if you unplug it and plug it back in. That's why:
+  - the charging time is a **countdown from the moment you plug in**, using each model's speed: about 4 min per 1% on the F75 and about 6 min on the F99 Pro;
+  - each time you plug it in again, Tecla learns the real speed.
+- **The time remaining** shows up from the start using the manual's battery life, adjusted to your lights:
+  - F99 Pro: about 53 h with lights and 400 h without;
+  - F75: about 17.5 h with lights and 266 h without.
 
-  Cuando la batería baja al menos un 3 % en una hora, usa lo medido.
+  Once the battery drops by at least 3% in an hour, it uses what it has measured.
 
-### Pintar teclas
+### Painting keys
 
-El teclado guarda 126 colores, uno por **índice**, en tres planos (R, G y B, 378 bytes). Qué tecla es cada índice lo dice el propio teclado: Tecla lee su mapa de teclas (`0x83`) y traduce cada código HID a la tecla del dibujo.
+The keyboard stores 126 colors, one per **index**, in three planes (R, G and B, 378 bytes). Which key each index is, the keyboard itself says: Tecla reads its key map (`0x83`) and translates each HID code to the key in the drawing.
 
-- La fila de abajo se asigna **por posición**, porque el teclado tiene el orden de PC (Ctrl, Win, Alt) y el dibujo el de Mac (⌃ ⌥ ⌘).
-- La barra invertida se resuelve según la distribución, ANSI o ISO.
-- La distribución y las letras del dibujo salen de la configuración de teclado del Mac, y se pueden elegir a mano.
+- The bottom row is assigned **by position**, because the keyboard uses the PC order (Ctrl, Win, Alt) and the drawing the Mac one (⌃ ⌥ ⌘).
+- The backslash is resolved according to the layout, ANSI or ISO.
+- The layout and the letters in the drawing come from the Mac's keyboard settings, and can be chosen by hand.
 
-## Compilar
+## Build
 
 ```sh
 cd Tecla
-swift build                 # app, TeclaKit y la herramienta `tecla`
-swift test                  # pruebas
-./scripts/bundle-app.sh     # crea build/Tecla.app
+swift build                 # app, TeclaKit and the `tecla` tool
+swift test                  # tests
+./scripts/bundle-app.sh     # creates build/Tecla.app
 open build/Tecla.app
 ```
 
-`bundle-app.sh` firma con el requisito estable `designated => identifier "local.tecla.Tecla"`, así el permiso de Monitorización de entrada sobrevive a las recompilaciones. No firmes otros programas con ese identificador: heredarían el permiso.
+`bundle-app.sh` signs with the stable requirement `designated => identifier "local.tecla.Tecla"`, so the Input Monitoring permission survives rebuilds. Don't sign other programs with that identifier: they would inherit the permission.
 
-La herramienta de terminal:
+The terminal tool:
 
 ```
-tecla list               receptores y cables conectados (no abre nada)
-tecla listen [segundos]  imprime cada trama 0x13 que llega; no envía nada
-tecla detect             código de modelo y firmware
-tecla battery            batería
-tecla dump <bloque>      vuelca keymap, perKeyRGB, macros, lighting o palettes
-tecla backup             copia todos los bloques
+tecla list               connected receivers and cables (opens nothing)
+tecla listen [seconds]   prints every 0x13 frame that arrives; sends nothing
+tecla detect             model code and firmware
+tecla battery            battery
+tecla dump <block>       dumps keymap, perKeyRGB, macros, lighting or palettes
+tecla backup             copies all the blocks
 ```
 
-## Archivos que usa
+## Files it uses
 
-Todo está en `~/Library/Application Support/Tecla/`:
+Everything is in `~/Library/Application Support/Tecla/`:
 
-| Archivo | Qué es |
+| File | What it is |
 |---|---|
-| `Backups/` | Copias de la configuración; nunca se borran. |
-| `bateria.json` | Historial de batería por teclado y velocidades de carga aprendidas. |
-| `estado.txt` | Estado actual en texto, útil para diagnosticar. |
+| `Backups/` | Copies of the configuration; never deleted. |
+| `bateria.json` | Battery history per keyboard and learned charging speeds. |
+| `estado.txt` | Current state as text, useful for diagnosing. |
 
-Más detalles técnicos en [Tecla/README.md](Tecla/README.md).
+More technical details in [Tecla/README.md](Tecla/README.md).
 
-## Licencia
+## License
 
 [MIT](LICENSE).

@@ -11,24 +11,31 @@ enum StatusFile {
         .appendingPathComponent("estado.txt")
 
     static func text(for model: AppModel) -> String {
+        let lighting = model.savedLighting.map {
+            tr("%1$@ (%2$ld), brillo %3$ld, velocidad %4$ld", LightingSummary.name(for: $0.effect), $0.effect,
+               $0.brightness, $0.speed)
+        }
         var lines = [
-            "Estado: \(StatusFormatter.detail(model.state, battery: model.currentBattery))",
-            "Batería: \(StatusFormatter.batteryText(model.currentBattery, estimate: model.batteryEstimate, now: model.batteryClock))",
-            "Modelo: \(model.currentIdentity.map { "\($0.code.hex) · firmware \(firmware($0))" } ?? "—")",
-            "Cable: \(cable(model))",
-            "Luces: \(model.savedLighting.map { "\($0.effectName) (\($0.effect)), brillo \($0.brightness), velocidad \($0.speed)" } ?? "—")",
-            "Colores por tecla: \(model.savePerKey.map { "\($0.litIndices.count) de \(PerKeyColors.count) encendidas" } ?? "—")",
-            "Mapa de teclas: \(model.saveKeymapNote ?? "—")",
-            "Guardar en el teclado: \(saveLink(model))",
-            "Último guardado: \(model.lastSave ?? "—")",
+            tr("Estado: %@", StatusFormatter.detail(model.state, battery: model.currentBattery)),
+            tr("Batería: %@", StatusFormatter.batteryText(model.currentBattery, estimate: model.batteryEstimate,
+                                                          now: model.batteryClock)),
+            tr("Modelo: %@", model.currentIdentity.map { tr("%@ · firmware %@", $0.code.hex, firmware($0)) } ?? "—"),
+            tr("Cable: %@", cable(model)),
+            tr("Luces: %@", lighting ?? "—"),
+            tr("Colores por tecla: %@", model.savePerKey.map {
+                tr("%ld de %ld encendidas", $0.litIndices.count, PerKeyColors.count)
+            } ?? "—"),
+            tr("Mapa de teclas: %@", model.saveKeymapNote ?? "—"),
+            tr("Guardar en el teclado: %@", saveLink(model)),
+            tr("Último guardado: %@", model.lastSave ?? "—"),
         ]
-        if let message = model.message { lines.append("Aviso: \(message)") }
-        if let message = model.cableMessage { lines.append("Aviso del cable: \(message)") }
+        if let message = model.message { lines.append(tr("Aviso: %@", message)) }
+        if let message = model.cableMessage { lines.append(tr("Aviso del cable: %@", message)) }
         if !model.recognizedKeyboards.isEmpty {
-            lines.append("Reconocidos: \(model.recognizedKeyboards.map(\.name).joined(separator: ", "))")
+            lines.append(tr("Reconocidos: %@", model.recognizedKeyboards.map(\.name).joined(separator: ", ")))
         }
         lines.append("")
-        lines.append("Últimas tramas:")
+        lines.append(tr("Últimas tramas:"))
         lines.append(contentsOf: model.diagnostics.suffix(30))
         return lines.joined(separator: "\n") + "\n"
     }
@@ -41,8 +48,8 @@ enum StatusFile {
     /// «por cable», «por el receptor» or «—», and whether «Aplicar» is ready.
     private static func saveLink(_ model: AppModel) -> String {
         let link = switch model.saveLink {
-        case .cable?: "por cable"
-        case .receiver?: "por el receptor"
+        case .cable?: tr("por cable")
+        case .receiver?: tr("por el receptor")
         case nil: "—"
         }
         return model.saveAvailability.note(via: model.saveLink ?? .cable).map { "\(link) (\($0))" } ?? link
@@ -51,8 +58,8 @@ enum StatusFile {
     /// «03 00 00 00 01 58 (AULA F99 Pro)», «conectado, sin identificar» or «—».
     private static func cable(_ model: AppModel) -> String {
         guard !model.cableInterfaces.isEmpty else { return "—" }
-        guard let identity = model.cableIdentity else { return "conectado, sin identificar" }
-        return "\(identity.code.hex) (\(model.cableModel?.displayName ?? "modelo desconocido"))"
+        guard let identity = model.cableIdentity else { return tr("conectado, sin identificar") }
+        return "\(identity.code.hex) (\(model.cableModel?.displayName ?? tr("modelo desconocido")))"
     }
 
     static func write(_ text: String) {

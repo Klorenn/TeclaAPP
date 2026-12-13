@@ -140,7 +140,7 @@ public final class ReceiverConnection {
                             beforeSending: @MainActor () async -> Void) async -> CableSaveOutcome? {
         guard perKeySaveAvailability == .ready else { return nil }
         let link = link
-        return await save("Colores por tecla", beforeSending) {
+        return await save(tr("Colores por tecla"), beforeSending) {
             try await link.applyPerKey(colors, ensureCustomMode: true)
         }
     }
@@ -158,8 +158,8 @@ public final class ReceiverConnection {
         do {
             let receipt = try await write()
             if !closed { remember(receipt.lighting) }
-            let text = receipt.wroteAnything ? "Guardado por el receptor y comprobado" : "Ya estaba así; no se envió nada"
-            let backup = receipt.backup.map { " · copia previa \($0.lastPathComponent)" } ?? ""
+            let text = receipt.wroteAnything ? tr("Guardado por el receptor y comprobado") : tr("Ya estaba así; no se envió nada")
+            let backup = receipt.backup.map { " · " + tr("copia previa %@", $0.lastPathComponent) } ?? ""
             outcome = CableSaveOutcome(text: text, isError: false, summary: prefix + text + backup)
         } catch {
             if case ReceiverSaveError.writeNotConfirmed(_, _, let reread) = error, !closed {

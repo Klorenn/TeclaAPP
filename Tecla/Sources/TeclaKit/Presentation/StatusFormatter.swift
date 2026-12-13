@@ -20,29 +20,35 @@ public enum StatusFormatter {
     /// «88 %», or «—». While charging, the menu bar adds `bolt.fill` next to it.
     public static func menuTitle(_ b: BatteryStatus?) -> String {
         guard let b else { return "—" }
-        return "\(b.percent) %"
+        return percent(b.percent)
+    }
+
+    /// «88 %» in Spanish, «88%» in English…
+    public static func percent(_ value: Int) -> String {
+        tr("%ld %%", value)
     }
 
     public static func detail(_ s: KeyboardState, battery: BatteryStatus?) -> String {
         switch s {
-        case .noPermission: return "Falta permiso de Monitorización de entrada"
-        case .noReceiver: return "Sin receptor"
-        case .connecting: return "Receptor conectado · buscando el teclado…"
-        case .keyboardAsleep: return "Teclado dormido o apagado"
+        case .noPermission: return tr("Falta permiso de Monitorización de entrada")
+        case .noReceiver: return tr("Sin receptor")
+        case .connecting: return tr("Receptor conectado · buscando el teclado…")
+        case .keyboardAsleep: return tr("Teclado dormido o apagado")
         case .connected(let model):
-            return "\(model.displayName) · receptor 2.4G" + batteryText(battery)
-        case .unknownModel(let code): return "Modelo desconocido (solo lectura) · código \(code.hex)"
+            return ([tr("%@ · receptor 2.4G", model.displayName)] + batteryParts(battery)).joined(separator: " · ")
+        case .unknownModel(let code): return tr("Modelo desconocido (solo lectura) · código %@", code.hex)
         case .cable(let model):
-            return "Conectado por cable" + (model.map { " · \($0.displayName)" } ?? "") + batteryText(battery)
+            return ([tr("Conectado por cable")] + [model?.displayName].compactMap { $0 } + batteryParts(battery))
+                .joined(separator: " · ")
         case .recognized(let name, _):
-            return "\(name) · reconocido · Tecla aún no puede configurarlo"
+            return tr("%@ · reconocido · Tecla aún no puede configurarlo", name)
         }
     }
 
-    /// « · 87 %», plus « · cargando»; empty without a reading.
-    private static func batteryText(_ b: BatteryStatus?) -> String {
-        guard let b else { return "" }
-        return " · \(b.percent) %" + (b.isCharging ? " · cargando" : "")
+    /// «87 %», plus «cargando»; nothing without a reading.
+    private static func batteryParts(_ b: BatteryStatus?) -> [String] {
+        guard let b else { return [] }
+        return [percent(b.percent)] + (b.isCharging ? [tr("cargando")] : [])
     }
 
     // MARK: - Battery estimate
@@ -55,24 +61,25 @@ public enum StatusFormatter {
     /// minutos», «unas 5 horas».
     public static func duration(_ seconds: TimeInterval, spoken: Bool = false) -> String {
         let seconds = max(0, seconds)
-        if seconds > maxDuration { return "más de 30 días" }
+        if seconds > maxDuration { return tr("más de 30 días") }
         let minutes = max(5, Int((seconds / 300).rounded()) * 5)
-        if minutes < 120 { return "unos \(minutes) \(spoken ? "minutos" : "min")" }
+        if minutes < 120 { return spoken ? tr("unos %ld minutos", minutes) : tr("unos %ld min", minutes) }
         let hours = Int((seconds / 3600).rounded())
-        if hours < 48 { return "unas \(hours) \(spoken ? "horas" : "h")" }
-        return "unos \(max(2, Int((seconds / 86_400).rounded()))) días"
+        if hours < 48 { return spoken ? tr("unas %ld horas", hours) : tr("unas %ld h", hours) }
+        return tr("unos %ld días", max(2, Int((seconds / 86_400).rounded())))
     }
 
     /// A nominal time left (`DischargeModel`): «menos de 1 h» (spoken «menos de 1 hora») under
     /// an hour, 0 included, since minutes would be false precision; `duration` from there.
     static func approxDuration(_ seconds: TimeInterval, spoken: Bool = false) -> String {
-        seconds < 3600 ? "menos de 1 \(spoken ? "hora" : "h")" : duration(seconds, spoken: spoken)
+        guard seconds < 3600 else { return duration(seconds, spoken: spoken) }
+        return spoken ? tr("menos de 1 hora") : tr("menos de 1 h")
     }
 
     /// «9 min» under an hour, «1 h 10 min» from there: whole minutes, rounded down.
     public static func hoursAndMinutes(_ seconds: TimeInterval) -> String {
         let minutes = max(0, Int(seconds / 60))
-        return minutes < 60 ? "\(minutes) min" : "\(minutes / 60) h \(minutes % 60) min"
+        return minutes < 60 ? tr("%ld min", minutes) : tr("%ld h %ld min", minutes / 60, minutes % 60)
     }
 
     /// For `estado.txt`: «88 % · cargando · lleno en unos 40 min», «100 % · cargado»,
@@ -84,10 +91,11 @@ public enum StatusFormatter {
     public static func batteryText(_ b: BatteryStatus?, estimate: BatteryEstimate?, now: Date = Date()) -> String {
         guard let b else { return "—" }
         if b.isCharging, !isFull(b, estimate: estimate), case .chargingNoProgress(let since)? = estimate {
-            return "\(b.percent) % · cargando desde hace \(hoursAndMinutes(now.timeIntervalSince(since)))"
-                + "; el teclado no actualiza el % hasta volver a enchufar el cable"
+            return percent(b.percent) + " · "
+                + tr("cargando desde hace %@; el teclado no actualiza el %% hasta volver a enchufar el cable",
+                     hoursAndMinutes(now.timeIntervalSince(since)))
         }
-        return "\(b.percent) % · " + lowercasedFirst(line(b, estimate: estimate, now: now))
+        return percent(b.percent) + " · " + lowercasedFirst(line(b, estimate: estimate, now: now))
     }
 
     /// The line under the percentage (settings header and menu): «Cargando · lleno en unos
@@ -104,40 +112,44 @@ public enum StatusFormatter {
     /// «Batería 88 %, quedan unos 3 días».
     public static func batteryAccessibilityLabel(_ b: BatteryStatus, estimate: BatteryEstimate?,
                                                  now: Date = Date()) -> String {
-        let head = "Batería \(b.percent) %"
-        if isFull(b, estimate: estimate) { return head + ", cargada" }
+        let p = b.percent
+        if isFull(b, estimate: estimate) { return tr("Batería %ld %%, cargada", p) }
         switch (b.isCharging, estimate) {
-        case (true, .timeToFull(let t)?): return head + ", cargando, lleno en \(duration(t, spoken: true))"
+        case (true, .timeToFull(let t)?): return tr("Batería %ld %%, cargando, lleno en %@", p, duration(t, spoken: true))
         case (true, .chargingUntil(let end)?):
-            guard let left = countdown(to: end, now: now) else { return head + ", cargando, ya debería estar lleno" }
-            return head + ", cargando, lleno en \(left), aproximadamente"
+            guard let left = countdown(to: end, now: now) else { return tr("Batería %ld %%, cargando, ya debería estar lleno", p) }
+            return tr("Batería %ld %%, cargando, lleno en %@, aproximadamente", p, left)
         case (true, .chargingNoProgress(let since)?):
-            return head + ", cargando desde hace \(hoursAndMinutes(now.timeIntervalSince(since)))"
-                + "; el teclado no actualiza el % hasta volver a enchufar el cable"
-        case (true, _): return head + ", cargando"
-        case (false, .timeLeft(let t)?): return head + ", quedan \(duration(t, spoken: true))"
-        case (false, .timeLeftApprox(let t)?): return head + ", quedan \(approxDuration(t, spoken: true)), aproximadamente"
-        case (false, _): return head
+            return tr("Batería %ld %%, cargando desde hace %@; el teclado no actualiza el %% hasta volver a enchufar el cable",
+                      p, hoursAndMinutes(now.timeIntervalSince(since)))
+        case (true, _): return tr("Batería %ld %%, cargando", p)
+        case (false, .timeLeft(let t)?): return tr("Batería %ld %%, quedan %@", p, duration(t, spoken: true))
+        case (false, .timeLeftApprox(let t)?):
+            return tr("Batería %ld %%, quedan %@, aproximadamente", p, approxDuration(t, spoken: true))
+        case (false, _): return tr("Batería %ld %%", p)
         }
     }
 
+    /// Starts with a capital where the language has them («About 3 days remaining»).
     private static func line(_ b: BatteryStatus, estimate: BatteryEstimate?, now: Date) -> String {
-        if isFull(b, estimate: estimate) { return "Cargado" }
-        switch (b.isCharging, estimate) {
-        case (true, .timeToFull(let t)?): return "Cargando · lleno en \(duration(t))"
+        if isFull(b, estimate: estimate) { return tr("Cargado") }
+        let text: String = switch (b.isCharging, estimate) {
+        case (true, .timeToFull(let t)?): tr("Cargando · lleno en %@", duration(t))
         case (true, .chargingUntil(let end)?):
-            guard let left = countdown(to: end, now: now) else {
-                return "Cargando · ya debería estar lleno; desenchufa y vuelve a enchufar el cable para comprobarlo"
+            if let left = countdown(to: end, now: now) {
+                tr("Cargando · lleno en %@ (aprox.)", left)
+            } else {
+                tr("Cargando · ya debería estar lleno; desenchufa y vuelve a enchufar el cable para comprobarlo")
             }
-            return "Cargando · lleno en \(left) (aprox.)"
         case (true, .chargingNoProgress(let since)?):
-            return "Cargando desde hace \(hoursAndMinutes(now.timeIntervalSince(since)))"
-                + " · para ver el % real, desenchufa y vuelve a enchufar el cable"
-        case (true, _): return "Cargando · calculando cuánto falta…"
-        case (false, .timeLeft(let t)?): return "Quedan \(duration(t))"
-        case (false, .timeLeftApprox(let t)?): return "Quedan \(approxDuration(t)) (aprox.)"
-        case (false, _): return "Calculando cuánto queda…"
+            tr("Cargando desde hace %@ · para ver el %% real, desenchufa y vuelve a enchufar el cable",
+               hoursAndMinutes(now.timeIntervalSince(since)))
+        case (true, _): tr("Cargando · calculando cuánto falta…")
+        case (false, .timeLeft(let t)?): tr("Quedan %@", duration(t))
+        case (false, .timeLeftApprox(let t)?): tr("Quedan %@ (aprox.)", approxDuration(t))
+        case (false, _): tr("Calculando cuánto queda…")
         }
+        return uppercasedFirst(text)
     }
 
     /// «unos 25 min», «unos 1 h 12 min», «1 min»: the whole minutes left, rounded up, so it
@@ -146,7 +158,7 @@ public enum StatusFormatter {
         let left = end.timeIntervalSince(now)
         guard left > 0 else { return nil }
         let minutes = Int((left / 60).rounded(.up))
-        return minutes == 1 ? "1 min" : "unos " + hoursAndMinutes(Double(minutes) * 60)
+        return minutes == 1 ? hoursAndMinutes(60) : tr("unos %@", hoursAndMinutes(Double(minutes) * 60))
     }
 
     /// The reading's own flag, 100 % while charging, or the estimate saying so while charging.
@@ -157,5 +169,10 @@ public enum StatusFormatter {
     private static func lowercasedFirst(_ text: String) -> String {
         guard let first = text.first else { return text }
         return first.lowercased() + text.dropFirst()
+    }
+
+    private static func uppercasedFirst(_ text: String) -> String {
+        guard let first = text.first else { return text }
+        return first.uppercased() + text.dropFirst()
     }
 }

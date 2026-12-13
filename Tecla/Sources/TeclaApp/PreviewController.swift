@@ -35,7 +35,7 @@ final class PreviewController {
         self.color = color
         guard !isActive else { return }
         guard let session = connectedSession() else {
-            note = "La vista previa necesita el teclado conectado por el receptor."
+            note = tr("La vista previa necesita el teclado conectado por el receptor.")
             return
         }
         isActive = true
@@ -66,7 +66,7 @@ final class PreviewController {
     func connectionChanged() {
         guard isActive else { return }
         stop()
-        note = "La vista previa se detuvo porque cambió la conexión."
+        note = tr("La vista previa se detuvo porque cambió la conexión.")
     }
 
     private func loop(_ session: KeyboardSession, _ current: Int) async {
@@ -75,7 +75,7 @@ final class PreviewController {
         var tick = clock.now
         while isRunning(current) {
             guard connectedSession() === session else {
-                return end(current, note: "La vista previa se detuvo porque cambió la conexión.")
+                return end(current, note: tr("La vista previa se detuvo porque cambió la conexión."))
             }
             let (red, green, blue) = color
             do {
@@ -88,7 +88,7 @@ final class PreviewController {
             // Next whole tick after now: ticks missed while the send waited are skipped.
             repeat { tick += Self.interval } while tick <= clock.now
             guard tick < deadline else {
-                return end(current, note: "La vista previa se apagó sola a los 60 s.")
+                return end(current, note: tr("La vista previa se apagó sola a los 60 s."))
             }
             do { try await clock.sleep(until: tick) } catch { return }
         }

@@ -262,7 +262,7 @@ final class AppModel {
         if !outcome.isError, current { confirmedSaves += 1 }
         saveResult = outcome.text
         saveResultIsError = outcome.isError
-        lastSave = "\(Self.timestamp()) · \(link == .cable ? "por cable" : "por el receptor") · \(outcome.summary)"
+        lastSave = "\(Self.timestamp()) · \(link == .cable ? tr("por cable") : tr("por el receptor")) · \(outcome.summary)"
     }
 
     private static func timestamp() -> String {

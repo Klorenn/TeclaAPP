@@ -75,9 +75,9 @@ final class KeyLabels {
         switch choice {
         case .auto:
             let shape = detectedPhysical == .iso ? "ISO" : "ANSI"
-            return "Automática (detectada: " + [shape, inputSourceName].compactMap { $0 }.joined(separator: ", ") + ")"
-        case .ansi: return "Inglés (US)"
-        case .iso: return "Español (ISO)"
+            return tr("Automática (detectada: %@)", [shape, inputSourceName].compactMap { $0 }.joined(separator: ", "))
+        case .ansi: return tr("Inglés (US)")
+        case .iso: return tr("Español (ISO)")
         }
     }
 

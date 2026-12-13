@@ -8,23 +8,23 @@ struct KeyboardInfoView: View {
 
     var body: some View {
         Form {
-            Section("Teclado") {
-                LabeledContent("Modelo", value: modelName)
-                LabeledContent("Código") { Text(model.currentIdentity?.code.hex ?? "—").textSelection(.enabled) }
-                LabeledContent("Firmware") { Text(firmware).textSelection(.enabled) }
-                LabeledContent("Conexión", value: connection)
-                LabeledContent("Modo de iluminación actual", value: lighting)
+            Section(tr("Teclado")) {
+                LabeledContent(tr("Modelo"), value: modelName)
+                LabeledContent(tr("Código")) { Text(model.currentIdentity?.code.hex ?? "—").textSelection(.enabled) }
+                LabeledContent(tr("Firmware")) { Text(firmware).textSelection(.enabled) }
+                LabeledContent(tr("Conexión"), value: connection)
+                LabeledContent(tr("Modo de iluminación actual"), value: lighting)
             }
             Section {
-                Picker("Distribución de teclas", selection: $keyLabels.choice) {
+                Picker(tr("Distribución de teclas"), selection: $keyLabels.choice) {
                     ForEach(LayoutChoice.allCases) { choice in
                         Text(keyLabels.title(for: choice)).tag(choice)
                     }
                 }
             } header: {
-                Text("Dibujo")
+                Text(tr("Dibujo"))
             } footer: {
-                Text("Solo cambia el dibujo de esta ventana; no se envía nada al teclado.")
+                Text(tr("Solo cambia el dibujo de esta ventana; no se envía nada al teclado."))
                     .foregroundStyle(.secondary)
             }
         }
@@ -35,7 +35,7 @@ struct KeyboardInfoView: View {
         switch model.state {
         case .connected(let keyboard): keyboard.displayName
         case .cable(let keyboard?): keyboard.displayName
-        case .unknownModel: "Desconocido"
+        case .unknownModel: tr("Desconocido")
         case .recognized(let name, _): name
         default: "—"
         }
@@ -49,18 +49,20 @@ struct KeyboardInfoView: View {
 
     private var connection: String {
         switch model.state {
-        case .connected, .unknownModel: "Receptor 2.4G"
-        case .connecting: "Receptor 2.4G · buscando el teclado…"
-        case .keyboardAsleep: "Receptor 2.4G · teclado dormido o apagado"
-        case .cable: "Cable USB"
-        case .noReceiver: "Sin receptor"
-        case .noPermission: "Sin permiso de Monitorización de entrada"
-        case .recognized(_, let wireless): (wireless ? "Receptor inalámbrico" : "Cable USB") + " · solo reconocido"
+        case .connected, .unknownModel: tr("Receptor 2.4G")
+        case .connecting: tr("Receptor 2.4G · buscando el teclado…")
+        case .keyboardAsleep: tr("Receptor 2.4G · teclado dormido o apagado")
+        case .cable: tr("Cable USB")
+        case .noReceiver: tr("Sin receptor")
+        case .noPermission: tr("Sin permiso de Monitorización de entrada")
+        case .recognized(_, let wireless):
+            wireless ? tr("Receptor inalámbrico · solo reconocido") : tr("Cable USB · solo reconocido")
         }
     }
 
     private var lighting: String {
         guard let lighting = model.savedLighting else { return "—" }
-        return "\(lighting.effectName) · brillo \(lighting.brightness) · velocidad \(lighting.speed)"
+        return tr("%@ · brillo %ld · velocidad %ld", LightingSummary.name(for: lighting.effect), lighting.brightness,
+                  lighting.speed)
     }
 }

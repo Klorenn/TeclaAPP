@@ -125,7 +125,7 @@ public enum AulaCatalog {
             name = device.displayName
             wireless = device.wireless
         case .ambiguous(let devices):
-            name = "Teclado AULA (\(hex(vid)):\(hex(pid)))"
+            name = tr("Teclado AULA (%@:%@)", hex(vid), hex(pid))
             wireless = devices.allSatisfy(\.wireless)
         case .unknown:
             return nil

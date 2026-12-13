@@ -32,15 +32,15 @@ public enum CableSaveAvailability: Equatable, Sendable {
     public func note(via link: SaveLink) -> String? {
         switch (self, link) {
         case (.ready, _): nil
-        case (.saving, _): "Guardando en el teclado…"
-        case (.needsCable, _): "Conecta el cable para guardar en el teclado"
-        case (.needsKeyboard, _): "Conecta el teclado por cable o por el receptor para guardar"
-        case (.identifying, .cable): "Identificando el teclado por el cable…"
-        case (.identifying, .receiver): "Identificando el teclado por el receptor…"
-        case (.reading, .cable): "Leyendo la iluminación del teclado por el cable…"
-        case (.reading, .receiver): "Leyendo la iluminación del teclado por el receptor…"
-        case (.unsupported, .cable): "Este modelo no admite guardar la iluminación por cable"
-        case (.unsupported, .receiver): "Este modelo no admite guardar la iluminación por el receptor"
+        case (.saving, _): tr("Guardando en el teclado…")
+        case (.needsCable, _): tr("Conecta el cable para guardar en el teclado")
+        case (.needsKeyboard, _): tr("Conecta el teclado por cable o por el receptor para guardar")
+        case (.identifying, .cable): tr("Identificando el teclado por el cable…")
+        case (.identifying, .receiver): tr("Identificando el teclado por el receptor…")
+        case (.reading, .cable): tr("Leyendo la iluminación del teclado por el cable…")
+        case (.reading, .receiver): tr("Leyendo la iluminación del teclado por el receptor…")
+        case (.unsupported, .cable): tr("Este modelo no admite guardar la iluminación por cable")
+        case (.unsupported, .receiver): tr("Este modelo no admite guardar la iluminación por el receptor")
         }
     }
 }
@@ -163,7 +163,7 @@ public final class CableConnection {
                             beforeSending: @MainActor () async -> Void) async -> CableSaveOutcome? {
         guard perKeySaveAvailability == .ready else { return nil }
         let link = link
-        return await save("Colores por tecla", forgetsPerKey: true, beforeSending) {
+        return await save(tr("Colores por tecla"), forgetsPerKey: true, beforeSending) {
             try await link.applyPerKey(colors, ensureCustomMode: true)
         }
     }
@@ -182,7 +182,7 @@ public final class CableConnection {
             guard !closed else { return }
             self.identity = identity
             message = ModelCatalog.model(for: identity.code) == nil
-                ? "Modelo desconocido por cable · código \(identity.code.hex)" : nil
+                ? tr("Modelo desconocido por cable · código %@", identity.code.hex) : nil
         } catch CableError.userTyping {
             // Tried again on the next round, without a message.
         } catch {
@@ -263,8 +263,8 @@ public final class CableConnection {
                 lighting = LightingSummary.parse(receipt.lighting.block, palette: receipt.lighting.palette)
                 if forgetsPerKey, let colors = receipt.perKey { perKey = colors }
             }
-            let text = receipt.wroteAnything ? "Guardado y comprobado" : "Ya estaba así; no se envió nada"
-            let backup = receipt.backup.map { " · copia previa \($0.lastPathComponent)" } ?? ""
+            let text = receipt.wroteAnything ? tr("Guardado y comprobado") : tr("Ya estaba así; no se envió nada")
+            let backup = receipt.backup.map { " · " + tr("copia previa %@", $0.lastPathComponent) } ?? ""
             return CableSaveOutcome(text: text, isError: false, summary: prefix + text + backup)
         } catch {
             if case CableError.writeNotConfirmed = error, !closed {

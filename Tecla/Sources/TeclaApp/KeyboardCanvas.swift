@@ -51,7 +51,7 @@ struct KeyboardCanvas: View {
             including: painting == nil ? .subviews : .all)
         .task(id: pressesEnd) { await clearPresses() }
         .accessibilityElement()
-        .accessibilityLabel("Dibujo del teclado")
+        .accessibilityLabel(tr("Dibujo del teclado"))
         .accessibilityAddTraits(.isImage)
     }
 
@@ -290,7 +290,7 @@ private struct KeyboardPainter {
                          with: .color(side.color))
             context.fill(geometry.shape(of: key, left: 0.12, top: 0.08, right: 0.12, bottom: 0.17, radius: 0.1),
                          with: .color(face.color))
-            guard let size = Self.legendSize(key.label) else { continue }
+            guard let size = Self.legendSize(key) else { continue }
             let legend = lit
                 ? Palette.legendDark.mixed(with: led.hue.mixed(with: .white, by: 0.3), by: led.peak > 0 ? 0.3 + 0.7 * led.peak : 0)
                 : Palette.legendPlain
@@ -320,10 +320,10 @@ private struct KeyboardPainter {
             multicolor: lighting.multicolor)
     }
 
-    /// Legend size in key units; `nil` for the space bar, which has none.
-    private static func legendSize(_ label: String) -> CGFloat? {
-        guard label != "Espacio" else { return nil }
-        return switch label.count {
+    /// Legend size in key units; `nil` for the space bar (`kVK_Space`), which has none.
+    private static func legendSize(_ key: KeyCap) -> CGFloat? {
+        guard key.keyCode != 0x31 else { return nil }
+        return switch key.label.count {
         case 1: 0.34
         case 2...3: 0.22
         default: 0.19

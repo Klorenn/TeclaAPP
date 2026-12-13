@@ -32,15 +32,10 @@ enum Command: Equatable {
         }
     }
 
-    static let usage = """
-        Uso: tecla <orden>
-          list               receptores y cables conectados (no abre nada)
-          listen [segundos]  imprime cada trama 0x13 que llega (30 s por defecto); no envía nada
-          detect             código de modelo y firmware (envía 0x05)
-          battery            batería (0x05 y 0x4A; si no contesta, espera avisos 0x0A 10 s)
-          dump <bloque>      vuelca un bloque: keymap, perKeyRGB, macros, lighting o palettes
-          backup             copia todos los bloques en ~/Library/Application Support/Tecla/Backups
-        """
+    /// One text, so each language aligns its own columns.
+    static var usage: String {
+        tr("Uso: tecla <orden>\n  list               receptores y cables conectados (no abre nada)\n  listen [segundos]  imprime cada trama 0x13 que llega (30 s por defecto); no envía nada\n  detect             código de modelo y firmware (envía 0x05)\n  battery            batería (0x05 y 0x4A; si no contesta, espera avisos 0x0A 10 s)\n  dump <bloque>      vuelca un bloque: keymap, perKeyRGB, macros, lighting o palettes\n  backup             copia todos los bloques en ~/Library/Application Support/Tecla/Backups")
+    }
 }
 
 enum CLIError: Error {
@@ -50,7 +45,9 @@ enum CLIError: Error {
 }
 
 enum CLI {
-    static let permissionMessage = "Falta permiso de Monitorización de entrada para la app desde la que ejecutas tecla (Terminal o Claude): Ajustes del Sistema → Privacidad y seguridad → Monitorización de entrada"
+    static var permissionMessage: String {
+        tr("Falta permiso de Monitorización de entrada para la app desde la que ejecutas tecla (Terminal o Claude): Ajustes del Sistema → Privacidad y seguridad → Monitorización de entrada")
+    }
 
     static func run(_ command: Command) async throws {
         if command == .list { return list() }
@@ -70,18 +67,18 @@ enum CLI {
 
     static func list() {
         let devices = IOKitDeviceMonitor.listMatching()
-        if devices.isEmpty { note("No hay ningún receptor 3554:FA09 ni cable 258A:010C conectado.") }
+        if devices.isEmpty { note(tr("No hay ningún receptor 3554:FA09 ni cable 258A:010C conectado.")) }
         devices.forEach { output($0.description) }
     }
 
     static func listen(_ session: KeyboardSession, seconds: Int) async throws {
-        note("Escuchando el receptor \(seconds) s. No se envía nada.")
+        note(tr("Escuchando el receptor %ld s. No se envía nada.", seconds))
         let receiverGone = await withTaskGroup(of: Bool.self) { group in
             group.addTask {
                 for await event in session.events {
                     switch event {
                     case .frame(let bytes): output(hex(bytes))
-                    case .sent(let bytes): output("enviado: " + hex(bytes))
+                    case .sent(let bytes): output(tr("enviado: %@", hex(bytes)))
                     case .battery: break
                     }
                 }
@@ -100,22 +97,22 @@ enum CLI {
 
     static func detect(_ session: KeyboardSession) async throws {
         let identity = try await session.identify()
-        output("Código: \(identity.code.hex)")
-        output("Modelo: \(ModelCatalog.model(for: identity.code)?.displayName ?? "desconocido")")
-        output("Firmware: \(hex(identity.firmware))")
+        output(tr("Código: %@", identity.code.hex))
+        output(tr("Modelo: %@", ModelCatalog.model(for: identity.code)?.displayName ?? tr("desconocido")))
+        output(tr("Firmware: %@", hex(identity.firmware)))
     }
 
     static func battery(_ session: KeyboardSession) async throws {
         try await identifyKnownModel(session)
         do {
             let status = try await session.readBattery()
-            output("Batería: \(describe(status)) (respuesta a 0x4A)")
+            output(tr("Batería: %@ (respuesta a 0x4A)", describe(status)))
         } catch SessionError.noResponse {
-            note("El teclado no contesta a 0x4A; espero avisos de batería (0x0A) durante 10 s.")
+            note(tr("El teclado no contesta a 0x4A; espero avisos de batería (0x0A) durante 10 s."))
             guard let status = await firstBatteryNotice(session, within: .seconds(10)) else {
                 throw CLIError.noBatteryNotice
             }
-            output("Batería: \(describe(status)) (aviso 0x0A)")
+            output(tr("Batería: %@ (aviso 0x0A)", describe(status)))
         }
     }
 
@@ -129,9 +126,10 @@ enum CLI {
         }
         if block == .lighting {
             if let summary = LightingSummary.parse(data) {
-                output("Efecto \(summary.effect) (\(summary.effectName)) · Brillo \(summary.brightness) · Velocidad \(summary.speed)")
+                output(tr("Efecto %1$ld (%2$@) · Brillo %3$ld · Velocidad %4$ld", summary.effect, summary.effectName,
+                          summary.brightness, summary.speed))
             } else {
-                output("El bloque no tiene el formato esperado (128 bytes con el marcador FF FF o FF F0).")
+                output(tr("El bloque no tiene el formato esperado (128 bytes con el marcador FF FF o FF F0)."))
             }
         }
     }
@@ -144,13 +142,13 @@ enum CLI {
         ]
         var blocks: [String: [UInt8]] = [:]
         for read in reads {
-            note("Leyendo \(read.key)…")
+            note(tr("Leyendo %@…", read.key))
             blocks[read.key] = try await session.readBlock(read.block, layer: read.layer)
         }
         let folder = try BackupStore(root: BackupStore.defaultRoot).save(
             identity: identity, model: model, blocks: blocks,
             lighting: blocks["lighting"].flatMap { LightingSummary.parse($0, palette: blocks["palettes"]) }, date: Date())
-        output("Copia guardada en \(folder.path)")
+        output(tr("Copia guardada en %@", folder.path))
     }
 
     // MARK: - Receiver
@@ -185,7 +183,7 @@ enum CLI {
         }
         switch found {
         case .connected(let info, .receiver(let transport)?)?:
-            note("Receptor: \(info)")
+            note(tr("Receptor: %@", info.description))
             return transport
         case .openFailed(_, let error)?:
             throw error
@@ -200,7 +198,7 @@ enum CLI {
     static func identifyKnownModel(_ session: KeyboardSession) async throws -> (Identity, KeyboardModel) {
         let identity = try await session.identify()
         guard let model = ModelCatalog.model(for: identity.code) else { throw CLIError.unknownModel(identity.code) }
-        note("Modelo: \(model.displayName)")
+        note(tr("Modelo: %@", model.displayName))
         return (identity, model)
     }
 
@@ -228,12 +226,12 @@ enum CLI {
         switch error {
         case CLIError.noReceiver(let cableConnected):
             cableConnected
-                ? "Solo está conectado el cable (258A:010C). Esta versión de tecla habla solo con el receptor 2.4G."
-                : "No encuentro el receptor 2.4G (3554:FA09). ¿Está enchufado?"
+                ? tr("Solo está conectado el cable (258A:010C). Esta versión de tecla habla solo con el receptor 2.4G.")
+                : tr("No encuentro el receptor 2.4G (3554:FA09). ¿Está enchufado?")
         case CLIError.unknownModel(let code):
-            "Modelo desconocido (código \(code.hex)): por seguridad solo se permite identificarlo."
+            tr("Modelo desconocido (código %@): por seguridad solo se permite identificarlo.", code.hex)
         case CLIError.noBatteryNotice:
-            "No llegó ningún aviso de batería en 10 s."
+            tr("No llegó ningún aviso de batería en 10 s.")
         case let error as IOKitError where error == .notPermitted:
             permissionMessage
         default:
@@ -242,7 +240,7 @@ enum CLI {
     }
 
     static func describe(_ status: BatteryStatus) -> String {
-        "\(status.percent) %" + (status.isCharging ? ", cargando" : "")
+        status.isCharging ? tr("%@, cargando", StatusFormatter.percent(status.percent)) : StatusFormatter.percent(status.percent)
     }
 
     static func hex(_ bytes: [UInt8]) -> String {
@@ -260,6 +258,7 @@ enum CLI {
     }
 }
 
+Localization.current = .preferred(from: Locale.preferredLanguages)
 let arguments = Array(CommandLine.arguments.dropFirst())
 if ["help", "-h", "--help"].contains(arguments.first) {
     CLI.output(Command.usage)

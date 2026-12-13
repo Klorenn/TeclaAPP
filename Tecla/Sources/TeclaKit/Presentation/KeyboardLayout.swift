@@ -56,12 +56,10 @@ public enum KeyboardLayout {
         model != .f99Pro && model != .f99
     }
 
+    /// Built on each call: the word legends («Intro», «Supr»…) are in `Localization.current`.
     public static func keys(for model: KeyboardModel?, physical: PhysicalLayout) -> [KeyCap] {
-        physical == .iso ? iso : ansi
+        build(physical)
     }
-
-    private static let ansi = build(.ansi)
-    private static let iso = build(.iso)
 
     /// Where the numeric keypad (and the four keys above it) starts: main block 15 u + 0,25 u.
     private static let rightBlock = 15.25
@@ -79,10 +77,10 @@ public enum KeyboardLayout {
             r.key("F\(n + 1)", code: code)
         }
         r.jump(to: rightBlock)
-        r.key("Supr", code: VK.forwardDelete)
-        r.key("Inicio", code: VK.home)
-        r.key("RePág", code: VK.pageUp)
-        r.key("AvPág", code: VK.pageDown)
+        r.key(tr("Supr"), code: VK.forwardDelete)
+        r.key(tr("Inicio"), code: VK.home)
+        r.key(tr("RePág"), code: VK.pageUp)
+        r.key(tr("AvPág"), code: VK.pageDown)
         keys += r.keys
 
         // Row 1: numbers. On ISO Macs the key left of 1 is kVK_ISO_Section (0x0A), not 0x32.
@@ -95,7 +93,7 @@ public enum KeyboardLayout {
         r.key(isISO ? "¡" : "=", code: VK.equal)
         r.key("⌫", 2, code: VK.delete)
         r.jump(to: rightBlock)
-        r.key("Bloq Num", code: VK.keypadClear)
+        r.key(tr("Bloq Num"), code: VK.keypadClear)
         r.key("/", code: VK.keypadDivide)
         r.key("*", code: VK.keypadMultiply)
         r.key("-", code: VK.keypadMinus)
@@ -103,12 +101,12 @@ public enum KeyboardLayout {
 
         // Row 2: Q–P.
         r = Row(2)
-        r.key("Tab", 1.5, code: VK.tab)
+        r.key(tr("Tab"), 1.5, code: VK.tab)
         for (letter, code) in zip("QWERTYUIOP", VK.qwerty) { r.key(String(letter), code: code) }
         if isISO {
             r.key("`", code: VK.leftBracket)
             r.key("+", code: VK.rightBracket)
-            r.key("Intro", 1.5, tall: true, code: VK.returnKey)
+            r.key(tr("Intro"), 1.5, tall: true, code: VK.returnKey)
         } else {
             r.key("[", code: VK.leftBracket)
             r.key("]", code: VK.rightBracket)
@@ -123,7 +121,7 @@ public enum KeyboardLayout {
 
         // Row 3: A–L.
         r = Row(3)
-        r.key("Bloq Mayús", 1.75, code: VK.capsLock)
+        r.key(tr("Bloq Mayús"), 1.75, code: VK.capsLock)
         for (letter, code) in zip("ASDFGHJKL", VK.asdf) { r.key(String(letter), code: code) }
         if isISO {
             r.key("Ñ", code: VK.semicolon)
@@ -133,7 +131,7 @@ public enum KeyboardLayout {
         } else {
             r.key(";", code: VK.semicolon)
             r.key("'", code: VK.quote)
-            r.key("Intro", 2.25, code: VK.returnKey)
+            r.key(tr("Intro"), 2.25, code: VK.returnKey)
         }
         r.jump(to: rightBlock)
         r.key("4", code: VK.keypad4)
@@ -163,7 +161,7 @@ public enum KeyboardLayout {
         r.key("1", code: VK.keypad1)
         r.key("2", code: VK.keypad2)
         r.key("3", code: VK.keypad3)
-        r.key("Intro", tall: true, code: VK.keypadEnter)  // rows 4–5
+        r.key(tr("Intro"), tall: true, code: VK.keypadEnter)  // rows 4–5
         keys += r.keys
 
         // Row 5: modifiers, space and arrows (← ↓ → under ⇧ ↑), then 0 and the decimal key.
@@ -171,9 +169,9 @@ public enum KeyboardLayout {
         r.key("⌃", 1.25, code: VK.control)
         r.key("⌥", 1.25, code: VK.option)
         r.key("⌘", 1.25, code: VK.command)
-        r.key("Espacio", 6.25, code: VK.space)
+        r.key(tr("Espacio"), 6.25, code: VK.space)
         r.key("⌘", code: VK.rightCommand)
-        r.key("Fn", code: VK.function)
+        r.key(tr("Fn"), code: VK.function)
         r.key("⌃", code: VK.rightControl)
         r.key("←", code: VK.leftArrow)
         r.key("↓", code: VK.downArrow)

@@ -18,8 +18,8 @@ enum Notifier {
         guard let center else { return }
         let content = UNMutableNotificationContent()
         content.title = switch alert {
-        case .low20: "Batería del teclado al 20 %"
-        case .low10: "Batería del teclado al 10 %"
+        case .low20: tr("Batería del teclado al %ld %%", 20)
+        case .low10: tr("Batería del teclado al %ld %%", 10)
         }
         content.sound = .default
         center.add(UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil))
