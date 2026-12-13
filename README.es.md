@@ -48,9 +48,10 @@ Para los teclados AULA es una alternativa al software oficial (AULA HUB): sin na
   - en «Personalizado», **pintas cada tecla**: haz clic o arrastra sobre el dibujo, borra, pinta todas o apaga todas;
   - «Aplicar» guarda en el teclado: por cable si está enchufado y, si no, por radio a través del receptor (**experimental**: todavía no se ha probado con un teclado real). La primera vez que se guarda por radio, Tecla lo pregunta antes.
 - **Cambiar teclas** (por cable, solo la capa base; **experimental**: todavía no se ha probado con un teclado real):
+  - **Todavía no está en la descarga:** cambiar teclas, las macros y restaurar una copia están en el código de `main`, pero **no** en la descarga actual (1.1.1). Llegarán en la 1.2, cuando se hayan probado con un teclado real.
   - haz clic en una tecla del dibujo y elige qué hace: otra tecla, un modificador, una tecla multimedia o un atajo, con los nombres del Mac (⌃ Control, ⌥ Option, ⌘ Command…);
   - las teclas cambiadas se ven en azul; «Restaurar esta tecla» y «Restaurar todas» vuelven a poner lo que hacía cada una al principio;
-  - «Aplicar» hace antes una copia, escribe solo las teclas que cambiaste y las vuelve a leer para comprobarlo. Fn no se cambia nunca. La primera vez, Tecla lo pregunta antes.
+  - «Aplicar» hace antes una copia, cambia solo las teclas que cambiaste (la capa base se envía entera, con las demás teclas tal como se acaban de leer) y las vuelve a leer para comprobarlo. Fn no se cambia nunca. La primera vez, Tecla lo pregunta antes.
   - una tecla también puede ejecutar una de las macros del teclado, de 1 a 20 veces.
 - **Macros** (solo por cable; **experimental**: todavía no se ha probado con un teclado real):
   - hasta 4 macros, cada una con un nombre de 1 a 8 caracteres y sus pasos (pulsar y soltar una tecla, con la espera tras cada uno en ms);
@@ -87,6 +88,9 @@ Para los teclados AULA es una alternativa al software oficial (AULA HUB): sin na
 
 ## Instalar
 
+> [!IMPORTANT]
+> La descarga es la versión **1.1.1**. **No** incluye cambiar teclas, las macros ni restaurar una copia: eso solo está en el código de `main` (ver [Compilar](#compilar)) y llegará en la **1.2**, cuando se haya probado con un teclado real.
+
 1. Descarga `Tecla.zip` de la [última versión](../../releases/latest), descomprímelo y arrastra **Tecla.app** a **Aplicaciones**.
 2. La primera vez, abre la app con **clic derecho → Abrir**, porque no está notarizada por Apple. Si macOS no te deja, ejecuta:
    ```sh
@@ -111,7 +115,7 @@ Con los teclados AULA, Tecla hace todo. Los de otras marcas los reconoce y muest
 | Macros: hasta 4, 126 bytes por ahora (solo por cable; **experimental**, todavía sin probar con un teclado real) | AULA F75, F87, F87 Pro, F99, F99 Pro |
 | Restaura teclas y macros de una copia (solo por cable; **experimental**, todavía sin probar con un teclado real) | AULA F75, F87, F87 Pro, F99, F99 Pro |
 
-Está probada con un **AULA F99 Pro** y un **AULA F75** reales.
+Está probada con un **AULA F99 Pro** y un **AULA F75** reales, salvo las filas marcadas como experimentales.
 
 ### Otras marcas
 
@@ -148,7 +152,7 @@ flowchart LR
 
 ```
 Tecla/
-  Sources/TeclaKit/   la lógica, sin interfaz y probada (266+ pruebas)
+  Sources/TeclaKit/   la lógica, sin interfaz y probada
     Protocol/         tramas del receptor (informe 0x13 de 20 bytes)
     Cable/            tramas del cable (informe 0x06 de 520 bytes), escritura con comprobación
     Safety/           las puertas: solo pasan tramas con forma exacta
@@ -240,6 +244,8 @@ swift test                  # pruebas
 open build/Tecla.app
 ```
 
+Lo que se compila desde `main` se llama **1.2.0**, para no confundirlo con la 1.1.1 publicada.
+
 `bundle-app.sh` firma con el requisito estable `designated => identifier "local.tecla.Tecla"`, así el permiso de Monitorización de entrada sobrevive a las recompilaciones. No firmes otros programas con ese identificador: heredarían el permiso.
 
 La herramienta de terminal:
@@ -260,6 +266,7 @@ Todo está en `~/Library/Application Support/Tecla/`:
 | Archivo | Qué es |
 |---|---|
 | `Backups/` | Copias de la configuración; nunca se borran. |
+| `Referencias/` | El mapa de teclas original de cada modelo de teclado (`keymap-0-<código del modelo>.bin`): la capa base tal como Tecla la leyó por primera vez por cable; se escribe una vez y nunca se sobrescribe. Es el «Original» de cada tecla en Teclas, lo que vuelven a poner «Restaurar esta tecla» y «Restaurar todas», y qué tecla enciende cada color. Para reiniciarlo: cierra Tecla, borra el archivo y vuelve a conectar el teclado. |
 | `bateria.json` | Historial de batería por teclado y velocidades de carga aprendidas. |
 | `estado.txt` | Estado actual en texto, útil para diagnosticar. |
 

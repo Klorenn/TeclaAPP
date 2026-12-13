@@ -48,9 +48,10 @@ For AULA keyboards it's an alternative to the official software (AULA HUB): no b
   - in "Custom", you **paint each key**: click or drag over the drawing, erase, paint all or turn all off;
   - "Apply" saves to the keyboard: over the cable if it's plugged in and, if not, wirelessly through the receiver (**experimental**: it has not been tested on a real keyboard yet). The first time it saves wirelessly, Tecla asks first.
 - **Key remapping** (over the cable, base layer only; **experimental**: it has not been tested on a real keyboard yet):
+  - **Not in the download yet:** key remapping, macros and restoring a backup are in the source on `main`, but **not** in the current download (1.1.1). They will ship in 1.2, once they have been tested on a real keyboard.
   - click a key on the drawing and choose what it does: another key, a modifier, a media key or a shortcut, with Mac names (⌃ Control, ⌥ Option, ⌘ Command…);
   - changed keys show in blue; "Restore This Key" and "Restore All" bring back what each key did at first;
-  - "Apply" makes a backup first, writes only the keys you changed and reads them back to check. Fn is never changed. The first time, Tecla asks first.
+  - "Apply" makes a backup first, changes only the keys you changed (the base layer is sent whole, with the other keys as just read) and reads them back to check. Fn is never changed. The first time, Tecla asks first.
   - a key can also run one of the keyboard's macros, 1 to 20 times.
 - **Macros** (over the cable only; **experimental**: not tested on a real keyboard yet):
   - up to 4 macros, each with a name of 1 to 8 characters and its steps (press and release a key, with the wait after each one in ms);
@@ -87,6 +88,9 @@ For AULA keyboards it's an alternative to the official software (AULA HUB): no b
 
 ## Install
 
+> [!IMPORTANT]
+> The download is version **1.1.1**. It does **not** include key remapping, macros or restoring a backup: those are only in the source on `main` (see [Build](#build)) and will ship in **1.2**, once they have been tested on a real keyboard.
+
 1. Download `Tecla.zip` from the [latest release](../../releases/latest), unzip it and drag **Tecla.app** to **Applications**.
 2. The first time, open the app with **right-click → Open**, because it isn't notarized by Apple. If macOS won't let you, run:
    ```sh
@@ -111,7 +115,7 @@ Tecla does the most with AULA keyboards. Keyboards from other brands are recogni
 | Macros: up to 4, 126 bytes for now (over the cable only; **experimental**, not tested on a real keyboard yet) | AULA F75, F87, F87 Pro, F99, F99 Pro |
 | Restores keys and macros from a backup (over the cable only; **experimental**, not tested on a real keyboard yet) | AULA F75, F87, F87 Pro, F99, F99 Pro |
 
-It has been tested with a real **AULA F99 Pro** and a real **AULA F75**.
+It has been tested with a real **AULA F99 Pro** and a real **AULA F75**, except the rows marked experimental.
 
 ### Other brands
 
@@ -148,7 +152,7 @@ flowchart LR
 
 ```
 Tecla/
-  Sources/TeclaKit/   the logic, with no UI and fully tested (266+ tests)
+  Sources/TeclaKit/   the logic, with no UI and fully tested
     Protocol/         receiver frames (20-byte report 0x13)
     Cable/            cable frames (520-byte report 0x06), writes with verification
     Safety/           the gates: only frames with the exact shape get through
@@ -240,6 +244,8 @@ swift test                  # tests
 open build/Tecla.app
 ```
 
+A build from `main` calls itself **1.2.0**, so it is never mistaken for the published 1.1.1.
+
 `bundle-app.sh` signs with the stable requirement `designated => identifier "local.tecla.Tecla"`, so the Input Monitoring permission survives rebuilds. Don't sign other programs with that identifier: they would inherit the permission.
 
 The terminal tool:
@@ -260,6 +266,7 @@ Everything is in `~/Library/Application Support/Tecla/`:
 | File | What it is |
 |---|---|
 | `Backups/` | Copies of the configuration; never deleted. |
+| `Referencias/` | The original key map of each keyboard model (`keymap-0-<model code>.bin`): the base layer as Tecla first read it over the cable, written once and never overwritten. It is each key's "Original" in Keys, what "Restore This Key" and "Restore All" put back, and which key each color lights. To reset it: quit Tecla, delete the file, and plug the keyboard in again. |
 | `bateria.json` | Battery history per keyboard and learned charging speeds. |
 | `estado.txt` | Current state as text, useful for diagnosing. |
 
