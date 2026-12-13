@@ -77,6 +77,8 @@ final class FakeCableTransport: CableTransport, @unchecked Sendable {
     var failGetsAfterWrite: (any Error)?
     /// Virtual time each SET and GET takes.
     var latency = Duration.zero
+    /// Awaited as each SET or GET is about to reach the keyboard (a test stops the save there).
+    var gate: (@Sendable (Call) async -> Void)?
     private var wrote = false
 
     init(clock: VirtualClock, backupRoot: URL? = nil, block: [UInt8] = realF99ProBlock,
@@ -97,6 +99,7 @@ final class FakeCableTransport: CableTransport, @unchecked Sendable {
     var frames: [[UInt8]] { lock.withLock { _frames } }
 
     func setFeature(_ bytes: [UInt8]) async throws {
+        await gate?(.set(bytes[1]))
         lock.withLock {
             _frames.append(bytes)
             _entries.append(Entry(call: .set(bytes[1]), at: clock.now(), backups: backupCount()))
@@ -120,6 +123,7 @@ final class FakeCableTransport: CableTransport, @unchecked Sendable {
     }
 
     func getFeature() async throws -> [UInt8] {
+        await gate?(.get)
         let result: Result<[UInt8], any Error> = lock.withLock {
             _entries.append(Entry(call: .get, at: clock.now(), backups: backupCount()))
             guard let set = lastSet else { return .success([]) }

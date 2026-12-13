@@ -118,6 +118,11 @@ final class AppModel {
     var receiverBusy: Bool { receiverSave?.busy == true }
     /// A save runs, by either link: nothing else is saved, and the preview does not start.
     var saveBusy: Bool { cableBusy || receiverBusy }
+    /// The saves «Aplicar» started and that have not ended, by cable or over the receiver. Each
+    /// runs as a task kept here, so that quitting the app can cancel it before it waits
+    /// (`AppDelegate.applicationShouldTerminate`); the receiver's writers mark in it the block
+    /// they are sending.
+    let saves = RunningSaves()
 
     /// Where «Aplicar» saves: by cable whenever one is open (it is preferred), otherwise over the
     /// receiver while it reaches a keyboard it has identified.
@@ -229,11 +234,28 @@ final class AppModel {
     /// otherwise the receiver's while the state shows the receiver.
     var savedLighting: LightingSummary? { cableLighting ?? (isOnCable ? nil : lighting) }
 
+    /// «Aplicar» for the per-key colours: starts the save as a task of `saves`, the only way a
+    /// save runs (a quit must be able to cancel it).
+    func startPerKeySave(_ colors: PerKeyColors, over link: SaveLink,
+                         beforeSending: @escaping @MainActor () async -> Void) {
+        saves.start { [weak self] in await self?.applyPerKey(colors, over: link, beforeSending: beforeSending) }
+    }
+
+    /// «Aplicar» for the lighting: starts the save as a task of `saves`, the only way a save
+    /// runs (a quit must be able to cancel it).
+    func startLightingSave(_ change: LightingChange, color: KeyColor?, over link: SaveLink,
+                           beforeSending: @escaping @MainActor () async -> Void) {
+        saves.start { [weak self] in
+            await self?.applyLighting(change, color: color, over: link, beforeSending: beforeSending)
+        }
+    }
+
     /// Saves the per-key colours over `link` (the `saveLink` the user saw when asking for it),
     /// switching the keyboard to «Personalizado» first if it is on another effect
     /// (`CableConnection.applyPerKey`, `ReceiverConnection.applyPerKey`). `beforeSending` runs
     /// once the save is marked busy and before the first send (it stops the receiver preview).
-    func applyPerKey(_ colors: PerKeyColors, over link: SaveLink, beforeSending: @MainActor () async -> Void) async {
+    private func applyPerKey(_ colors: PerKeyColors, over link: SaveLink,
+                             beforeSending: @MainActor () async -> Void) async {
         guard saveStillGoes(over: link), perKeySaveAvailability == .ready else { return }
         switch link {
         case .cable:
@@ -254,8 +276,8 @@ final class AppModel {
 
     /// Saves the lighting over `link` (the `saveLink` the user saw when asking for it): backup,
     /// write, reread and compare (`CableConnection`, `ReceiverConnection`).
-    func applyLighting(_ change: LightingChange, color: KeyColor?, over link: SaveLink,
-                       beforeSending: @MainActor () async -> Void) async {
+    private func applyLighting(_ change: LightingChange, color: KeyColor?, over link: SaveLink,
+                               beforeSending: @MainActor () async -> Void) async {
         guard saveStillGoes(over: link), saveAvailability == .ready else { return }
         switch link {
         case .cable:
@@ -636,7 +658,8 @@ final class AppModel {
     private func receiverConnection(_ session: KeyboardSession, _ model: KeyboardModel) -> ReceiverConnection {
         if let receiverSave, receiverSave.model == model { return receiverSave }
         receiverSave?.close()
-        let writer = ReceiverLightingWriter(link: session, backups: BackupStore(root: BackupStore.defaultRoot))
+        let writer = ReceiverLightingWriter(link: session, backups: BackupStore(root: BackupStore.defaultRoot),
+                                            inFlight: saves.blocks)
         let connection = ReceiverConnection(model: model, link: writer)
         receiverSave = connection
         receiverSaveConnections += 1

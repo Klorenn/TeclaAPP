@@ -59,8 +59,9 @@ struct KeyboardSave {
     /// The user said yes to the question that spoke of this link: save over it, ask again (the
     /// link changed while the question was open) or nothing (`SaveConfirmations`).
     var confirm: @MainActor (SaveLink) -> SaveConfirmations.Answer = { .save($0) }
-    /// Saves over the link given (the one the user saw); nothing is sent if it is another by then.
-    var apply: @MainActor (LightingChange, KeyColor?, SaveLink) async -> Void = { _, _, _ in }
+    /// Starts the save over the link given (the one the user saw); nothing is sent if it is
+    /// another by then. The model runs it and keeps its task (`AppModel.saves`).
+    var apply: @MainActor (LightingChange, KeyColor?, SaveLink) -> Void = { _, _, _ in }
     /// Why the lighting could not be read over the receiver yet, while «Aplicar» waits for it.
     var readError: String?
     /// «Personalizado»: also needs the keymap and the per-key colours read over `link`.
@@ -71,8 +72,8 @@ struct KeyboardSave {
     /// Changes with each connection of `link` (by cable, also each identity): another keyboard,
     /// or the same one again.
     var connection = ""
-    /// Saves the per-key colours, switching the keyboard to «Personalizado» if needed.
-    var applyPerKey: @MainActor (PerKeyColors, SaveLink) async -> Void = { _, _ in }
+    /// Starts the save of the per-key colours, switching the keyboard to «Personalizado» if needed.
+    var applyPerKey: @MainActor (PerKeyColors, SaveLink) -> Void = { _, _ in }
 
     static let unavailable = KeyboardSave(link: nil, availability: .needsKeyboard)
 
@@ -543,13 +544,10 @@ struct LightingView: View {
 
     private func apply(over link: SaveLink) {
         if draft.isCustom {
-            let colors = perKey.colors
-            Task { await save.applyPerKey(colors, link) }
+            save.applyPerKey(perKey.colors, link)
             return
         }
-        let change = draft.change(saved: saved)
-        let color = draft.colorToSave
-        Task { await save.apply(change, color, link) }
+        save.apply(draft.change(saved: saved), draft.colorToSave, link)
     }
 }
 
