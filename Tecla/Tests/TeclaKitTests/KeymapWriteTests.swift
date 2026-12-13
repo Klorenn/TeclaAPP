@@ -31,8 +31,9 @@ private func keymapFrame(_ block: [UInt8], tail: [UInt8]) -> [UInt8] {
 
 private func readFrame(_ head: [UInt8]) -> [UInt8] { head + [UInt8](repeating: 0, count: 520 - head.count) }
 
-/// Read 0x83, then the lighting (0x84, 0x8A) for the backup; one backup of the three blocks;
-/// ≥ 30 ms after the last SET, the 0x03; 100 ms, 0x83 again, compared.
+/// Read 0x85 (how many macros there are), 0x83, then the lighting (0x84, 0x8A) for the backup;
+/// one backup of the four blocks; ≥ 30 ms after the last SET, the 0x03; 100 ms, 0x83 again,
+/// compared.
 @Test func keymapSaveOrderBytesAndTimes() async throws {
     let clock = VirtualClock()
     let root = temporaryBackupRoot()
@@ -45,24 +46,27 @@ private func readFrame(_ head: [UInt8]) -> [UInt8] { head + [UInt8](repeating: 0
     let folder = try #require(receipt.backup)
 
     let entries = Array(transport.entries.dropFirst(2))
-    #expect(entries.map(\.call) == [.set(0x83), .get, .set(0x84), .get, .set(0x8A), .get, .set(0x03), .set(0x83), .get])
-    #expect(entries.map(\.backups) == [0, 0, 0, 0, 0, 0, 1, 1, 1])
+    #expect(entries.map(\.call) == [.set(0x85), .get, .set(0x83), .get, .set(0x84), .get, .set(0x8A), .get,
+                                    .set(0x03), .set(0x83), .get])
+    #expect(entries.map(\.backups) == [0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1])
     #expect(entries.map { $0.at - start } == [.zero, .zero, .milliseconds(30), .milliseconds(30), .milliseconds(60),
-                                              .milliseconds(60), .milliseconds(90), .milliseconds(190),
-                                              .milliseconds(190)])
+                                              .milliseconds(60), .milliseconds(90), .milliseconds(90),
+                                              .milliseconds(120), .milliseconds(220), .milliseconds(220)])
     let frames = Array(transport.frames.dropFirst(1))
-    #expect(frames[0] == readFrame([0x06, 0x83, 0x00, 0x00, 0x01, 0x00, 0xF8, 0x01]))
-    #expect(frames[3] == keymapFrame(capsRemapped, tail: [0, 0, 0, 0, 0, 0]))
-    #expect(Array(frames[3][20..<24]) == [0x00, 0x01, 0x00, 0x00])
-    #expect(frames[4] == frames[0])
+    #expect(frames[0] == readFrame([0x06, 0x85, 0x00, 0x00, 0x01, 0x00, 0x00, 0x02]))
+    #expect(frames[1] == readFrame([0x06, 0x83, 0x00, 0x00, 0x01, 0x00, 0xF8, 0x01]))
+    #expect(frames[4] == keymapFrame(capsRemapped, tail: [0, 0, 0, 0, 0, 0]))
+    #expect(Array(frames[4][20..<24]) == [0x00, 0x01, 0x00, 0x00])
+    #expect(frames[5] == frames[1])
     #expect(transport.keymap == capsRemapped)
 
     #expect(folder.lastPathComponent.hasSuffix("-f99Pro-cable"))
     #expect(try Data(contentsOf: folder.appendingPathComponent("keymap-0.bin")) == Data(realF99ProKeymap))
     #expect(try Data(contentsOf: folder.appendingPathComponent("lighting.bin")) == Data(realF99ProBlock))
     #expect(try Data(contentsOf: folder.appendingPathComponent("palette.bin")) == Data(originalPalette))
+    #expect(try Data(contentsOf: folder.appendingPathComponent("macros.bin")) == Data([UInt8](repeating: 0, count: 512)))
     let manifests = try BackupStore(root: root).list()
-    #expect(manifests.count == 1 && manifests.first?.blocks == ["keymap-0", "lighting", "palette"])
+    #expect(manifests.count == 1 && manifests.first?.blocks == ["keymap-0", "lighting", "macros", "palette"])
     #expect(receipt.keymap.bytes == capsRemapped)
 }
 
@@ -104,7 +108,7 @@ private func readFrame(_ head: [UInt8]) -> [UInt8] { head + [UInt8](repeating: 0
             #expect(mismatch)
             #expect(try Data(contentsOf: backup.appendingPathComponent("keymap-0.bin")) == Data(realF99ProKeymap))
         }
-        #expect(transport.setCommands == [0x82, 0x83, 0x84, 0x8A, 0x03, 0x83], "corrupto \(corrupt)")
+        #expect(transport.setCommands == [0x82, 0x85, 0x83, 0x84, 0x8A, 0x03, 0x83], "corrupto \(corrupt)")
     }
 }
 
@@ -123,7 +127,7 @@ private func readFrame(_ head: [UInt8]) -> [UInt8] { head + [UInt8](repeating: 0
         #expect(!mismatch)
         #expect(backup.lastPathComponent.hasSuffix("-f99Pro-cable"))
     }
-    #expect(transport.setCommands == [0x82, 0x83, 0x84, 0x8A, 0x03, 0x83])
+    #expect(transport.setCommands == [0x82, 0x85, 0x83, 0x84, 0x8A, 0x03, 0x83])
 }
 
 /// The plan is refused from the fresh read: nothing more is read, backed up or written.
@@ -133,7 +137,7 @@ private func readFrame(_ head: [UInt8]) -> [UInt8] { head + [UInt8](repeating: 0
         ([KeymapChange(index: 3, action: .other(raw: 0x0700_0004), expected: .key(usage: 0x39))], .notAssignable(index: 3)),
         ([KeymapChange(index: 3, action: .fn, expected: .key(usage: 0x39))], .notAssignable(index: 3)),
         ([KeymapChange(index: 3, action: .key(usage: 0x04), expected: .key(usage: 0x04))], .changedMeanwhile(indices: [3])),
-        // No macro page is read yet: no key can point at a macro.
+        // The page on the keyboard is empty: no key can point at a macro.
         ([KeymapChange(index: 60, action: .macro(index: 0, count: 1), expected: .key(usage: 0x42))], .macroMissing(index: 60)),
         ([KeymapChange(index: 126, action: .key(usage: 0x04), expected: .key(usage: 0x04))], .outOfRange(index: 126)),
     ]
@@ -144,7 +148,7 @@ private func readFrame(_ head: [UInt8]) -> [UInt8] { head + [UInt8](repeating: 0
         let transport = FakeCableTransport(clock: clock, backupRoot: root)
         let writer = try await identified(transport, clock, root: root)
         await #expect(throws: error) { try await writer.applyKeymap(changes, reference: try reference()) }
-        #expect(transport.setCommands == [0x82, 0x83], "\(error)")
+        #expect(transport.setCommands == [0x82, 0x85, 0x83], "\(error)")
         #expect(!FileManager.default.fileExists(atPath: root.path))
     }
 }
@@ -160,7 +164,7 @@ private func readFrame(_ head: [UInt8]) -> [UInt8] { head + [UInt8](repeating: 0
                                                reference: try reference())
     #expect(receipt.backup == nil && !receipt.wroteAnything)
     #expect(receipt.keymap.bytes == capsRemapped)
-    #expect(transport.setCommands == [0x82, 0x83])
+    #expect(transport.setCommands == [0x82, 0x85, 0x83])
     #expect(!FileManager.default.fileExists(atPath: root.path))
 }
 
@@ -179,7 +183,7 @@ private func readFrame(_ head: [UInt8]) -> [UInt8] { head + [UInt8](repeating: 0
         await #expect(throws: CableError.unexpectedReply(command: 0x83)) {
             try await writer.applyKeymap(capsToControl, reference: try reference())
         }
-        #expect(transport.setCommands == [0x82, 0x83])
+        #expect(transport.setCommands == [0x82, 0x85, 0x83])
         #expect(!FileManager.default.fileExists(atPath: root.path))
     }
 }
@@ -214,7 +218,7 @@ private func readFrame(_ head: [UInt8]) -> [UInt8] { head + [UInt8](repeating: 0
     // The identity waits too: it goes out 0.4 s after the last key.
     _ = try await writer.identify()
     _ = try await writer.applyKeymap(capsToControl, reference: try reference())
-    #expect(transport.setCommands == [0x82, 0x83, 0x84, 0x8A, 0x03, 0x83])
+    #expect(transport.setCommands == [0x82, 0x85, 0x83, 0x84, 0x8A, 0x03, 0x83])
     #expect(try #require(transport.entries.first).at >= .milliseconds(3400))
     #expect(transport.keymap == capsRemapped)
 
@@ -228,7 +232,7 @@ private func readFrame(_ head: [UInt8]) -> [UInt8] { head + [UInt8](repeating: 0
     await #expect(throws: CableError.notSavedWhileTyping) {
         try await typing.applyKeymap(capsToControl, reference: try reference())
     }
-    #expect(held.setCommands == [0x82, 0x83, 0x84, 0x8A])
+    #expect(held.setCommands == [0x82, 0x85, 0x83, 0x84, 0x8A])
     #expect(held.keymap == realF99ProKeymap)
 }
 
@@ -242,7 +246,7 @@ private func readFrame(_ head: [UInt8]) -> [UInt8] { head + [UInt8](repeating: 0
     let writer = try await identified(transport, clock, root: root, idle: idle)
     let receipt = try await writer.applyKeymap(capsToControl, reference: try reference())
     #expect(receipt.keymap.bytes == capsRemapped)
-    #expect(transport.setCommands == [0x82, 0x83, 0x84, 0x8A, 0x03, 0x83])
+    #expect(transport.setCommands == [0x82, 0x85, 0x83, 0x84, 0x8A, 0x03, 0x83])
 }
 
 /// Cancelled as the 0x03 leaves: the frame goes, and the reread still runs and confirms it.
@@ -258,7 +262,7 @@ private func readFrame(_ head: [UInt8]) -> [UInt8] { head + [UInt8](repeating: 0
     let save = cancellableSave(handle) { try await writer.applyKeymap(capsToControl, reference: reference) }
     let receipt = try await save.value
     #expect(receipt.keymap.bytes == capsRemapped && receipt.wroteAnything)
-    #expect(transport.setCommands == [0x82, 0x83, 0x84, 0x8A, 0x03, 0x83])
+    #expect(transport.setCommands == [0x82, 0x85, 0x83, 0x84, 0x8A, 0x03, 0x83])
     let times = transport.entries.suffix(3).map(\.at)
     #expect(times[1] - times[0] == .milliseconds(100) && times[2] == times[1])  // the settle is kept too
 }
@@ -275,7 +279,7 @@ private func readFrame(_ head: [UInt8]) -> [UInt8] { head + [UInt8](repeating: 0
     let reference = try reference()
     let save = cancellableSave(handle) { try await writer.applyKeymap(capsToControl, reference: reference) }
     await #expect(throws: CancellationError.self) { try await save.value }
-    #expect(transport.setCommands == [0x82, 0x83, 0x84, 0x8A])
+    #expect(transport.setCommands == [0x82, 0x85, 0x83, 0x84, 0x8A])
     #expect(transport.keymap == realF99ProKeymap)
 }
 
@@ -302,14 +306,54 @@ private func cancellableSave<T: Sendable>(_ handle: TaskHandle,
         let transport = FakeCableTransport(clock: clock, backupRoot: root, keymap: keymapRead)
         let writer = try await identified(transport, clock, root: root)
         let fresh = try #require(KeymapBlock(keymapRead))
-        await #expect(throws: KeymapError.self) {
+        // Zeros: every key the reference has; Fn gone: that key only.
+        let indices = keymapRead.allSatisfy { $0 == 0 } ? (0..<126).filter { reference[$0] != .empty } : [59]
+        await #expect(throws: KeymapError.implausibleBlock(indices: indices)) {
             try await writer.applyKeymap([KeymapChange(index: 60, action: .key(usage: 0x43), expected: fresh[60])],
                                          reference: reference)
         }
-        #expect(transport.setCommands == [0x82, 0x83])
+        #expect(transport.setCommands == [0x82, 0x85, 0x83])
         #expect(!FileManager.default.fileExists(atPath: root.path))
         #expect(transport.keymap == keymapRead)
     }
+}
+
+/// The key map save learns how many macros the keyboard has from the 0x85 of the same save: a
+/// key may point at one that exists; an unreadable page counts as none; a failed 0x85 stops
+/// everything before the 0x83.
+@Test func keymapSaveCountsTheMacrosOnTheKeyboard() async throws {
+    let tap = [MacroEvent(kind: .key, down: true, code: 0x04, delay: 10), MacroEvent(kind: .key, down: false, code: 0x04, delay: 10)]
+    let m1 = try MacroPage(macros: [try Macro(name: "M1", events: tap)]).bytes
+    var unreadable = m1
+    unreadable[0] = 0x05
+    let toMacro0 = [KeymapChange(index: 60, action: .macro(index: 0, count: 3), expected: .key(usage: 0x42))]
+    let toMacro1 = [KeymapChange(index: 60, action: .macro(index: 1, count: 1), expected: .key(usage: 0x42))]
+    for (page, changes, error) in [(m1, toMacro0, nil), (m1, toMacro1, KeymapError.macroMissing(index: 60)),
+                                   (unreadable, toMacro0, KeymapError.macroMissing(index: 60))] {
+        let clock = VirtualClock()
+        let root = temporaryBackupRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let transport = FakeCableTransport(clock: clock, backupRoot: root)
+        transport.macros = page
+        let writer = try await identified(transport, clock, root: root)
+        if let error {
+            await #expect(throws: error) { try await writer.applyKeymap(changes, reference: try reference()) }
+            #expect(transport.setCommands == [0x82, 0x85, 0x83])
+        } else {
+            let receipt = try await writer.applyKeymap(changes, reference: try reference())
+            #expect(Array(transport.keymap[240..<244]) == [0x03, 0x01, 0x03, 0x00])
+            let folder = try #require(receipt.backup)
+            #expect(try Data(contentsOf: folder.appendingPathComponent("macros.bin")) == Data(m1))
+        }
+    }
+    let clock = VirtualClock()
+    let root = temporaryBackupRoot()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let transport = FakeCableTransport(clock: clock, backupRoot: root)
+    transport.failGet[0x85] = CableError.noResponse
+    let writer = try await identified(transport, clock, root: root)
+    await #expect(throws: CableError.noResponse) { try await writer.applyKeymap(capsToControl, reference: try reference()) }
+    #expect(transport.setCommands == [0x82, 0x85])
 }
 
 /// The 0x03 is built in one place only: `CableLightingWriter.saveKeymap`, the method that runs

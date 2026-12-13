@@ -123,7 +123,7 @@ public enum KeymapPlan {
         }
     }
 
-    private static func requirePlausible(_ block: KeymapBlock, reference: KeymapBlock) throws(KeymapError) {
+    static func requirePlausible(_ block: KeymapBlock, reference: KeymapBlock) throws(KeymapError) {
         guard let indices = implausibleIndices(block, reference: reference) else { throw .implausibleBlock(indices: []) }
         guard indices.isEmpty else { throw .implausibleBlock(indices: indices) }
     }

@@ -2,7 +2,7 @@ import Foundation
 
 /// The keyboard's own cable link (258A:010C, page 0xFF00): one feature report, ID 0x06, 520 bytes
 /// with the ID: `[06][cmd][sub][0][total][index][lenLo][lenHi][data 512]` (PCH §3.1). The only
-/// requests Tecla can build are these ten; `CableSafetyGate` checks every one again, byte by byte.
+/// requests Tecla can build are these twelve; `CableSafetyGate` checks every one again, byte by byte.
 public enum CableRequest: Equatable, Sendable {
     /// `82 01 00 01 00 06 00`: model code (PCH §4.1).
     case identity
@@ -28,6 +28,11 @@ public enum CableRequest: Equatable, Sendable {
     /// 512–517: what the same save's 0x83 reply carried there, or zeros) and `5A A5` at 518–519
     /// (PTM §C.1–C.2, §H.1). Base layer only.
     case writeKeymap(block: [UInt8], tail: [UInt8])
+    /// `85 00 00 01 00 00 02`: the 512-byte macro page (PTM §D.1).
+    case readMacros
+    /// `05 00 00 01 00 00 00` + the 512-byte page, which fills the frame: the HUB's length field
+    /// is 0 (`512 & 0xFF`), and there is no `5A A5` (PTM §D.9, §H.2).
+    case writeMacros([UInt8])
 
     public static let reportID: UInt8 = 0x06
     /// Bytes of a frame, the report ID included.
@@ -39,6 +44,7 @@ public enum CableRequest: Equatable, Sendable {
     public static let keymapLength = KeyIndexMap.byteCount
     /// Frame bytes 512–517 of a keymap write.
     public static let keymapTailLength = 6
+    public static let macroPageLength = MacroPage.byteCount
 
     public var command: UInt8 {
         switch self {
@@ -52,6 +58,8 @@ public enum CableRequest: Equatable, Sendable {
         case .readKeymap: 0x83
         case .writePerKey: 0x06
         case .writeKeymap: 0x03
+        case .readMacros: 0x85
+        case .writeMacros: 0x05
         }
     }
 
@@ -68,17 +76,20 @@ public enum CableRequest: Equatable, Sendable {
         case .readKeymap: [0x83, 0x00, 0x00, 0x01, 0x00, 0xF8, 0x01]
         case .writePerKey: [0x06, 0x00, 0x00, 0x01, 0x00, 0x7A, 0x01]
         case .writeKeymap: [0x03, 0x00, 0x00, 0x01, 0x00, 0xF8, 0x01]
+        case .readMacros: [0x85, 0x00, 0x00, 0x01, 0x00, 0x00, 0x02]
+        case .writeMacros: [0x05, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00]
         }
     }
 
-    /// Whether a write carries exactly 128 (block), 483 (palette), 378 (per-key) or 504 + 6
-    /// (keymap and tail) bytes. Reads always do.
+    /// Whether a write carries exactly 128 (block), 483 (palette), 378 (per-key), 504 + 6
+    /// (keymap and tail) or 512 (macro page) bytes. Reads always do.
     public var hasValidPayload: Bool {
         switch self {
         case .writeLighting(let block): block.count == Self.blockLength
         case .writePalette(let palette): palette.count == Self.paletteLength
         case .writePerKey(let colors): colors.count == Self.perKeyLength
         case .writeKeymap(let block, let tail): block.count == Self.keymapLength && tail.count == Self.keymapTailLength
+        case .writeMacros(let page): page.count == Self.macroPageLength
         default: true
         }
     }
@@ -104,6 +115,8 @@ public enum CableRequest: Equatable, Sendable {
             frame.replaceSubrange(512..<518, with: tail)
             frame[518] = 0x5A
             frame[519] = 0xA5
+        case .writeMacros(let page):
+            frame.replaceSubrange(8..<520, with: page)
         default:
             break
         }

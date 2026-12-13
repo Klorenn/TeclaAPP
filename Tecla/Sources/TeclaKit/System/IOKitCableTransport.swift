@@ -71,7 +71,7 @@ enum BlockingCall {
 ///   with 0x06 first (`FeatureReport.normalized`).
 /// - Both are synchronous IOKit calls: they run on a private serial queue, off the caller's actor,
 ///   and the caller stops waiting after 3 s (`CableError.noResponse`), without retrying.
-/// - `setFeature` refuses any frame that is not one of `CableSafetyGate`'s ten shapes.
+/// - `setFeature` refuses any frame that is not one of `CableSafetyGate`'s twelve shapes.
 ///
 /// `@unchecked Sendable`: `closed` is only touched on `queue`.
 final class IOKitCableTransport: CableTransport, @unchecked Sendable {

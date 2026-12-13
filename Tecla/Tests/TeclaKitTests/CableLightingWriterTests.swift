@@ -544,7 +544,7 @@ private func escRed() throws -> PerKeyColors {
 /// The cable backup names its blocks `lighting`, `palette`, for per-key saves `perKey`, and for
 /// keymap saves `keymap-0`.
 @Test func cableBackupBlockNames() {
-    #expect(BackupStore.CableBlock.allCases.map(\.rawValue) == ["lighting", "palette", "perKey", "keymap-0"])
+    #expect(BackupStore.CableBlock.allCases.map(\.rawValue) == ["lighting", "palette", "perKey", "keymap-0", "macros"])
 }
 
 /// Esc painted red on a keyboard already on «Personalizado»: read 0x86, 0x84 and 0x8A, one backup
