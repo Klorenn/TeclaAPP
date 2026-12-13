@@ -283,6 +283,8 @@ private func pointing(_ keymap: [UInt8], key: Int, at index: UInt8) -> [UInt8] {
     let method = try #require(writer.range(of: "    private func writeMacrosConfirmed("))
     let end = try #require(writer.range(of: "\n    }\n", range: method.upperBound ..< writer.endIndex))
     #expect(writer[method.lowerBound ..< end.upperBound].contains(".writeMacros("))
+    // The helper checks nothing itself: only the methods that read, check and back up call it.
+    #expect(try callers(of: "writeMacrosConfirmed") == ["saveMacros", "restoreBoth"])
 }
 
 /// The 0x83 a macro save reads to find the keys that use macros must look like this keyboard's
