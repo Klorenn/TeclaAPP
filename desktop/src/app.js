@@ -128,7 +128,29 @@ function avisarTeclas() {
   mandarTeclas();
 }
 window.addEventListener("keydown", (ev) => { ultimaTecla = performance.now(); pulsadas.add(ev.code || ev.key); avisarTeclas(); }, true);
-window.addEventListener("keyup", (ev) => { ultimaTecla = performance.now(); pulsadas.delete(ev.code || ev.key); avisarTeclas(); }, true);
+// Una tecla que ya estaba abajo antes de que la ventana llegara delante no manda `keydown`, pero sí
+// deja ver su modificador en los eventos del puntero y su `keyup` al soltarse.
+const MODIFICADORES = [["shiftKey", "mod:shift", "Shift"], ["ctrlKey", "mod:ctrl", "Control"],
+  ["altKey", "mod:alt", "Alt"], ["metaKey", "mod:meta", "Meta"]];
+function verModificadores(ev) {
+  if (!delante()) return;
+  for (const [marca, entrada] of MODIFICADORES) {
+    if (ev[marca]) { pulsadas.add(entrada); ultimaTecla = performance.now(); }
+    else pulsadas.delete(entrada);
+  }
+  avisarTeclas();
+}
+function soltarTecla(ev) {
+  ultimaTecla = performance.now();
+  let habia = pulsadas.delete(ev.code || ev.key);
+  const mod = MODIFICADORES.find((m) => m[2] === ev.key);
+  if (mod && pulsadas.delete(mod[1])) habia = true;
+  avisarTeclas();
+  // Soltar una tecla que no vimos bajar: el núcleo reinicia su espera con cada aviso, así que se avisa.
+  if (!habia && ev.isTrusted !== false && pulsadas.size === 0) mandarTeclas();
+}
+window.addEventListener("keyup", soltarTecla, true);
+for (const tipo of ["pointerdown", "pointermove", "pointerup"]) window.addEventListener(tipo, verModificadores, true);
 window.addEventListener("blur", () => { pulsadas.clear(); avisarTeclas(); });
 document.addEventListener("visibilitychange", () => {
   if (document.hidden) { pulsadas.clear(); avisarTeclas(); }
