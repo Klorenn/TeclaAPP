@@ -10,4 +10,11 @@
 
 #include "../upstream/hidapi/hidapi.h"
 
+#if defined(_WIN32)
+/* Tecla's additions, in hidapi_shim.c: the HID device interfaces present now, read from the
+   configuration manager without talking to any device. */
+wchar_t *tecla_hid_interface_list(void);
+void tecla_hid_free(void *pointer);
+#endif
+
 #endif
