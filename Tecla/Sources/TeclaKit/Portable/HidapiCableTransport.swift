@@ -51,11 +51,14 @@ final class HidapiCableTransport: CableTransport, @unchecked Sendable {
     }
 
     /// Closes the device once any call in progress has finished. Safe to call more than once.
-    func close() {
+    /// `then` runs once the device is closed.
+    func close(then: (@Sendable () -> Void)? = nil) {
         queue.async { [self] in
-            guard !closed else { return }
-            closed = true
-            handle.close()
+            if !closed {
+                closed = true
+                handle.close()
+            }
+            then?()
         }
     }
 }

@@ -7,6 +7,7 @@ import Testing
 private final class EventLog: Sendable {
     private final class Store: Sendable {
         let events = Mutex<[DeviceEvent]>([])
+        let finished = Mutex(false)
     }
 
     private let store = Store()
@@ -15,8 +16,12 @@ private final class EventLog: Sendable {
     init(_ stream: AsyncStream<DeviceEvent>) {
         task = Task { [store] in
             for await event in stream { store.events.withLock { $0.append(event) } }
+            store.finished.withLock { $0 = true }
         }
     }
+
+    /// The stream ended.
+    var finished: Bool { store.finished.withLock { $0 } }
 
     var all: [DeviceEvent] { store.events.withLock { $0 } }
 
@@ -234,4 +239,135 @@ private func windowsReceiver(_ instance: String) -> [HidDeviceEntry] {
 @Test func platformDeviceMonitorIsMadeWithOpenCable() {
     _ = PlatformDeviceMonitor(openCable: true)
     _ = PlatformDeviceMonitor()
+}
+
+// MARK: - Follow-up 1: dead receiver handles, recheck, Windows groups
+
+/// No two open handles on one interface, and no path opened twice at once.
+private func expectOneOpenPerInterface(_ backend: FakeHidBackend) {
+    let keys = backend.openPaths.map { HidapiDeviceMonitor.interfaceKey(path: $0) }
+    #expect(Set(keys).count == keys.count)
+    #expect(backend.violations.isEmpty)
+}
+
+private let receiverFrame = frame([0x13, 0x0A, 0x01, 0x00, 0x03, 0x00, 0x57, 0x00], sum: 0x78)
+
+@Test func hidapiMonitorReceiverReadFailureDisconnectsAndReopensOnce() async throws {
+    let backend = FakeHidBackend()
+    backend.set(HidDeviceEntry.linuxReceiver())
+    let log = EventLog(monitor(backend).events())
+    defer { log.stop() }
+    try await hidWaitUntil { log.all.count == 1 }
+    guard case .connected(_, .receiver(let transport)?) = log.all[0] else { Issue.record("no receiver"); return }
+    let first = backend.handles[0]
+
+    // The read fails while the device stays listed (sleep and wake, USB reset).
+    first.script([.fail(after: .zero)])
+    try await hidWaitUntil { log.all.count >= 2 }
+    #expect(log.labels[1] == "gone receiver FF02/2")
+    #expect(first.closeCount == 1)                  // closed, after the reader stopped
+    #expect(first.violations.isEmpty)
+    let sentAt = ContinuousClock.now
+    await #expect(throws: IOKitError.notOpen) { try await transport.send(receiverFrame) }
+    #expect(ContinuousClock.now - sentAt < .milliseconds(250))
+
+    // Still listed at the next poll: opened again, once.
+    try await hidWaitUntil { log.all.count == 3 }
+    #expect(log.labels[2] == "connected receiver FF02/2 open")
+    #expect(backend.opened == ["/dev/hidraw3", "/dev/hidraw3"])
+    expectOneOpenPerInterface(backend)
+
+    // Dies again without having left the list: reported, then left alone.
+    backend.handles[1].script([.fail(after: .zero)])
+    try await hidWaitUntil { log.all.count == 4 }
+    #expect(log.labels[3] == "gone receiver FF02/2")
+    let polls = backend.enumerations
+    try await hidWaitUntil { backend.enumerations > polls + 5 }
+    #expect(log.all.count == 4)
+    #expect(backend.opened.count == 2)
+    #expect(backend.handles[1].closeCount == 1 && backend.handles[1].violations.isEmpty)
+
+    // Gone (no second `disconnected`) and back: opened again.
+    backend.set([])
+    let gonePolls = backend.enumerations
+    try await hidWaitUntil { backend.enumerations > gonePolls + 2 }
+    #expect(log.all.count == 4)
+    backend.set(HidDeviceEntry.linuxReceiver())
+    try await hidWaitUntil { log.all.count == 5 }
+    #expect(log.labels[4] == "connected receiver FF02/2 open")
+    #expect(backend.opened.count == 3)
+    #expect(log.labels.filter { $0.hasPrefix("gone") }.count == 2)  // one per death
+    expectOneOpenPerInterface(backend)
+}
+
+@Test func hidapiMonitorParkedReceiverReopensWithANewStream() async throws {
+    let backend = FakeHidBackend()
+    backend.set(HidDeviceEntry.linuxReceiver())
+    let watch = monitor(backend)
+    let log = EventLog(watch.events())
+    try await hidWaitUntil { log.all.count == 1 }
+    backend.handles[0].script([.fail(after: .zero)])
+    try await hidWaitUntil { log.all.count == 3 }
+    backend.handles[1].script([.fail(after: .zero)])
+    try await hidWaitUntil { log.all.count == 4 }
+    #expect(backend.opened.count == 2)
+    let again = EventLog(watch.events())  // the app's «recheck»
+    defer { again.stop() }
+    try await hidWaitUntil { again.all.count == 1 }
+    #expect(again.labels == ["connected receiver FF02/2 open"])
+    #expect(backend.opened.count == 3)
+    try await hidWaitUntil { log.finished }
+}
+
+@Test func hidapiMonitorNewStreamStartsFromACleanSlate() async throws {
+    let backend = FakeHidBackend()
+    backend.set(HidDeviceEntry.linuxReceiver() + HidDeviceEntry.linuxCable())
+    let watch = monitor(backend, openCable: true)
+    let first = EventLog(watch.events())
+    try await hidWaitUntil { first.all.count == 2 }
+    let old = backend.handles
+    #expect(old.count == 2)
+    // A new stream while the first is still being iterated.
+    let second = EventLog(watch.events())
+    defer { second.stop() }
+    try await hidWaitUntil { second.all.count == 2 }
+    #expect(second.labels == ["connected receiver FF02/2 open", "connected cable FF00/1 open"])
+    #expect(old.allSatisfy { $0.closeCount == 1 && $0.violations.isEmpty })
+    #expect(backend.opened == ["/dev/hidraw3", "/dev/hidraw5", "/dev/hidraw3", "/dev/hidraw5"])
+    #expect(backend.violations.isEmpty)  // each path closed before it was opened again
+    try await hidWaitUntil { first.finished }  // the first stream ended
+    #expect(first.all.count == 2)  // and reported nothing more
+    expectOneOpenPerInterface(backend)
+}
+
+@Test func hidapiMonitorWindowsRealisticGroups() async throws {
+    let backend = FakeHidBackend()
+    // A cable with a single collection: no `&colNN` in its path.
+    let cable = HidDeviceEntry(
+        path: #"\\?\HID#VID_258A&PID_010C&MI_02#8&3c1d2e4f&0&0000#{4d1e55b2-f16f-11cf-88cb-001111000030}"#,
+        vendorID: 0x258A, productID: 0x010C, usagePage: 0xFF00, usage: 0x01, product: "Gaming Keyboard",
+        interfaceNumber: 2)
+    let one = windowsReceiver("8&2b7d4a6&0")
+    let two = windowsReceiver("8&11aa22bb&0")
+    let all = one + two + [cable]
+    #expect(Set(one.map { HidapiDeviceMonitor.interfaceKey(path: $0.path) }).count == 1)
+    #expect(Set(all.map { HidapiDeviceMonitor.interfaceKey(path: $0.path) }).count == 3)
+    #expect(HidapiDeviceMonitor.interfaces(in: all).map(\.path) == [one[2].path, two[2].path, cable.path])
+
+    backend.set(all)
+    let log = EventLog(monitor(backend, openCable: true).events())
+    defer { log.stop() }
+    try await hidWaitUntil { log.all.count == 3 }
+    #expect(log.labels == ["connected receiver FF02/2 open", "connected receiver FF02/2 open", "connected cable FF00/1 open"])
+    #expect(backend.opened == [one[2].path, two[2].path, cable.path])
+    guard case .connected(let a, _) = log.all[0], case .connected(let b, _) = log.all[1] else { return }
+    #expect(a.registryID != b.registryID)
+    expectOneOpenPerInterface(backend)
+    // One receiver unplugged: only it goes.
+    backend.set(one + [cable])
+    try await hidWaitUntil { log.all.count == 4 }
+    #expect(log.labels[3] == "gone receiver FF02/2")
+    guard case .disconnected(let gone) = log.all[3] else { return }
+    #expect(gone.registryID == b.registryID)
+    expectOneOpenPerInterface(backend)
 }

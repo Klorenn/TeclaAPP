@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 
 /// Watches for the receiver and the keyboard's cable through hidapi, which does not announce
 /// arrivals: it enumerates every `interval` and compares. Same events as `IOKitDeviceMonitor`.
@@ -10,11 +11,15 @@ import Foundation
 ///   unknown devices never are. Enumerating opens nothing.
 /// - An interface that failed to open stays known (no retry each poll) until it disappears;
 ///   it is tried again when it comes back, or by a new `events()` stream.
+/// - A receiver whose read fails while still listed is reported `disconnected` and reopened
+///   once at the next poll (see `PollWatch`).
 /// - A failed enumeration counts as "no change".
 public final class HidapiDeviceMonitor: Sendable {
     private let openCable: Bool
     private let backend: any HidBackend
     private let interval: Duration
+    /// The watch of the latest `events()` stream.
+    private let current = Mutex<PollWatch?>(nil)
 
     /// `openCable: false` (the CLI) only detects the cable.
     public init(openCable: Bool = false, backend: any HidBackend, interval: Duration = .seconds(2)) {
@@ -23,15 +28,26 @@ public final class HidapiDeviceMonitor: Sendable {
         self.interval = interval
     }
 
-    /// Devices already present are reported at once, then arrivals and removals. Each call
-    /// starts an independent watch. Ending the stream (cancelling the task that iterates it,
-    /// or dropping it) stops the watch and closes the interfaces it opened, so keep iterating
-    /// for as long as their transports are in use.
+    /// Devices already present are reported at once, then arrivals and removals. Ending the
+    /// stream (cancelling the task that iterates it, or dropping it) stops the watch and closes
+    /// the interfaces it opened, so keep iterating for as long as their transports are in use.
+    ///
+    /// Each call starts from a clean slate (the app's "recheck", the way out of a dead handle
+    /// after sleep and wake): the previous stream of this monitor ends, everything it opened is
+    /// closed, and only then does the new watch enumerate and open again.
     public func events() -> AsyncStream<DeviceEvent> {
         let (stream, sink) = AsyncStream.makeStream(of: DeviceEvent.self)
         let watch = PollWatch(backend: backend, sink: sink, openCable: openCable, interval: interval)
         sink.onTermination = { _ in watch.stop() }
-        watch.start()
+        let previous = current.withLock { current in
+            defer { current = watch }
+            return current
+        }
+        if let previous {
+            previous.stop(then: { watch.start() })
+        } else {
+            watch.start()
+        }
         return stream
     }
 
@@ -114,28 +130,72 @@ private enum OpenedHidapiTransport {
     case receiver(HidapiReceiverTransport)
     case cable(HidapiCableTransport)
 
-    func close() {
+    func close(then: (@Sendable () -> Void)? = nil) {
         switch self {
-        case .receiver(let transport): transport.close()
-        case .cable(let transport): transport.close()
+        case .receiver(let transport): transport.close(then: then)
+        case .cable(let transport): transport.close(then: then)
         }
     }
 }
 
-/// One polling watch, from `events()` until its stream ends.
+/// Runs its work the first time only.
+private final class RunOnce: Sendable {
+    private let work: Mutex<(@Sendable () -> Void)?>
+
+    init(_ work: @escaping @Sendable () -> Void) {
+        self.work = Mutex(work)
+    }
+
+    func run() {
+        let pending = work.withLock { work in
+            defer { work = nil }
+            return work
+        }
+        pending?()
+    }
+}
+
+/// One polling watch, from `events()` until its stream ends or the next `events()` replaces it.
 ///
-/// `@unchecked Sendable`: `devices` and `stopped` are only touched on `queue`, where every poll
-/// and `stop()` run.
+/// A receiver whose read fails while it is still listed (sleep and wake, a USB reset: it can
+/// come back under the same path between two polls) is reported `disconnected` at once and,
+/// if still listed at the next poll, opened again as a new arrival, once. If it dies again
+/// before it has disappeared from the list, it is reported `disconnected` and left alone until
+/// it disappears and comes back, or a new `events()` stream starts.
+///
+/// `@unchecked Sendable`: everything mutable is only touched on `queue`, where every poll,
+/// every read-failure notice and `stop(then:)` run.
 private final class PollWatch: @unchecked Sendable {
+    /// How long a replacing watch waits for this one's interfaces to close before it starts
+    /// anyway (a hidapi call that never returns must not stop the recheck).
+    static let closeWait: DispatchTimeInterval = .seconds(5)
+
+    private struct Device {
+        let key: String
+        let info: DeviceInfo
+        /// The path opened (or that would be opened).
+        let path: String
+        /// `nil` when detected only or when opening failed.
+        let transport: OpenedHidapiTransport?
+        /// Tells this device's read-failure notice from a later one of the same interface.
+        let token: Int
+    }
+
     private let queue = DispatchQueue(label: "local.tecla.hidapi-monitor")
     private let backend: any HidBackend
     private let sink: AsyncStream<DeviceEvent>.Continuation
     private let openCable: Bool
     private let interval: Duration
-    /// Known interfaces by key, in arrival order; `transport` is `nil` when detected only or
-    /// when opening failed.
-    private var devices: [(key: String, info: DeviceInfo, transport: OpenedHidapiTransport?)] = []
+    /// Known interfaces, in arrival order.
+    private var devices: [Device] = []
+    /// Interfaces whose receiver died while listed and have not disappeared since.
+    private var diedOnce: Set<String> = []
+    /// Interfaces that died twice that way: not opened again until they disappear.
+    private var parked: Set<String> = []
+    private var nextToken = 0
     private var stopped = false
+    /// Closes started by `stop(then:)` that have not finished yet.
+    private let closing = DispatchGroup()
 
     init(backend: any HidBackend, sink: AsyncStream<DeviceEvent>.Continuation, openCable: Bool, interval: Duration) {
         self.backend = backend
@@ -148,13 +208,24 @@ private final class PollWatch: @unchecked Sendable {
         queue.async { [self] in poll() }
     }
 
-    /// Closes every interface this watch opened and stops polling. Any thread.
-    func stop() {
+    /// Stops polling, ends the stream and closes every interface this watch opened. `then` runs
+    /// once they are all closed (or after `closeWait`). Any thread, more than once.
+    func stop(then: (@Sendable () -> Void)? = nil) {
         queue.async { [self] in
-            guard !stopped else { return }
-            stopped = true
-            devices.forEach { $0.transport?.close() }
-            devices.removeAll()
+            if !stopped {
+                stopped = true
+                for device in devices {
+                    guard let transport = device.transport else { continue }
+                    closing.enter()
+                    transport.close(then: { [closing] in closing.leave() })
+                }
+                devices.removeAll()
+                sink.finish()
+            }
+            guard let then else { return }
+            let once = RunOnce(then)
+            closing.notify(queue: .global()) { once.run() }
+            DispatchQueue.global().asyncAfter(deadline: .now() + Self.closeWait) { once.run() }
         }
     }
 
@@ -177,35 +248,64 @@ private final class PollWatch: @unchecked Sendable {
             sink.yield(.disconnected(device.info))
         }
         devices.removeAll { !keys.contains($0.key) }
-        for interface in present where !devices.contains(where: { $0.key == interface.key }) {
+        // Gone from the list: a death no longer counts, and a parked interface may come back.
+        diedOnce.formIntersection(keys)
+        parked.formIntersection(keys)
+        for interface in present
+        where !parked.contains(interface.key) && !devices.contains(where: { $0.key == interface.key }) {
             arrived(interface)
         }
     }
 
     private func arrived(_ interface: HidapiDeviceMonitor.Interface) {
         let info = interface.info
+        nextToken += 1
+        let token = nextToken
+        func add(_ transport: OpenedHidapiTransport?) {
+            devices.append(Device(key: interface.key, info: info, path: interface.path, transport: transport, token: token))
+        }
         let opens = info.kind == .receiver || (openCable && DeviceMatching.isCableControl(info))
         guard opens else {
-            devices.append((interface.key, info, nil))
+            add(nil)
             sink.yield(.connected(info, nil))
             return
         }
+        // Never two open transports on one interface.
+        let key = HidapiDeviceMonitor.interfaceKey(path: interface.path)
+        guard !devices.contains(where: { $0.transport != nil && HidapiDeviceMonitor.interfaceKey(path: $0.path) == key })
+        else { return }
         let handle: any HidHandle
         do {
             handle = try backend.open(path: interface.path)
         } catch {
-            devices.append((interface.key, info, nil))
+            add(nil)
             sink.yield(.openFailed(info, error as? IOKitError ?? .hidOpenFailed))
             return
         }
         if info.kind == .receiver {
-            let transport = HidapiReceiverTransport.open(handle: handle)
-            devices.append((interface.key, info, .receiver(transport)))
+            let transport = HidapiReceiverTransport.open(handle: handle, onReadFailure: { [weak self] in
+                guard let self else { return }
+                queue.async { self.readFailed(token: token) }
+            })
+            add(.receiver(transport))
             sink.yield(.connected(info, .receiver(transport)))
         } else {
             let transport = HidapiCableTransport(handle: handle)
-            devices.append((interface.key, info, .cable(transport)))
+            add(.cable(transport))
             sink.yield(.connected(info, .cable(transport)))
+        }
+    }
+
+    /// The receiver opened as `token` stopped reading because a read failed; its device is
+    /// already closed.
+    private func readFailed(token: Int) {
+        guard !stopped, let index = devices.firstIndex(where: { $0.token == token }) else { return }
+        let device = devices.remove(at: index)
+        sink.yield(.disconnected(device.info))
+        if diedOnce.contains(device.key) {
+            parked.insert(device.key)
+        } else {
+            diedOnce.insert(device.key)
         }
     }
 }

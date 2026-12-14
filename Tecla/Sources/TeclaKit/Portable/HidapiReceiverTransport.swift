@@ -13,7 +13,10 @@ import Synchronization
 ///   collection's longest input report) and checked by `InputReport.normalized`; keystrokes
 ///   and every other report are dropped unread.
 /// - `inputReports` supports a single consumer; it finishes when the device goes away (a read
-///   fails) or `close()` runs, and when its consumer stops, the device is closed.
+///   fails) or `close()` runs, and when its consumer stops, the device is closed. After a failed
+///   read, sends fail at once with `IOKitError.notOpen` (as after an unplug on the Mac) and
+///   `onReadFailure` runs once the device is closed, so the monitor can report the removal even
+///   when the device comes back under the same path before the next poll.
 /// - Writes run one at a time on `writeQueue`, alongside the reader's reads (hidapi allows a read
 ///   and a write at once). The device is closed once, on `writeQueue` after the reader has left
 ///   its last `hid_read_timeout`, so no call is ever inside hidapi when `hid_close` runs.
@@ -26,6 +29,10 @@ final class HidapiReceiverTransport: HIDTransport, Sendable {
     private struct State {
         /// `close()` ran, or the reader stopped: no more sends, the reader leaves its loop.
         var stopping = false
+        /// `hid_close` has run.
+        var closed = false
+        /// Run once `hid_close` has run (`close(then:)`).
+        var whenClosed: [@Sendable () -> Void] = []
     }
 
     private let handle: any HidHandle
@@ -33,11 +40,14 @@ final class HidapiReceiverTransport: HIDTransport, Sendable {
     private let writeQueue = DispatchQueue(label: "local.tecla.hidapi-receiver")
     private let state = Mutex(State())
 
-    /// Takes over `handle`, an open receiver interface, and starts reading.
-    static func open(handle: any HidHandle) -> HidapiReceiverTransport {
+    /// Takes over `handle`, an open receiver interface, and starts reading. `onReadFailure` runs
+    /// once, after the device is closed, if reading stopped because a read failed (not because of
+    /// `close()`).
+    static func open(handle: any HidHandle,
+                     onReadFailure: @escaping @Sendable () -> Void = {}) -> HidapiReceiverTransport {
         let transport = HidapiReceiverTransport(handle: handle)
         transport.reports.onTermination = { [weak transport] _ in transport?.close() }
-        let reader = Thread { transport.readUntilStopped() }
+        let reader = Thread { transport.readUntilStopped(onReadFailure: onReadFailure) }
         reader.name = "local.tecla.hidapi-reader"
         reader.start()
         return transport
@@ -62,10 +72,15 @@ final class HidapiReceiverTransport: HIDTransport, Sendable {
     }
 
     /// Ends `inputReports` and closes the device once the reader has stopped. Safe to call more
-    /// than once, from any thread.
-    func close() {
-        state.withLock { $0.stopping = true }
+    /// than once, from any thread. `then` runs once the device is closed.
+    func close(then: (@Sendable () -> Void)? = nil) {
+        let closedAlready = state.withLock { state -> Bool in
+            state.stopping = true
+            if let then, !state.closed { state.whenClosed.append(then) }
+            return state.closed
+        }
         reports.finish()
+        if closedAlready { then?() }
     }
 
     /// The 20-byte 0x13 report in a buffer `hid_read_timeout` filled, or `nil` for any other report.
@@ -76,18 +91,31 @@ final class HidapiReceiverTransport: HIDTransport, Sendable {
 
     // MARK: - On the reader thread
 
-    private func readUntilStopped() {
+    private func readUntilStopped(onReadFailure: @escaping @Sendable () -> Void) {
+        var failed = false
         while !state.withLock({ $0.stopping }) {
             let raw: [UInt8]?
             do {
                 raw = try handle.read(timeoutMs: Self.readTimeoutMs)
             } catch {
-                break  // the device is gone
+                // The device is gone or was reset. A read that fails because `close()` already
+                // ran is not reported.
+                failed = !state.withLock { $0.stopping }
+                break
             }
             if let raw, let frame = Self.frame(fromHidapi: raw) { reports.yield(frame) }
         }
         close()
         // Behind any write in progress; nothing reads any more.
-        writeQueue.async { [handle] in handle.close() }
+        writeQueue.async { [self, failed] in
+            handle.close()
+            let waiting = state.withLock { state in
+                state.closed = true
+                defer { state.whenClosed = [] }
+                return state.whenClosed
+            }
+            waiting.forEach { $0() }
+            if failed { onReadFailure() }
+        }
     }
 }

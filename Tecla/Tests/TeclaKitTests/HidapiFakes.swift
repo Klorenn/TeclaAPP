@@ -135,7 +135,11 @@ final class FakeHidBackend: HidBackend, Sendable {
         var openErrors: [String: IOKitError] = [:]
         var opened: [String] = []
         var handles: [FakeHidHandle] = []
+        /// Every successful open, with its path.
+        var openedHandles: [(path: String, handle: FakeHidHandle)] = []
         var enumerations = 0
+        /// An open of a path whose previous handle is still open.
+        var violations: [String] = []
     }
 
     let state = Mutex(State())
@@ -143,6 +147,12 @@ final class FakeHidBackend: HidBackend, Sendable {
     var opened: [String] { state.withLock { $0.opened } }
     var handles: [FakeHidHandle] { state.withLock { $0.handles } }
     var enumerations: Int { state.withLock { $0.enumerations } }
+    var violations: [String] { state.withLock { $0.violations } }
+
+    /// Paths of the handles still open.
+    var openPaths: [String] {
+        state.withLock { $0.openedHandles }.filter { $0.handle.closeCount == 0 }.map(\.path)
+    }
 
     func set(_ entries: [HidDeviceEntry]) { state.withLock { $0.entries = entries } }
 
@@ -158,8 +168,12 @@ final class FakeHidBackend: HidBackend, Sendable {
         try state.withLock { state in
             state.opened.append(path)
             if let error = state.openErrors[path] { throw error }
+            if state.openedHandles.contains(where: { $0.path == path && $0.handle.closeCount == 0 }) {
+                state.violations.append("opened \(path) while still open")
+            }
             let handle = FakeHidHandle()
             state.handles.append(handle)
+            state.openedHandles.append((path, handle))
             return handle
         }
     }
