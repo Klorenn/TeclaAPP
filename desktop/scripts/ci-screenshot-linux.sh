@@ -1,12 +1,14 @@
 #!/usr/bin/env bash
 # CI only: starts the installed app (with the fake core as its sidecar) under Xvfb, inside its own
-# D-Bus session, waits until the window is mapped, has received the core's state and is painted,
-# and saves a screenshot.
+# D-Bus session, waits until a window titled "Tecla" is mapped, the shell's log shows the core's
+# state line and the screen is painted (at least 16 colours), and saves a screenshot.
+# These are signs, not a check of the content: the loading or the error screen would pass too, so
+# look at the screenshot.
 #   ci-screenshot-linux.sh <app executable> <screenshot.png> <app log>
 # WebKitGTK under Xvfb may need software rendering. The attempts go from no extra variables to
 # more of them; the log says which one painted the window (the README passes that on to users).
-# Exit codes: 0 = screenshot of the ready window, or the runner cannot take screenshots at all
-# (explained in the log); 1 = the window never got ready.
+# Exit codes: 0 = screenshot taken once those signs were there, or the runner cannot take
+# screenshots at all (explained in the log); 1 = the signs never all appeared.
 set -u
 
 app=$1
@@ -46,11 +48,12 @@ attempt() {
       echo "the app exited after ${i}s"
       break
     fi
-    xwininfo -root -tree 2>/dev/null | grep -q '"Tecla"' || continue
+    # Lines read `0x… "Tecla": ("tecla" "Tecla") …`: match the title before the colon, not the class.
+    xwininfo -root -tree 2>/dev/null | grep -Eq '^ *0x[0-9a-f]+ "Tecla": ' || continue
     grep -q 'núcleo → state' "$log" || continue
     local n
     n=$(colours /tmp/tecla-probe.png)
-    echo "after ${i}s: window mapped, state received, $n colours on screen"
+    echo "after ${i}s: window titled Tecla mapped, state line seen in the log, $n colours on screen"
     if [ "$n" -ge 16 ]; then
       ready=1
       break
@@ -75,6 +78,6 @@ attempt "no extra variables" && exit 0
 attempt "WEBKIT_DISABLE_DMABUF_RENDERER=1" WEBKIT_DISABLE_DMABUF_RENDERER=1 && exit 0
 attempt "WEBKIT_DISABLE_DMABUF_RENDERER=1 LIBGL_ALWAYS_SOFTWARE=1" \
   WEBKIT_DISABLE_DMABUF_RENDERER=1 LIBGL_ALWAYS_SOFTWARE=1 && exit 0
-echo "::error::the Tecla window never got ready (mapped, with the core's state and painted)"
+echo "::error::never saw all of: a window titled Tecla, the state line in the log, a painted screen"
 import -window root "$out" 2>/dev/null
 exit 1

@@ -1,9 +1,10 @@
-# CI only: starts the installed app (with the fake core as its sidecar), waits until its window
-# "Tecla" exists, the shell has received the core's state and the screen is painted, and saves a
-# screenshot of the desktop.
+# CI only: starts the installed app (with the fake core as its sidecar), waits until its main
+# window is titled "Tecla", the shell's log shows the core's state line and the screen is painted
+# (at least 16 colours), and saves a screenshot of the desktop. These are signs, not a check of the
+# content: the loading or the error screen would pass too, so look at the screenshot.
 #   ci-screenshot-windows.ps1 -App <tecla.exe> -Out <screenshot.png> -Log <copy of the app log>
-# Exit codes: 0 = screenshot of the ready window, or the runner has no desktop to capture
-# (explained in the log); 1 = the window never got ready.
+# Exit codes: 0 = screenshot taken once those signs were there, or the runner has no desktop to
+# capture (explained in the log); 1 = the signs never all appeared.
 param(
   [Parameter(Mandatory)] [string] $App,
   [Parameter(Mandatory)] [string] $Out,
@@ -57,7 +58,12 @@ for ($i = 1; $i -le 60; $i++) {
   if ($proc.MainWindowTitle -ne "Tecla") { continue }
   if (-not ((Get-AppLog) -match "núcleo → state")) { continue }
   $n = Save-Screen "$env:RUNNER_TEMP\tecla-probe.png"
-  Write-Output "after ${i}s: window 'Tecla', state received, $n colours on screen"
+  if ($n -lt 0) {
+    # One retry before concluding the desktop cannot be captured.
+    Start-Sleep -Seconds 2
+    $n = Save-Screen "$env:RUNNER_TEMP\tecla-probe.png"
+  }
+  Write-Output "after ${i}s: window titled 'Tecla', state line seen in the log, $n colours on screen"
   if ($n -lt 0) {
     Write-Output "::warning::this runner has no desktop that can be captured: no screenshot"
     break
@@ -77,6 +83,6 @@ Set-Content -Path $Log -Value $text -Encoding UTF8
 Write-Output "--- app log"
 Write-Output $text
 if ($ready -or $captureFailed) { exit 0 }
-Write-Output "::error::the Tecla window never got ready (window 'Tecla', the core's state, painted)"
+Write-Output "::error::never saw all of: a window titled 'Tecla', the state line in the log, a painted screen"
 [void](Save-Screen $Out)
 exit 1

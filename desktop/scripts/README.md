@@ -5,7 +5,8 @@
 | `fake-core.mjs` | Núcleo falso (node): habla el protocolo de `desktop/PUENTE.md` sin tocar ningún dispositivo. Lo usan las pruebas de la carcasa (`cargo test`) y el desarrollo. |
 | `fake-core-launcher/` | El núcleo falso como `.exe` (Windows exige un ejecutable de verdad como sidecar): lleva `fake-core.mjs` dentro y lo ejecuta con el `node` del PATH. |
 | `install-fake-core.mjs` | **El único paso que elige el núcleo falso** (`pnpm fake-core`): deja el sidecar en `src-tauri/binaries/`. |
-| `ci-screenshot-linux.sh`, `ci-screenshot-windows.ps1` | Solo CI: arrancan la app instalada, esperan a que la ventana esté lista y hacen la captura. |
+| `ci-screenshot-linux.sh`, `ci-screenshot-windows.ps1` | Solo CI: arrancan la app instalada y hacen la captura cuando ven tres señales: una ventana titulada «Tecla», la línea del `state` en el registro de la carcasa y la pantalla pintada (16 colores o más). No comprueban lo que muestra la ventana (la pantalla de carga o la de error también pasarían): eso se mira en la captura. |
+| `LEEME-prueba.txt` | Va como `LEEME.txt` en los artefactos de CI: avisa de que son versiones de prueba con el núcleo falso. |
 | `check-strings.mjs` | Comprueba que todos los textos de la ventana tengan traducción. |
 
 ## Cambiar al núcleo de verdad
