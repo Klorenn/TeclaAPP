@@ -34,13 +34,14 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: swift --version
       - run: swift build --build-tests
-      # One automatic retry: a few timing-sensitive tests (e.g. cancelWhileWaitingForKeysNeverSends)
-      # can miss their margin on a loaded runner. A second failure fails the job.
+      # One automatic retry, without running tests in parallel: a few timing-sensitive tests
+      # (e.g. cancelWhileWaitingForKeysNeverSends) can miss their margin on a loaded runner.
+      # A second failure fails the job.
       - name: swift test (retried once)
         run: |
           swift test && exit 0
-          echo "::warning::swift test failed; retrying once (timing-sensitive tests)"
-          swift test
+          echo "::warning::swift test failed; retrying once, not in parallel (timing-sensitive tests)"
+          swift test --no-parallel
 
   windows:
     runs-on: windows-latest
@@ -49,6 +50,9 @@ jobs:
       run:
         working-directory: Tecla
     steps:
+      # The sources as they are in the repository (LF): some tests read them and look for "\n".
+      - run: git config --global core.autocrlf false
+        working-directory: .
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # Downloads and runs the official swift.org Windows installer (download.swift.org, the same
       # toolchain as `winget install Swift.Toolchain`), then sets up the Visual Studio developer
@@ -65,6 +69,6 @@ jobs:
         run: |
           swift test
           if ($LASTEXITCODE -ne 0) {
-            Write-Output "::warning::swift test failed; retrying once (timing-sensitive tests)"
-            swift test
+            Write-Output "::warning::swift test failed; retrying once, not in parallel (timing-sensitive tests)"
+            swift test --no-parallel
           }
