@@ -1,0 +1,14 @@
+# The fake core as a real executable (Windows needs a .exe as the sidecar). It carries
+# ../fake-core.mjs inside and runs it with the `node` found in PATH. Development and CI only.
+[package]
+name = "fake-core-launcher"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[[bin]]
+name = "fake-core-launcher"
+path = "src/main.rs"
+
+# Not part of any other workspace.
+[workspace]
