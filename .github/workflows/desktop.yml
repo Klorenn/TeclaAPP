@@ -1,0 +1,87 @@
+# Tecla off macOS: builds and tests the Swift package (TeclaKit) on Linux and Windows.
+# Later tasks add the packaging of the desktop app to this same file.
+name: desktop
+
+on:
+  push:
+    branches:
+      - feat/windows-linux
+      - feat/wl-*
+    paths:
+      - "Tecla/**"
+      - "desktop/**"
+      - ".github/workflows/desktop.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A new push cancels the run still going on the same branch.
+concurrency:
+  group: desktop-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  linux:
+    runs-on: ubuntu-22.04
+    # Official Swift image (Ubuntu 22.04 "jammy"), the same toolchain as Tecla/scripts/linux.sh.
+    container: swift:6.4.3-jammy
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: Tecla
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # hidapi's Linux backend (Sources/CHidapi) needs the libudev headers. The container runs
+      # as root and has no sudo.
+      - name: Install libudev-dev
+        run: apt-get update && apt-get install -y --no-install-recommends libudev-dev
+      - run: swift --version
+      - run: swift build --build-tests
+      # One automatic retry, without running tests in parallel: a few timing-sensitive tests
+      # (e.g. cancelWhileWaitingForKeysNeverSends) can miss their margin on a loaded runner.
+      # A second failure fails the job.
+      - name: swift test (retried once)
+        run: |
+          swift test && exit 0
+          echo "::warning::swift test failed; retrying once, not in parallel (timing-sensitive tests)"
+          swift test --no-parallel
+
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: Tecla
+    steps:
+      # The sources as they are in the repository (LF): some tests read them and look for "\n".
+      - run: git config --global core.autocrlf false
+        working-directory: .
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # Downloads and runs the official swift.org Windows installer (download.swift.org, the same
+      # toolchain as `winget install Swift.Toolchain`), then sets up the Visual Studio developer
+      # environment the toolchain needs. `cache` keeps the downloaded installer between runs.
+      - uses: compnerd/gha-setup-swift@9ff1ee4c44888c5817fc14d1b257ac8cabb4935f # v0.5.1
+        with:
+          swift-version: swift-6.4.3-release
+          swift-build: 6.4.3-RELEASE
+          cache: true
+      # Where the toolchain and its runtime DLLs are (for the packaging steps).
+      - name: Swift toolchain location
+        run: |
+          swift --version
+          (Get-Command swift).Source
+          where.exe swiftCore.dll
+      - run: swift build --build-tests
+      # Not in parallel here: in parallel, six timing-sensitive tests (blockingCallTimesOut,
+      # unplugFailsPendingFast, cancelWhileWaitingForKeysNeverSends, cancellingBurstWaitFreesQueue,
+      # noEchoIsNotWaitedForAndNothingIsResent, silentBlockReadIsNoResponseWithoutRetry) missed
+      # their margins on every run on this runner; one by one they all pass. Then one automatic
+      # retry, as on Linux.
+      - name: swift test (not in parallel, retried once)
+        run: |
+          swift test --no-parallel
+          if ($LASTEXITCODE -ne 0) {
+            Write-Output "::warning::swift test failed; retrying once (timing-sensitive tests)"
+            swift test --no-parallel
+          }

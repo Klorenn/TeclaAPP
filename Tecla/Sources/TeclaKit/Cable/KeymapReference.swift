@@ -49,8 +49,14 @@ public struct KeymapReference: Sendable {
         try Data(block.bytes).write(to: temporary, options: .atomic)
         defer { try? fm.removeItem(at: temporary) }
         do {
+            #if os(Windows)
+            // There `linkItem` makes a symbolic link (to the file removed just below). A move does
+            // not replace either: it fails if the name exists, so a file that appeared meanwhile is kept.
+            try fm.moveItem(at: temporary, to: destination)
+            #else
             // A hard link fails if the name exists, so a file that appeared meanwhile is kept.
             try fm.linkItem(at: temporary, to: destination)
+            #endif
         } catch CocoaError.fileWriteFileExists {
             return
         }
