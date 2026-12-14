@@ -120,12 +120,13 @@ fn hello_se_contesta_y_se_guarda_la_foto() {
     host.wait_for("state", T, |l| count(l, "state") == 1);
     let lines = host.lines();
     let kinds: Vec<_> = lines.iter().map(|l| kind(l)).collect();
-    assert_eq!(kinds, ["reply", "strings", "state"]);
+    // La respuesta al hello de la carcasa (id ≥ 1.000.000.000) no llega a la ventana.
+    assert_eq!(kinds, ["strings", "state"]);
 
     let snap = sup.snapshot();
     assert_eq!(snap.len(), 2);
     assert_eq!(kind(&snap[0]), "strings");
-    assert_eq!(snap[1], lines[2], "la foto es la línea tal cual");
+    assert_eq!(snap[1], lines[1], "la foto es la línea tal cual");
 
     let log = host.log.lock().unwrap();
     assert_eq!(
@@ -134,7 +135,7 @@ fn hello_se_contesta_y_se_guarda_la_foto() {
     );
     drop(log);
     assert!(sup.backups_folder().unwrap().ends_with("Copias"));
-    sup.shutdown();
+    sup.shutdown(Duration::ZERO);
 }
 
 #[test]
@@ -147,15 +148,30 @@ fn las_lineas_de_la_ventana_se_comprueban_y_se_reenvian() {
     assert!(sup.send("{\"id\":50,\n\"cmd\":\"recheck\"}").is_err());
     assert!(sup.send(r#"{"id":51,"cmd":"quit"}"#).is_err());
 
+    for bad in [
+        r#"{"cmd":"recheck"}"#,
+        r#"{"id":0,"cmd":"recheck"}"#,
+        r#"{"id":-3,"cmd":"recheck"}"#,
+        r#"{"id":1.5,"cmd":"recheck"}"#,
+        r#"{"id":"7","cmd":"recheck"}"#,
+        r#"{"id":1000000000,"cmd":"recheck"}"#,
+        r#"{"id":null,"cmd":"recheck"}"#,
+    ] {
+        assert!(sup.send(bad).is_err(), "{bad}");
+    }
+
+    sup.send(r#"{"id":999999999,"cmd":"recheck"}"#).unwrap();
+    host.wait_for("reply 999999999", T, |l| has_reply(l, 999_999_999));
     sup.send(r#"{"id":40,"cmd":"recheck"}"#).unwrap();
     host.wait_for("reply 40", T, |l| has_reply(l, 40));
-    // Lo que manda la carcasa sigue tras el id más alto de la ventana.
-    assert!(sup.lock().next_id > 40);
+    // Las líneas rechazadas no llegaron al núcleo: solo hay respuestas a 999999999 y 40.
+    thread::sleep(Duration::from_millis(200));
+    assert_eq!(count(&host.log.lock().unwrap(), "reply"), 2);
 
     sup.send(r#"{"id":41,"cmd":"notifyTest"}"#).unwrap();
     host.wait_for("notify", T, |l| !l.notifies.is_empty());
     assert_eq!(host.log.lock().unwrap().notifies[0].0, "Batería baja");
-    sup.shutdown();
+    sup.shutdown(Duration::ZERO);
 }
 
 #[test]
@@ -166,7 +182,7 @@ fn una_linea_larga_llega_entera() {
     assert!(state.len() > 100_000, "{} bytes", state.len());
     let v: Value = serde_json::from_str(&state).unwrap();
     assert!(v["state"]["diagnostics"].as_str().unwrap().len() > 100_000);
-    sup.shutdown();
+    sup.shutdown(Duration::ZERO);
 }
 
 #[test]
@@ -194,7 +210,15 @@ fn si_se_cae_se_avisa_y_se_reinicia_tres_veces() {
         .as_str()
         .unwrap()
         .contains("No se reintenta"));
+    // Ninguna respuesta a los hello de la carcasa llegó a la ventana.
+    assert_eq!(count(&log, "reply"), 0);
+    let last_error = log.lines.last().unwrap().clone();
     drop(log);
+    // Una ventana recargada ve strings, state y, al final, el error.
+    let snap = sup.snapshot();
+    let kinds: Vec<_> = snap.iter().map(|l| kind(l)).collect();
+    assert_eq!(kinds, ["strings", "state", "core-error"]);
+    assert_eq!(snap[2], last_error);
     assert!(sup.send(r#"{"id":9,"cmd":"recheck"}"#).is_err());
     // Salir con el núcleo muerto termina enseguida.
     let t0 = Instant::now();
@@ -216,7 +240,7 @@ fn una_linea_ilegible_mata_y_reinicia_el_nucleo() {
     assert!(lines
         .iter()
         .all(|l| serde_json::from_str::<Value>(l).is_ok()));
-    sup.shutdown();
+    sup.shutdown(Duration::ZERO);
 }
 
 #[test]
@@ -228,10 +252,10 @@ fn salir_manda_quit_y_espera_al_nucleo() {
     host.wait_for("salida", T, |l| l.exits == 1);
     assert!(t0.elapsed() < Duration::from_secs(4), "{:?}", t0.elapsed());
     assert!(sup.lock().running.is_none());
-    // El núcleo contestó a quit antes de salir y no hubo core-error.
+    // Sin core-error, y las respuestas a hello y quit (de la carcasa) no llegan a la ventana.
     let log = host.log.lock().unwrap();
     assert_eq!(count(&log, "core-error"), 0);
-    assert_eq!(count(&log, "reply"), 2);
+    assert_eq!(count(&log, "reply"), 0);
 }
 
 #[test]
@@ -287,8 +311,9 @@ fn clasifica_las_lineas() {
     assert!(classify("42").is_err());
     assert_eq!(
         classify(r#"{"type":"reply","id":1,"ok":true}"#),
-        Ok(Incoming::Other)
+        Ok(Incoming::Reply { id: Some(1) })
     );
+    assert_eq!(classify(r#"{"type":"battery"}"#), Ok(Incoming::Other));
     assert_eq!(
         classify(r#"{"type":"state","state":{"tray":null,"backups":{"folder":null}}}"#),
         Ok(Incoming::State {
@@ -376,4 +401,50 @@ fn las_rutas_de_windows_se_abren_sin_el_prefijo_largo() {
         path_for_opening(Path::new("/home/x/Copias")),
         "/home/x/Copias"
     );
+}
+
+#[test]
+fn el_error_final_se_borra_si_el_nucleo_vuelve_a_arrancar() {
+    let mut cfg = config(&[("FAKE_CORE_CRASH", "1"), ("FAKE_CORE_CRASH_MS", "1500")]);
+    cfg.max_restarts = 0;
+    let (sup, host) = start_with(cfg);
+    host.wait_for("error final", T, |l| count(l, "core-error") == 1);
+    assert_eq!(kind(sup.snapshot().last().unwrap()), "core-error");
+    // Un arranque que sale bien (aquí a mano) quita el error de la foto.
+    sup.start();
+    host.wait_for("segundo state", T, |l| count(l, "state") == 2);
+    let kinds: Vec<_> = sup.snapshot().iter().map(|l| kind(l)).collect();
+    assert_eq!(kinds, ["strings", "state"]);
+    sup.shutdown(Duration::ZERO);
+}
+
+#[test]
+fn al_terminar_sin_salir_se_cierra_la_entrada_y_el_nucleo_sale() {
+    let (sup, host) = start(&[]);
+    host.wait_for("state", T, |l| count(l, "state") == 1);
+    let t0 = Instant::now();
+    sup.shutdown(Duration::from_secs(5));
+    assert!(t0.elapsed() < Duration::from_secs(2), "{:?}", t0.elapsed());
+    assert!(sup.lock().running.is_none());
+    assert_eq!(count(&host.log.lock().unwrap(), "core-error"), 0);
+}
+
+#[test]
+fn al_terminar_sin_salir_un_nucleo_que_no_sale_se_mata() {
+    let (sup, host) = start(&[("FAKE_CORE_IGNORE_QUIT", "1")]);
+    host.wait_for("state", T, |l| count(l, "state") == 1);
+    let pid = sup.lock().running.as_ref().unwrap().child.id();
+    let t0 = Instant::now();
+    sup.shutdown(Duration::from_millis(500));
+    assert!(t0.elapsed() >= Duration::from_millis(450));
+    #[cfg(unix)]
+    {
+        let alive = Command::new("kill")
+            .args(["-0", &pid.to_string()])
+            .status()
+            .unwrap()
+            .success();
+        assert!(!alive, "el núcleo {pid} sigue vivo");
+    }
+    let _ = pid;
 }

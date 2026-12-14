@@ -17,6 +17,9 @@ use crate::core::{CoreConfig, Host, Supervisor, TrayTexts};
 /// Argumento con el que la sesión arranca la app: sin abrir la ventana (si hay bandeja).
 const HIDDEN_ARG: &str = "--hidden";
 
+/// Cuánto se espera al núcleo cuando la app termina sin pasar por «Salir» (el sistema no da más).
+const EXIT_GRACE: std::time::Duration = std::time::Duration::from_secs(4);
+
 struct Shell {
     supervisor: Arc<Supervisor>,
 }
@@ -145,6 +148,45 @@ async fn open_url(app: AppHandle, url: String) -> Result<(), String> {
         .map_err(|e| e.to_string())
 }
 
+/// En el Mac (solo desarrollo): el menú de la app con un «Salir» (Cmd+Q) que pasa por el flujo de
+/// salida; el predefinido de macOS termina la app sin avisar.
+#[cfg(target_os = "macos")]
+fn mac_menu(app: &tauri::App, supervisor: Arc<Supervisor>) -> tauri::Result<()> {
+    use tauri::menu::{Menu, MenuItem, PredefinedMenuItem, Submenu};
+    let quit = MenuItem::with_id(app, "app-quit", "Salir de Tecla", true, Some("CmdOrCtrl+Q"))?;
+    let app_menu = Submenu::with_items(
+        app,
+        "Tecla",
+        true,
+        &[
+            &PredefinedMenuItem::hide(app, None)?,
+            &PredefinedMenuItem::separator(app)?,
+            &quit,
+        ],
+    )?;
+    let edit = Submenu::with_items(
+        app,
+        "Edición",
+        true,
+        &[
+            &PredefinedMenuItem::undo(app, None)?,
+            &PredefinedMenuItem::redo(app, None)?,
+            &PredefinedMenuItem::separator(app)?,
+            &PredefinedMenuItem::cut(app, None)?,
+            &PredefinedMenuItem::copy(app, None)?,
+            &PredefinedMenuItem::paste(app, None)?,
+            &PredefinedMenuItem::select_all(app, None)?,
+        ],
+    )?;
+    app.set_menu(Menu::with_items(app, &[&app_menu, &edit])?)?;
+    app.on_menu_event(move |_, event| {
+        if event.id().as_ref() == "app-quit" {
+            supervisor.quit();
+        }
+    });
+    Ok(())
+}
+
 pub fn run() {
     let app = tauri::Builder::default()
         // Primero: una segunda instancia solo muestra la ventana de la primera.
@@ -215,6 +257,9 @@ pub fn run() {
                 show_main_window(&handle);
             }
 
+            #[cfg(target_os = "macos")]
+            mac_menu(app, supervisor.clone())?;
+
             app.manage(Shell {
                 supervisor: supervisor.clone(),
             });
@@ -238,10 +283,19 @@ pub fn run() {
         .expect("no se pudo iniciar Tecla");
 
     app.run(|app, event| {
-        if let RunEvent::Exit = event {
-            if let Some(shell) = app.try_state::<Shell>() {
-                shell.supervisor.shutdown();
+        let Some(shell) = app.try_state::<Shell>() else {
+            return;
+        };
+        match event {
+            // Cualquier petición de salir de la app pasa por el mismo flujo que «Salir». La que
+            // hace el propio flujo al final (`app.exit`) ya llega con `finished()`.
+            RunEvent::ExitRequested { api, .. } if !shell.supervisor.finished() => {
+                api.prevent_exit();
+                shell.supervisor.quit();
             }
+            // Caminos que no se pueden detener (fin de sesión en Windows, `terminate:` en macOS).
+            RunEvent::Exit => shell.supervisor.shutdown(EXIT_GRACE),
+            _ => {}
         }
     });
 }

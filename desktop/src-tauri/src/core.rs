@@ -86,8 +86,16 @@ pub enum Incoming {
         title: String,
         body: String,
     },
+    /// Respuesta a un pedido; `id` si es un entero.
+    Reply {
+        id: Option<u64>,
+    },
     Other,
 }
+
+/// Los `id` de la ventana van de 1 a 999.999.999; los de la carcasa, desde 1.000.000.000.
+pub const WINDOW_ID_MAX: u64 = 999_999_999;
+pub const SHELL_ID_BASE: u64 = 1_000_000_000;
 
 /// Clasifica una línea. `Err` si no es un objeto JSON.
 pub fn classify(line: &str) -> Result<Incoming, String> {
@@ -138,6 +146,9 @@ pub fn classify(line: &str) -> Result<Incoming, String> {
                 .unwrap_or("")
                 .to_owned(),
         },
+        Some("reply") => Incoming::Reply {
+            id: obj.get("id").and_then(Value::as_u64),
+        },
         _ => Incoming::Other,
     })
 }
@@ -181,24 +192,36 @@ pub fn url_allowed(url: &str) -> bool {
             .any(|c| c.is_whitespace() || c.is_control() || c == '\\')
 }
 
-/// Comprueba una línea de la ventana antes de mandarla al núcleo y devuelve su `id`, si tiene.
-pub fn check_window_line(line: &str) -> Result<Option<u64>, String> {
+/// Comprueba una línea de la ventana antes de mandarla al núcleo: un objeto JSON en una sola
+/// línea, con `id` entero de 1 a 999.999.999, y que no sea `quit`.
+pub fn check_window_line(line: &str) -> Result<(), String> {
     if line.contains(['\n', '\r']) {
         return Err("la línea no puede llevar saltos de línea".into());
     }
     let value: Value = serde_json::from_str(line).map_err(|e| format!("no es JSON: {e}"))?;
     let obj = value.as_object().ok_or("no es un objeto JSON")?;
+    match obj.get("id").and_then(Value::as_u64) {
+        Some(1..=WINDOW_ID_MAX) => {}
+        _ => {
+            return Err(format!(
+                "el id tiene que ser un entero de 1 a {WINDOW_ID_MAX}"
+            ))
+        }
+    }
     if obj.get("cmd").and_then(Value::as_str) == Some("quit") {
         return Err("salir lo hace la carcasa".into());
     }
-    Ok(obj.get("id").and_then(Value::as_u64))
+    Ok(())
 }
 
 struct Running {
     generation: u64,
     child: Child,
-    stdin: Arc<Mutex<ChildStdin>>,
+    /// Tubería propia de la carcasa (no la hereda nadie más). `None` cuando ya se cerró.
+    stdin: Stdin,
 }
+
+type Stdin = Arc<Mutex<Option<ChildStdin>>>;
 
 #[derive(Default)]
 struct Inner {
@@ -210,6 +233,8 @@ struct Inner {
     last_strings: Option<String>,
     last_state: Option<String>,
     backups_folder: Option<String>,
+    /// El `core-error` final cuando el núcleo murió y ya no se relanza (va al final de la foto).
+    final_error: Option<String>,
 }
 
 pub struct Supervisor {
@@ -225,7 +250,7 @@ impl Supervisor {
             cfg,
             host,
             inner: Mutex::new(Inner {
-                next_id: 1,
+                next_id: SHELL_ID_BASE,
                 ..Inner::default()
             }),
             exited: AtomicBool::new(false),
@@ -265,13 +290,14 @@ impl Supervisor {
                     child.id(),
                     generation
                 );
+                inner.final_error = None;
                 let stdin = child.stdin.take().expect("stdin con tubería");
                 let stdout = child.stdout.take().expect("stdout con tubería");
                 let stderr = child.stderr.take().expect("stderr con tubería");
                 inner.running = Some(Running {
                     generation,
                     child,
-                    stdin: Arc::new(Mutex::new(stdin)),
+                    stdin: Arc::new(Mutex::new(Some(stdin))),
                 });
                 drop(inner);
                 spawn_named("núcleo-stderr", move || forward_stderr(stderr));
@@ -303,7 +329,6 @@ impl Supervisor {
             inner.restarts += 1;
         }
         let attempt = inner.restarts;
-        drop(inner);
         let text = if retry {
             format!(
                 "{reason} Reintentando ({attempt} de {}).",
@@ -312,8 +337,13 @@ impl Supervisor {
         } else {
             format!("{reason} No se reintenta más.")
         };
+        let line = core_error_line(&text);
+        if !retry {
+            inner.final_error = Some(line.clone());
+        }
+        drop(inner);
         log::error!("{text}");
-        self.host.line(&core_error_line(&text));
+        self.host.line(&line);
         if retry {
             let me = Arc::clone(self);
             let delay = self.cfg.restart_delay;
@@ -399,7 +429,14 @@ impl Supervisor {
                     tray = t.clone();
                 }
                 Incoming::Notify { .. } => log::info!("núcleo → notify"),
-                Incoming::Other => log::info!("núcleo → {}", summary(&line)),
+                Incoming::Reply { id: Some(id) } if *id >= SHELL_ID_BASE => {
+                    // Respuesta a un pedido de la carcasa: no es de la ventana.
+                    log::info!("núcleo → {} (para la carcasa)", summary(&line));
+                    return;
+                }
+                Incoming::Reply { .. } | Incoming::Other => {
+                    log::info!("núcleo → {}", summary(&line))
+                }
             }
         }
         self.host.line(&line);
@@ -446,14 +483,8 @@ impl Supervisor {
 
     /// Manda una línea de la ventana (comprobada antes).
     pub fn send(&self, line: &str) -> Result<(), String> {
-        let id = check_window_line(line)?;
-        let stdin = {
-            let mut inner = self.lock();
-            if let Some(id) = id {
-                inner.next_id = inner.next_id.max(id.saturating_add(1));
-            }
-            self.stdin_of(&inner)?
-        };
+        check_window_line(line)?;
+        let stdin = self.stdin_of(&self.lock())?;
         write_line(&stdin, line)
     }
 
@@ -470,22 +501,29 @@ impl Supervisor {
         write_line(&stdin, &json!({ "id": id, "cmd": cmd }).to_string())
     }
 
-    fn stdin_of(&self, inner: &Inner) -> Result<Arc<Mutex<ChildStdin>>, String> {
+    fn stdin_of(&self, inner: &Inner) -> Result<Stdin, String> {
         match &inner.running {
             Some(r) if !inner.quitting => Ok(Arc::clone(&r.stdin)),
             _ => Err("El núcleo no está en marcha.".into()),
         }
     }
 
-    /// El último `strings` y el último `state`, los que haya.
+    /// El último `strings` y el último `state`, los que haya; si el núcleo murió y ya no se
+    /// relanza, además (al final) su `core-error`.
     pub fn snapshot(&self) -> Vec<String> {
         let inner = self.lock();
         inner
             .last_strings
             .iter()
             .chain(inner.last_state.iter())
+            .chain(inner.final_error.iter())
             .cloned()
             .collect()
+    }
+
+    /// Ya se terminó (o se está terminando) la app por el flujo de salida.
+    pub fn finished(&self) -> bool {
+        self.exited.load(Ordering::SeqCst)
     }
 
     pub fn backups_folder(&self) -> Option<String> {
@@ -543,11 +581,30 @@ impl Supervisor {
         });
     }
 
-    /// Mata el núcleo si sigue vivo (al terminar la app por cualquier otro camino).
-    pub fn shutdown(&self) {
-        let mut inner = self.lock();
-        inner.quitting = true;
-        kill(&mut inner);
+    /// La app termina por un camino que no pasa por [`Self::quit`] (fin de sesión en Windows,
+    /// `terminate:` en macOS): se cierra la entrada del núcleo, que eso lo trata como `quit`, se le
+    /// da hasta `grace` para terminar y, si sigue vivo, se lo mata. Si el núcleo ya terminó por el
+    /// flujo de salida, no hace nada.
+    pub fn shutdown(&self, grace: Duration) {
+        let running = {
+            let mut inner = self.lock();
+            inner.quitting = true;
+            inner.running.take()
+        };
+        let Some(mut r) = running else { return };
+        log::info!("la app termina sin «Salir»: se cierra la entrada del núcleo");
+        r.stdin.lock().unwrap_or_else(|e| e.into_inner()).take();
+        let deadline = Instant::now() + grace;
+        while Instant::now() < deadline {
+            if matches!(r.child.try_wait(), Ok(Some(_))) {
+                log::info!("el núcleo terminó al cerrarse su entrada");
+                return;
+            }
+            thread::sleep(Duration::from_millis(50));
+        }
+        let _ = r.child.kill();
+        let _ = r.child.wait();
+        log::warn!("el núcleo no terminó a tiempo: se lo mató");
     }
 
     fn finish(&self) {
@@ -565,8 +622,11 @@ fn kill(inner: &mut Inner) {
     }
 }
 
-fn write_line(stdin: &Mutex<ChildStdin>, line: &str) -> Result<(), String> {
-    let mut stdin = stdin.lock().unwrap_or_else(|e| e.into_inner());
+fn write_line(stdin: &Mutex<Option<ChildStdin>>, line: &str) -> Result<(), String> {
+    let mut guard = stdin.lock().unwrap_or_else(|e| e.into_inner());
+    let Some(stdin) = guard.as_mut() else {
+        return Err("La entrada del núcleo ya está cerrada.".into());
+    };
     let mut data = Vec::with_capacity(line.len() + 1);
     data.extend_from_slice(line.as_bytes());
     data.push(b'\n');
