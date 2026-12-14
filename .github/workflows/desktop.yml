@@ -1,0 +1,56 @@
+# Tecla off macOS: builds and tests the Swift package (TeclaKit) on Linux and Windows.
+# Later tasks add the packaging of the desktop app to this same file.
+name: desktop
+
+on:
+  push:
+    branches:
+      - feat/windows-linux
+      - feat/wl-*
+    paths:
+      - "Tecla/**"
+      - "desktop/**"
+      - ".github/workflows/desktop.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A new push cancels the run still going on the same branch.
+concurrency:
+  group: desktop-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  linux:
+    runs-on: ubuntu-22.04
+    # Official Swift image (Ubuntu 22.04 "jammy"), the same toolchain as Tecla/scripts/linux.sh.
+    container: swift:6.4.3-jammy
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: Tecla
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: swift --version
+      - run: swift build --build-tests
+      - run: swift test
+
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: Tecla
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # Official swift.org release, installed (with the Visual Studio environment) by the action
+      # that swift.org points to for GitHub Actions on Windows.
+      - uses: compnerd/gha-setup-swift@9ff1ee4c44888c5817fc14d1b257ac8cabb4935f # v0.5.1
+        with:
+          swift-version: swift-6.4.3-release
+          swift-build: 6.4.3-RELEASE
+          cache: true
+      - run: swift --version
+      - run: swift build --build-tests
+      - run: swift test
