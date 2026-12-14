@@ -42,7 +42,8 @@ Foto completa del estado. Se manda tras `hello` y cada vez que algo cambia (como
     "effects":[{"id":277,"name":"Personalizado"},{"id":1,"name":"Estático"}],
     "maxBrightness":9,"maxSpeed":4,
     "draft":{"effect":11,"brightness":9,"speed":3,"color":"#ff0000","multicolor":false,
-             "usesBrightness":true,"usesSpeed":true,"showsColor":true,"custom":false,
+             "usesBrightness":true,"usesSpeed":true,"showsColor":true,"showsMulticolor":true,
+             "colorNote":"Todo el teclado del color elegido.","custom":false,
              "perKey":["#000000"],"perKeyEditable":true,"perKeyNote":null,"changed":false},
     "saved":"A la deriva, brillo 9, velocidad 3",
     "save":{"link":"cable","linkText":"Por cable","enabled":false,"note":null,"busy":false,
@@ -61,6 +62,7 @@ Detalle de los campos:
 
 - `app.platform`: `"linux"`, `"windows"` o `"macos"`. `app.appearance`: `"system"`, `"light"`,
   `"dark"`. `app.demo`: `true` con el teclado simulado; la ventana muestra una etiqueta «Demostración».
+  `app.language` y los `id` de `app.languages` son `es`, `en`, `pt-BR`, `zh-Hans` y `ja`.
 - `connection.kind`: `"connected"` (por receptor), `"cable"`, `"connecting"`, `"asleep"`,
   `"noReceiver"`, `"noPermission"`, `"unknownModel"`, `"recognized"`. `title` y `detail` son los
   dos renglones de cabecera. `message` es un aviso pasajero (o `null`).
@@ -76,7 +78,10 @@ Detalle de los campos:
 - `lighting.available`: `false` cuando no hay nada que editar (sin teclado, modelo desconocido);
   entonces `draft` es `null`.
 - `lighting.draft`: lo que la persona está editando; lo guarda el núcleo. `color` puede ser `null`.
-  `usesBrightness`, `usesSpeed`, `showsColor`: qué controles tiene sentido mostrar para ese efecto.
+  `usesBrightness`, `usesSpeed`: qué controles tiene sentido mostrar para ese efecto. `showsColor`:
+  el color se guarda con ese efecto, así que se muestra el control de color. `showsMulticolor`: se
+  muestra el interruptor «Multicolor». `colorNote`: el renglón de ayuda bajo el color, o `null`.
+  El efecto con `id` 0 es «Apagado».
   `custom`: el efecto es «Personalizado» y se editan los colores por tecla. `perKey`: 126 colores
   `#rrggbb` (negro = apagada), o `null` si no se han leído. `perKeyEditable`: se pueden pintar;
   si no, `perKeyNote` dice por qué. `changed`: hay cambios sin guardar.
@@ -109,6 +114,13 @@ Un aviso del sistema que la carcasa debe mostrar (batería baja, carga completa)
 Cada pedido lleva `id` (entero, creciente) y `cmd`. Siempre recibe un `reply`. Un `cmd`
 desconocido o con datos mal formados recibe `ok:false` y no hace nada.
 
+Los datos de un pedido van en el mismo objeto, junto a `id` y `cmd`:
+
+```json
+{"id":12,"cmd":"lighting.set","brightness":7,"color":"#00ff88"}
+{"id":13,"cmd":"lighting.paint","keys":[17,18,19],"color":"#000000"}
+```
+
 Los `id` de la ventana van de 1 a 999.999.999. La carcasa también hace pedidos propios (`hello`
 al arrancar el núcleo, `quit` al salir) con `id` desde 1.000.000.000; sus `reply` no se reenvían a
 la ventana. La ventana ignora cualquier `reply` cuyo `id` no esté esperando.
@@ -136,6 +148,18 @@ lo mismo que con `quit`: termina lo que esté guardando y sale. Nunca queda vivo
 
 Abrir una carpeta (`backups.folder`), abrir un enlace, arrancar con la sesión, mostrar u ocultar la
 ventana, salir. Al salir manda `quit` y espera a que el núcleo termine.
+
+Lo que la carcasa le ofrece a la ventana (Tauri, `window.__TAURI__.core.invoke`):
+
+| Orden | Datos | Qué hace |
+|---|---|---|
+| `core_send` | `line`: el pedido como texto JSON | Se lo pasa al núcleo. Rechaza `quit`, lo que no sea un objeto JSON y los `id` fuera de 1…999.999.999. |
+| `core_snapshot` | — | Devuelve las últimas líneas guardadas (ver abajo). |
+| `autostart_get` / `autostart_set` | — / `enabled`: bool | Arrancar con la sesión. |
+| `open_path` | `path` | Abre una carpeta; solo `backups.folder` o algo dentro de ella. |
+| `open_url` | `url` | Abre un enlace; solo los que empiezan por `https://github.com/Klorenn/TeclaAPP`. |
+
+Cada línea del núcleo le llega a la ventana en el evento `core-line`.
 
 La carcasa guarda la última línea `strings` y la última `state` y se las da a la ventana cuando esta
 se abre o se recarga. Si el núcleo murió y ya no se va a relanzar, le da además
