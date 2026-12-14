@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="es" dir="ltr" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy"
+        content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self' ipc: http://ipc.localhost; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>Tecla</title>
+  <link rel="stylesheet" href="styles.css">
+  <script type="module" src="app.js"></script>
+</head>
+<body>
+  <div id="app" class="app" hidden>
+    <header class="cabecera" id="cabecera"></header>
+
+    <div class="cuerpo">
+      <nav class="lateral" data-t-label="Secciones">
+        <ul class="lateral-lista" id="lateral"></ul>
+        <div class="lateral-pie" id="lateral-pie"></div>
+      </nav>
+
+      <main class="contenido" id="contenido">
+        <div class="aviso-pasajero" id="aviso-conexion" role="status" aria-live="polite"></div>
+        <section class="seccion" id="seccion-teclado" aria-labelledby="titulo-teclado" tabindex="-1"></section>
+        <section class="seccion" id="seccion-iluminacion" aria-labelledby="titulo-iluminacion" tabindex="-1" hidden></section>
+        <section class="seccion" id="seccion-copias" aria-labelledby="titulo-copias" tabindex="-1" hidden></section>
+        <section class="seccion" id="seccion-general" aria-labelledby="titulo-general" tabindex="-1" hidden></section>
+      </main>
+    </div>
+  </div>
+
+  <div id="cargando" class="pantalla-completa" role="status">
+    <img src="icons/tecla-128.png" width="64" height="64" alt="">
+    <p data-t="Abriendo Tecla…">Abriendo Tecla…</p>
+  </div>
+
+  <div id="fallo" class="pantalla-completa fallo" role="alert" hidden>
+    <img src="icons/tecla-128.png" width="64" height="64" alt="">
+    <h1 data-t="Tecla dejó de responder">Tecla dejó de responder</h1>
+    <p data-t="Se cerró la parte de Tecla que habla con el teclado. Lo que ya estaba guardado en el teclado no se pierde.">Se cerró la parte de Tecla que habla con el teclado. Lo que ya estaba guardado en el teclado no se pierde.</p>
+    <p class="fuerte" data-t="Cierra Tecla desde el icono de la bandeja del sistema («Salir») y vuelve a abrirla.">Cierra Tecla desde el icono de la bandeja del sistema («Salir») y vuelve a abrirla.</p>
+    <details class="fallo-detalle">
+      <summary data-t="Detalles para quien ayude">Detalles para quien ayude</summary>
+      <pre id="fallo-texto"></pre>
+    </details>
+  </div>
+
+  <dialog id="dialogo" class="dialogo" aria-labelledby="dialogo-titulo" aria-describedby="dialogo-mensaje">
+    <h2 id="dialogo-titulo"></h2>
+    <p id="dialogo-mensaje"></p>
+    <div class="dialogo-botones">
+      <button type="button" class="boton" id="dialogo-cancelar"></button>
+      <button type="button" class="boton primario" id="dialogo-aceptar"></button>
+    </div>
+  </dialog>
+
+  <div class="tostada" id="tostada" role="status" aria-live="polite"></div>
+</body>
+</html>

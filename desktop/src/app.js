@@ -1,0 +1,237 @@
+// Arranque de la ventana: tema, idioma, navegación, cabecera, diálogo de confirmación, estado de
+// error y teclas pulsadas. Cada sección vive en `views/`.
+import * as puente from "./bridge.js";
+import { t, setStrings, applyStatic, langTag } from "./i18n.js";
+import { h, setText, attr, show } from "./dom.js";
+import { icono } from "./icons.js";
+import { crearCabecera } from "./views/cabecera.js";
+import { crearTeclado } from "./views/teclado.js";
+import { crearIluminacion } from "./views/iluminacion.js";
+import { crearCopias } from "./views/copias.js";
+import { crearGeneral } from "./views/general.js";
+import { crearDialogo } from "./views/dialogo.js";
+
+const SECCIONES = [
+  { id: "teclado", icono: "teclado", texto: () => t("Teclado") },
+  { id: "iluminacion", icono: "luz", texto: () => t("Iluminación") },
+  { id: "copias", icono: "copias", texto: () => t("Copias") },
+  { id: "general", icono: "ajustes", texto: () => t("General") },
+];
+
+let estado = null;
+let seccionActual = "teclado";
+let falloNucleo = false;
+
+const $ = (id) => document.getElementById(id);
+
+// ---- Tostada: avisos breves (respuestas con error, «copiado») ----
+
+let tostadaTimer = null;
+function tostada(texto, error = false) {
+  const el = $("tostada");
+  el.classList.toggle("error", error);
+  el.textContent = texto;
+  el.classList.add("visible");
+  clearTimeout(tostadaTimer);
+  tostadaTimer = setTimeout(() => el.classList.remove("visible"), error ? 6000 : 2500);
+}
+
+/** Manda un pedido; si el núcleo dice que no, lo cuenta en una tostada. */
+function enviar(cmd, data) {
+  return pedir(cmd, data).catch(() => null);
+}
+
+/** Como `enviar`, pero la promesa falla si el núcleo dijo que no (para quien necesita saberlo). */
+function pedir(cmd, data) {
+  return puente.send(cmd, data).catch((err) => {
+    if (!falloNucleo && err && err.message) tostada(err.message, true);
+    throw err;
+  });
+}
+
+const ctx = {
+  enviar,
+  pedir,
+  carcasa: (nombre, args) => puente.shellCall(nombre, args),
+  ir: (id) => irA(id, true),
+  tostada,
+};
+
+// ---- Apariencia ----
+
+const oscuroSistema = window.matchMedia("(prefers-color-scheme: dark)");
+function aplicarApariencia() {
+  const pedido = estado?.app?.appearance ?? "system";
+  const tema = pedido === "dark" || (pedido === "system" && oscuroSistema.matches) ? "dark" : "light";
+  document.documentElement.dataset.theme = tema;
+}
+oscuroSistema.addEventListener("change", aplicarApariencia);
+
+// ---- Navegación lateral ----
+
+const botonesLateral = new Map();
+function montarLateral() {
+  const lista = $("lateral");
+  for (const s of SECCIONES) {
+    const etiqueta = h("span", { class: "lateral-texto" });
+    const boton = h("button", {
+      type: "button", class: "lateral-boton", id: `ir-${s.id}`, "aria-controls": `seccion-${s.id}`,
+      onclick: () => irA(s.id, true),
+    }, icono(s.icono), etiqueta);
+    // Flechas arriba/abajo entre secciones, como en una lista de ajustes.
+    boton.addEventListener("keydown", (ev) => {
+      if (ev.key !== "ArrowDown" && ev.key !== "ArrowUp") return;
+      ev.preventDefault();
+      const i = SECCIONES.findIndex((x) => x.id === s.id);
+      const j = (i + (ev.key === "ArrowDown" ? 1 : SECCIONES.length - 1)) % SECCIONES.length;
+      botonesLateral.get(SECCIONES[j].id).boton.focus();
+    });
+    lista.append(h("li", null, boton));
+    botonesLateral.set(s.id, { boton, etiqueta, seccion: s });
+  }
+}
+
+function textosLateral() {
+  for (const { etiqueta, seccion } of botonesLateral.values()) setText(etiqueta, seccion.texto());
+}
+
+function irA(id, enfocar = false) {
+  seccionActual = id;
+  for (const s of SECCIONES) {
+    const activa = s.id === id;
+    show($(`seccion-${s.id}`), activa);
+    attr(botonesLateral.get(s.id).boton, "aria-current", activa ? "page" : null);
+  }
+  $("contenido").scrollTop = 0;
+  if (enfocar) $(`seccion-${id}`).focus({ preventScroll: true });
+  try {
+    history.replaceState(null, "", `${location.pathname}${location.search}#${id}`);
+  } catch {
+    // Algunas vistas web no dejan tocar el historial; da igual.
+  }
+}
+
+// ---- Teclas pulsadas: el núcleo no envía nada al teclado mientras se escribe ----
+
+const pulsadas = new Set();
+let algunaPulsada = false;
+function avisarTeclas() {
+  const ahora = pulsadas.size > 0;
+  if (ahora === algunaPulsada) return;
+  algunaPulsada = ahora;
+  puente.send("keyActivity", { down: ahora }).catch(() => {});
+}
+window.addEventListener("keydown", (ev) => { pulsadas.add(ev.code || ev.key); avisarTeclas(); }, true);
+window.addEventListener("keyup", (ev) => { pulsadas.delete(ev.code || ev.key); avisarTeclas(); }, true);
+window.addEventListener("blur", () => { pulsadas.clear(); avisarTeclas(); });
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) { pulsadas.clear(); avisarTeclas(); }
+});
+
+// ---- Pie de la barra lateral: versión y «Demostración» ----
+
+function actualizarPie(s) {
+  const pie = $("lateral-pie");
+  const clave = `${s.app.version}|${s.app.build}|${s.app.language}`;
+  if (pie.dataset.clave === clave) return;
+  pie.dataset.clave = clave;
+  pie.replaceChildren(
+    h("span", { class: "lateral-version" }, `Tecla ${s.app.version} (${s.app.build})`),
+    h("span", { class: "etiqueta beta" }, t("Beta")),
+  );
+}
+
+// ---- Montaje ----
+
+const vistas = {};
+let dialogo;
+let cabecera;
+
+function montar() {
+  montarLateral();
+  cabecera = crearCabecera($("cabecera"), ctx);
+  vistas.teclado = crearTeclado($("seccion-teclado"), ctx);
+  vistas.iluminacion = crearIluminacion($("seccion-iluminacion"), ctx);
+  vistas.copias = crearCopias($("seccion-copias"), ctx);
+  vistas.general = crearGeneral($("seccion-general"), ctx);
+  dialogo = crearDialogo($("dialogo"), ctx);
+  const inicial = location.hash.slice(1);
+  irA(SECCIONES.some((s) => s.id === inicial) ? inicial : "teclado");
+}
+
+function dibujar() {
+  // Con la pantalla de fallo puesta no se dibuja nada (ni se abre el diálogo) hasta otro `state`.
+  if (!estado || falloNucleo) return;
+  const s = estado;
+  document.documentElement.lang = langTag(s.app.language);
+  document.documentElement.dataset.platform = s.app.platform || "linux";
+  aplicarApariencia();
+  applyStatic();
+  textosLateral();
+  actualizarPie(s);
+  cabecera.actualizar(s);
+  for (const v of Object.values(vistas)) v.actualizar(s);
+  dialogo.actualizar(s);
+  const aviso = $("aviso-conexion");
+  setText(aviso, s.connection?.message ?? "");
+  aviso.classList.toggle("visible", Boolean(s.connection?.message));
+}
+
+let pendienteDibujo = null; // { cancelar } del dibujo en cola
+function pedirDibujo() {
+  if (pendienteDibujo) return;
+  const listo = () => {
+    pendienteDibujo = null;
+    dibujar();
+  };
+  // Con la ventana oculta (en la bandeja) no hay cuadros de animación: se dibuja igual.
+  if (document.hidden) {
+    const t = setTimeout(listo, 50);
+    pendienteDibujo = { cancelar: () => clearTimeout(t) };
+  } else {
+    const r = requestAnimationFrame(listo);
+    pendienteDibujo = { cancelar: () => cancelAnimationFrame(r) };
+  }
+}
+
+function mostrarFallo(texto) {
+  falloNucleo = true;
+  if (pendienteDibujo) {
+    pendienteDibujo.cancelar();
+    pendienteDibujo = null;
+  }
+  applyStatic($("fallo"));
+  $("fallo-texto").textContent = texto || "—";
+  show($("fallo"), true);
+  show($("app"), false);
+  show($("cargando"), false);
+  if (dialogo) dialogo.cerrar();
+}
+
+window.addEventListener("hashchange", () => {
+  const id = location.hash.slice(1);
+  if (SECCIONES.some((s) => s.id === id) && id !== seccionActual) irA(id);
+});
+
+puente.onStrings((msg) => {
+  setStrings(msg);
+  pedirDibujo();
+});
+
+puente.onState((s) => {
+  estado = s;
+  if (falloNucleo) {
+    // La carcasa volvió a arrancar el núcleo.
+    falloNucleo = false;
+    show($("fallo"), false);
+  }
+  show($("cargando"), false);
+  show($("app"), true);
+  pedirDibujo();
+});
+
+puente.onCoreError((texto) => mostrarFallo(texto));
+
+montar();
+applyStatic();
+puente.start().catch((err) => mostrarFallo(err && err.message));

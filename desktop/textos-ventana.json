@@ -1,0 +1,154 @@
+{
+  "Secciones": {"en": "Sections", "pt": "Seções", "zhHans": "部分", "ja": "セクション"},
+  "Beta": {"en": "Beta", "pt": "Beta", "zhHans": "测试版", "ja": "ベータ版"},
+  "Demostración": {"en": "Demo", "pt": "Demonstração", "zhHans": "演示", "ja": "デモ"},
+  "Abriendo Tecla…": {"en": "Opening Tecla…", "pt": "Abrindo o Tecla…", "zhHans": "正在打开 Tecla…", "ja": "Tecla を開いています…"},
+  "Tecla dejó de responder": {"en": "Tecla Stopped Responding", "pt": "O Tecla parou de responder", "zhHans": "Tecla 已停止响应", "ja": "Tecla が応答しなくなりました"},
+  "Se cerró la parte de Tecla que habla con el teclado. Lo que ya estaba guardado en el teclado no se pierde.": {
+    "en": "The part of Tecla that talks to the keyboard closed. Whatever was already saved on the keyboard isn’t lost.",
+    "pt": "A parte do Tecla que conversa com o teclado foi fechada. O que já estava salvo no teclado não se perde.",
+    "zhHans": "Tecla 中负责与键盘通信的部分已关闭。已经存储在键盘上的内容不会丢失。",
+    "ja": "キーボードとの通信を担う Tecla の部分が終了しました。キーボードに保存済みの内容は失われません。"},
+  "Cierra Tecla desde el icono de la bandeja del sistema («Salir») y vuelve a abrirla.": {
+    "en": "Quit Tecla from its icon in the system tray (“Quit”) and open it again.",
+    "pt": "Feche o Tecla pelo ícone na bandeja do sistema (“Sair”) e abra-o de novo.",
+    "zhHans": "请通过系统托盘中的 Tecla 图标（“退出”）退出 Tecla，然后重新打开。",
+    "ja": "システムトレイの Tecla アイコンから「終了」を選び、もう一度開いてください。"},
+  "Detalles para quien ayude": {"en": "Details for whoever helps you", "pt": "Detalhes para quem for ajudar", "zhHans": "供协助者查看的详细信息", "ja": "サポートする人向けの詳細"},
+
+  "Tecla está hablando con el teclado. Tarda unos segundos.": {
+    "en": "Tecla is talking to the keyboard. It takes a few seconds.",
+    "pt": "O Tecla está conversando com o teclado. Leva alguns segundos.",
+    "zhHans": "Tecla 正在与键盘通信，需要几秒钟。",
+    "ja": "Tecla がキーボードと通信しています。数秒かかります。"},
+  "El receptor está conectado, pero el teclado no contesta. Pulsa una tecla para despertarlo o enciéndelo con su interruptor.": {
+    "en": "The receiver is connected, but the keyboard isn’t answering. Press a key to wake it up, or turn it on with its switch.",
+    "pt": "O receptor está conectado, mas o teclado não responde. Pressione uma tecla para despertá-lo ou ligue-o no interruptor.",
+    "zhHans": "接收器已连接，但键盘没有响应。请按任意键唤醒键盘，或用开关将其打开。",
+    "ja": "レシーバーは接続されていますが、キーボードが応答しません。キーを押してスリープを解除するか、スイッチで電源を入れてください。"},
+  "No hay ningún teclado AULA conectado. Conecta el teclado con el cable USB o enchufa su receptor 2.4G.": {
+    "en": "No AULA keyboard is connected. Connect the keyboard with the USB cable or plug in its 2.4G receiver.",
+    "pt": "Nenhum teclado AULA está conectado. Conecte o teclado com o cabo USB ou plugue o receptor 2.4G dele.",
+    "zhHans": "没有连接 AULA 键盘。请用 USB 线连接键盘，或插入它的 2.4G 接收器。",
+    "ja": "AULA キーボードが接続されていません。USB ケーブルでキーボードを接続するか、2.4G レシーバーを差し込んでください。"},
+  "El sistema no deja que Tecla abra el teclado.": {
+    "en": "The system isn’t letting Tecla open the keyboard.",
+    "pt": "O sistema não deixa o Tecla abrir o teclado.",
+    "zhHans": "系统不允许 Tecla 打开键盘。",
+    "ja": "システムの設定で、Tecla がキーボードを開けない状態です。"},
+  "Es un teclado AULA, pero Tecla no conoce este modelo. Por seguridad, solo lee lo que tiene y no le guarda nada.": {
+    "en": "It’s an AULA keyboard, but Tecla doesn’t know this model. To be safe, it only reads what the keyboard has and saves nothing to it.",
+    "pt": "É um teclado AULA, mas o Tecla não conhece este modelo. Por segurança, ele só lê o que o teclado tem e não salva nada nele.",
+    "zhHans": "这是 AULA 键盘，但 Tecla 不认识这个型号。为安全起见，Tecla 只读取键盘中的内容，不会向其存储任何东西。",
+    "ja": "AULA のキーボードですが、Tecla が対応していないモデルです。安全のため、読み取りだけを行い、何も保存しません。"},
+  "Copiar comando": {"en": "Copy Command", "pt": "Copiar Comando", "zhHans": "拷贝命令", "ja": "コマンドをコピー"},
+  "Comando copiado": {"en": "Command copied", "pt": "Comando copiado", "zhHans": "命令已拷贝", "ja": "コマンドをコピーしました"},
+  "No se pudo copiar. Selecciona el texto y cópialo a mano.": {
+    "en": "Couldn’t copy. Select the text and copy it yourself.",
+    "pt": "Não foi possível copiar. Selecione o texto e copie-o manualmente.",
+    "zhHans": "无法拷贝。请选中文本后手动拷贝。",
+    "ja": "コピーできませんでした。テキストを選択して手動でコピーしてください。"},
+  "Volver a buscar": {"en": "Look Again", "pt": "Procurar de Novo", "zhHans": "重新查找", "ja": "もう一度探す"},
+  "Ya está, volver a buscar": {"en": "Done, Look Again", "pt": "Pronto, Procurar de Novo", "zhHans": "已完成，重新查找", "ja": "完了。もう一度探す"},
+  "Cambiar la iluminación": {"en": "Change the Lighting", "pt": "Mudar a Iluminação", "zhHans": "更改灯光", "ja": "ライティングを変更"},
+  "Tecla los reconoce por su nombre, pero no los abre ni les cambia nada.": {
+    "en": "Tecla recognizes them by name, but doesn’t open them or change anything on them.",
+    "pt": "O Tecla os reconhece pelo nome, mas não os abre nem muda nada neles.",
+    "zhHans": "Tecla 按名称识别它们，但不会打开它们，也不会更改任何内容。",
+    "ja": "Tecla は名前で認識しますが、開いたり何かを変更したりはしません。"},
+  "No hay otros teclados conectados.": {"en": "No other keyboards are connected.", "pt": "Não há outros teclados conectados.", "zhHans": "没有连接其他键盘。", "ja": "ほかのキーボードは接続されていません。"},
+
+  "Falta un permiso": {"en": "A Permission Is Missing", "pt": "Falta uma permissão", "zhHans": "缺少权限", "ja": "許可が必要です"},
+  "Antes de cambiar las luces, Tecla necesita permiso para abrir el teclado. En «Teclado» está lo que hay que hacer.": {
+    "en": "Before changing the lights, Tecla needs permission to open the keyboard. “Keyboard” shows what to do.",
+    "pt": "Antes de mudar as luzes, o Tecla precisa de permissão para abrir o teclado. Em “Teclado” está o que fazer.",
+    "zhHans": "更改灯光之前，Tecla 需要打开键盘的权限。“键盘”中说明了该怎么做。",
+    "ja": "ライトを変更する前に、Tecla にはキーボードを開く許可が必要です。手順は「キーボード」にあります。"},
+  "Ir a «Teclado»": {"en": "Go to “Keyboard”", "pt": "Ir para “Teclado”", "zhHans": "前往“键盘”", "ja": "「キーボード」へ"},
+  "Pulsa una tecla para despertarlo. Cuando conteste, aquí aparecerán sus luces.": {
+    "en": "Press a key to wake it up. When it answers, its lights will show up here.",
+    "pt": "Pressione uma tecla para despertá-lo. Quando ele responder, as luzes aparecerão aqui.",
+    "zhHans": "请按任意键唤醒键盘。键盘响应后，这里会显示它的灯光。",
+    "ja": "キーを押してスリープを解除してください。応答すると、ここにライトが表示されます。"},
+  "No hay ningún teclado conectado": {"en": "No Keyboard Connected", "pt": "Nenhum teclado conectado", "zhHans": "没有连接键盘", "ja": "キーボードが接続されていません"},
+  "Conecta un teclado AULA por cable o con su receptor para cambiar sus luces.": {
+    "en": "Connect an AULA keyboard by cable or with its receiver to change its lights.",
+    "pt": "Conecte um teclado AULA pelo cabo ou pelo receptor para mudar as luzes dele.",
+    "zhHans": "请用线缆或接收器连接 AULA 键盘，即可更改它的灯光。",
+    "ja": "ライトを変更するには、AULA キーボードをケーブルまたはレシーバーで接続してください。"},
+  "Tecla no cambia las luces de un modelo que no conoce, para no enviarle nada que no entienda.": {
+    "en": "Tecla doesn’t change the lights of a model it doesn’t know, so it never sends it anything it might not understand.",
+    "pt": "O Tecla não muda as luzes de um modelo que não conhece, para não enviar nada que ele não entenda.",
+    "zhHans": "Tecla 不会更改未知型号的灯光，以免向它发送它无法理解的内容。",
+    "ja": "理解できないデータを送らないよう、Tecla は対応していないモデルのライトを変更しません。"},
+  "Tarda unos segundos.": {"en": "It takes a few seconds.", "pt": "Leva alguns segundos.", "zhHans": "需要几秒钟。", "ja": "数秒かかります。"},
+  "La iluminación no está disponible ahora": {"en": "Lighting Isn’t Available Right Now", "pt": "A iluminação não está disponível agora", "zhHans": "灯光暂时不可用", "ja": "現在ライティングは使用できません"},
+  "Tecla todavía no ha podido leer las luces del teclado. Vuelve a intentarlo en un momento.": {
+    "en": "Tecla hasn’t been able to read the keyboard’s lights yet. Try again in a moment.",
+    "pt": "O Tecla ainda não conseguiu ler as luzes do teclado. Tente de novo daqui a pouco.",
+    "zhHans": "Tecla 还没能读取键盘的灯光。请稍后再试。",
+    "ja": "Tecla はまだキーボードのライトを読み取れていません。しばらくしてからもう一度お試しください。"},
+
+  "Haz clic en una tecla para elegirla o arrastra sobre varias. Después elige un color.": {
+    "en": "Click a key to select it, or drag across several. Then pick a color.",
+    "pt": "Clique em uma tecla para selecioná-la ou arraste sobre várias. Depois escolha uma cor.",
+    "zhHans": "点按按键即可选中，或拖移选中多个按键。然后选择颜色。",
+    "ja": "キーをクリックして選択するか、複数のキーの上をドラッグします。そのあと色を選びます。"},
+  "En el teclado: %@": {"en": "On the keyboard: %@", "pt": "No teclado: %@", "zhHans": "键盘上：%@", "ja": "キーボード上：%@"},
+  "Los colores de las teclas todavía no se han leído.": {
+    "en": "The key colors haven’t been read yet.",
+    "pt": "As cores das teclas ainda não foram lidas.",
+    "zhHans": "尚未读取按键颜色。",
+    "ja": "キーの色はまだ読み取られていません。"},
+  "Esta tecla no tiene luz propia": {"en": "This key has no light of its own", "pt": "Esta tecla não tem luz própria", "zhHans": "此按键没有独立灯光", "ja": "このキーには専用のライトがありません"},
+  "apagada": {"en": "off", "pt": "apagada", "zhHans": "熄灭", "ja": "消灯"},
+  "encendida": {"en": "lit", "pt": "acesa", "zhHans": "点亮", "ja": "点灯"},
+  "Ninguna tecla elegida": {"en": "No keys selected", "pt": "Nenhuma tecla selecionada", "zhHans": "未选中按键", "ja": "キーが選択されていません"},
+  "1 tecla elegida": {"en": "1 key selected", "pt": "1 tecla selecionada", "zhHans": "已选中 1 个按键", "ja": "1 個のキーを選択中"},
+  "%ld teclas elegidas": {"en": "%ld keys selected", "pt": "%ld teclas selecionadas", "zhHans": "已选中 %ld 个按键", "ja": "%ld 個のキーを選択中"},
+  "Pintar las teclas elegidas": {"en": "Paint the selected keys", "pt": "Pintar as teclas selecionadas", "zhHans": "为选中的按键涂色", "ja": "選択したキーを塗る"},
+  "Apagar": {"en": "Turn Off", "pt": "Apagar", "zhHans": "关闭", "ja": "消灯"},
+  "Deja las teclas elegidas en negro": {"en": "Turns the selected keys black", "pt": "Deixa as teclas selecionadas em preto", "zhHans": "将选中的按键设为黑色", "ja": "選択したキーを黒にします"},
+  "Elegir todas": {"en": "Select All", "pt": "Selecionar Todas", "zhHans": "全选", "ja": "すべて選択"},
+  "Quitar la selección": {"en": "Deselect", "pt": "Desmarcar", "zhHans": "取消选择", "ja": "選択を解除"},
+
+  "Guardar en el teclado": {"en": "Save to Keyboard", "pt": "Salvar no Teclado", "zhHans": "存储到键盘", "ja": "キーボードに保存"},
+  "Guardando…": {"en": "Saving…", "pt": "Salvando…", "zhHans": "正在存储…", "ja": "保存中…"},
+  "Hay cambios sin guardar": {"en": "There are unsaved changes", "pt": "Há alterações não salvas", "zhHans": "有未存储的更改", "ja": "保存していない変更があります"},
+  "Sin cambios": {"en": "No changes", "pt": "Sem alterações", "zhHans": "没有更改", "ja": "変更なし"},
+
+  "Antes de guardar algo en el teclado, Tecla hace una copia de lo que tiene. Las copias nunca se borran.": {
+    "en": "Before saving anything to the keyboard, Tecla backs up what it has. Backups are never deleted.",
+    "pt": "Antes de salvar algo no teclado, o Tecla faz um backup do que ele tem. Os backups nunca são apagados.",
+    "zhHans": "向键盘存储任何内容之前，Tecla 会先备份键盘中已有的内容。备份永远不会被删除。",
+    "ja": "キーボードに何かを保存する前に、Tecla は現在の内容をバックアップします。バックアップが削除されることはありません。"},
+  "Carpeta": {"en": "Folder", "pt": "Pasta", "zhHans": "文件夹", "ja": "フォルダ"},
+  "Abrir carpeta": {"en": "Open Folder", "pt": "Abrir Pasta", "zhHans": "打开文件夹", "ja": "フォルダを開く"},
+  "No se pudo abrir la carpeta.": {"en": "Couldn’t open the folder.", "pt": "Não foi possível abrir a pasta.", "zhHans": "无法打开文件夹。", "ja": "フォルダを開けませんでした。"},
+  "Haciendo la copia…": {"en": "Backing Up…", "pt": "Fazendo o backup…", "zhHans": "正在备份…", "ja": "バックアップ中…"},
+  "Para hacer una copia, conecta un teclado AULA que Tecla conozca.": {
+    "en": "To make a backup, connect an AULA keyboard that Tecla knows.",
+    "pt": "Para fazer um backup, conecte um teclado AULA que o Tecla conheça.",
+    "zhHans": "要备份，请连接 Tecla 支持的 AULA 键盘。",
+    "ja": "バックアップするには、Tecla が対応している AULA キーボードを接続してください。"},
+  "Copias guardadas": {"en": "Saved Backups", "pt": "Backups salvos", "zhHans": "已存储的备份", "ja": "保存済みのバックアップ"},
+  "Abrir": {"en": "Open", "pt": "Abrir", "zhHans": "打开", "ja": "開く"},
+
+  "No se pudo cambiar. Vuelve a intentarlo.": {"en": "Couldn’t change it. Try again.", "pt": "Não foi possível mudar. Tente de novo.", "zhHans": "无法更改。请重试。", "ja": "変更できませんでした。もう一度お試しください。"},
+  "Si algo no funciona, copia esto y mándalo junto con lo que pasó. No incluye nada de lo que escribes.": {
+    "en": "If something isn’t working, copy this and send it along with what happened. It includes nothing you type.",
+    "pt": "Se algo não funcionar, copie isto e envie junto com o que aconteceu. Não inclui nada do que você digita.",
+    "zhHans": "如果出现问题，请拷贝以下内容，并连同发生的情况一起发送。其中不包含你输入的任何内容。",
+    "ja": "うまく動かないときは、これをコピーして、起きたことと一緒に送ってください。入力した内容は含まれません。"},
+  "Diagnóstico copiado": {"en": "Diagnostics copied", "pt": "Diagnóstico copiado", "zhHans": "诊断信息已拷贝", "ja": "診断情報をコピーしました"},
+  "Versión de prueba: todavía nadie la ha usado con un teclado real en Windows ni en Linux.": {
+    "en": "Test version: nobody has used it with a real keyboard on Windows or Linux yet.",
+    "pt": "Versão de teste: ninguém a usou ainda com um teclado de verdade no Windows nem no Linux.",
+    "zhHans": "测试版本：还没有人在 Windows 或 Linux 上用真实键盘使用过它。",
+    "ja": "テスト版：Windows や Linux で実際のキーボードを使って試した人はまだいません。"},
+  "Demostración: el teclado es simulado y no se envía nada a ningún teclado de verdad.": {
+    "en": "Demo: the keyboard is simulated and nothing is sent to any real keyboard.",
+    "pt": "Demonstração: o teclado é simulado e nada é enviado a nenhum teclado de verdade.",
+    "zhHans": "演示：键盘是模拟的，不会向任何真实键盘发送内容。",
+    "ja": "デモ：キーボードはシミュレーションで、実際のキーボードには何も送信されません。"}
+}
