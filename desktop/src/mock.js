@@ -1,7 +1,7 @@
 // Núcleo y carcasa de mentira para ver la ventana en un navegador, sin Tauri ni teclado.
 // Cumple `desktop/PUENTE.md` y aplica los pedidos a su propio estado, así que la ventana se puede
 // usar de punta a punta. Escena con `?escena=` (ver ESCENAS); idioma inicial con `?idioma=`,
-// apariencia con `?apariencia=`, sistema con `?plataforma=windows|linux`.
+// apariencia con `?apariencia=`, renglón bajo la cabecera (`app.focusNote`) con `?nota`, sistema con `?plataforma=windows|linux`.
 //
 // Los textos que en la app real traduce el núcleo salen de `mock-textos.js` (generado con
 // `node desktop/scripts/check-strings.mjs --maqueta`) y, los pocos que solo existen aquí, de EXTRA.
@@ -111,6 +111,9 @@ function estadoInicial(escena, params) {
     language: IDIOMAS.some((l) => l.id === params.get("idioma")) ? params.get("idioma") : "es",
     appearance: ["light", "dark", "system"].includes(params.get("apariencia")) ? params.get("apariencia") : "system",
     platform: params.get("plataforma") === "windows" ? "windows" : "linux",
+    focusNote: params.has("nota")
+      ? "En este sistema Tecla solo le habla al teclado mientras esta ventana está delante. Con la ventana detrás no se actualiza la batería."
+      : null,
     kind: "cable",
     battery: { level: 87, charging: false },
     saved: { effect: 11, brightness: 9, speed: 3, multicolor: false, perKey: coloresIniciales() },
@@ -337,7 +340,7 @@ function construirEstado(s) {
   return {
     app: {
       version: "1.2.0", build: "4", platform: s.platform, demo: true,
-      language: s.language, languages: IDIOMAS, appearance: s.appearance,
+      language: s.language, languages: IDIOMAS, appearance: s.appearance, focusNote: s.focusNote,
     },
     tray: { tooltip: `Tecla · ${connection.title}${pct}`, open: tr("Abrir ajustes…"), quit: tr("Salir") },
     connection,
@@ -486,10 +489,14 @@ export function crearCarcasa() {
       if (typeof m.down !== "boolean") throw new Error("Datos mal formados");
       window.__teclaMaqueta.keyActivity.push(m.down);
     },
+    windowFocus: (m) => {
+      if (typeof m.focused !== "boolean") throw new Error("Datos mal formados");
+      window.__teclaMaqueta.windowFocus.push(m.focused);
+    },
   };
 
   window.__teclaMaqueta = {
-    estado: s, keyActivity: [], pedidos: [],
+    estado: s, keyActivity: [], windowFocus: [], pedidos: [],
     /** Como si la carcasa volviera a arrancar el núcleo: manda un `state` nuevo. */
     reiniciar: () => { s.confirm = null; emitirTextos(); emitir({ type: "state", state: construirEstado(s) }); },
   };
@@ -520,7 +527,7 @@ export function crearCarcasa() {
           setTimeout(() => emitir({ type: "core-error", text: crearTraductor(s)("Se cerró sin avisar (código 134).") }), 600);
         }
       }
-      if (m.cmd !== "keyActivity") emitirEstado();
+      if (m.cmd !== "keyActivity" && m.cmd !== "windowFocus") emitirEstado();
     } catch (err) {
       responder(m.id, false, crearTraductor(s)(err.message));
     }

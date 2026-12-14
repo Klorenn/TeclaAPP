@@ -145,7 +145,7 @@ la ventana. La ventana ignora cualquier `reply` cuyo `id` no esté esperando.
 | `confirm.accept` / `confirm.cancel` | — | Responde a `state.confirm`. |
 | `backup.now` | — | Hace una copia ahora. |
 | `recheck` | — | Vuelve a buscar teclados (tras arreglar un permiso). |
-| `keyActivity` | `down`: bool | La ventana tiene (o ya no tiene) una tecla pulsada. Solo se usa para no enviar nada mientras se escribe. |
+| `keyActivity` | `down`: bool | La ventana tiene (o ya no tiene) una tecla pulsada. Solo se usa para no enviar nada mientras se escribe. Mientras hay una tecla pulsada la ventana repite `down:true` cada 2 s, porque el núcleo olvida lo que lleva 30 s sin oír. |
 | `windowFocus` | `focused`: bool | La ventana está delante (o dejó de estarlo). La ventana lo manda al ganar y al perder el foco, cada 2 s mientras lo tiene y, como mucho una vez por segundo, cuando el puntero se mueve o hace clic dentro de ella. El núcleo lo da por caducado a los 5 s sin noticias. Solo cuenta donde el sistema no deja saber si se está escribiendo en otra aplicación (Linux con Wayland): ahí Tecla solo le habla al teclado mientras su ventana está delante. |
 | `quit` | — | Solo lo manda la carcasa (a la ventana se le rechaza). Termina lo que esté guardando (hasta 15 s) y sale. El `reply` llega justo antes de salir. |
 
