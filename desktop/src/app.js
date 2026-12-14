@@ -113,20 +113,71 @@ function irA(id, enfocar = false) {
 
 // ---- Teclas pulsadas: el núcleo no envía nada al teclado mientras se escribe ----
 
+const LATIDO_MS = 2000;
+const SILENCIO_TECLA_MS = 20_000; // el núcleo da por caducado lo que lleva 5 s (foco) o 30 s (tecla) sin noticias
 const pulsadas = new Set();
 let algunaPulsada = false;
+let ultimaTecla = 0; // performance.now() del último keydown (con repeticiones) o keyup
+function mandarTeclas() {
+  puente.send("keyActivity", { down: algunaPulsada }).catch(() => {});
+}
 function avisarTeclas() {
   const ahora = pulsadas.size > 0;
   if (ahora === algunaPulsada) return;
   algunaPulsada = ahora;
-  puente.send("keyActivity", { down: ahora }).catch(() => {});
+  mandarTeclas();
 }
-window.addEventListener("keydown", (ev) => { pulsadas.add(ev.code || ev.key); avisarTeclas(); }, true);
-window.addEventListener("keyup", (ev) => { pulsadas.delete(ev.code || ev.key); avisarTeclas(); }, true);
+window.addEventListener("keydown", (ev) => { ultimaTecla = performance.now(); pulsadas.add(ev.code || ev.key); avisarTeclas(); }, true);
+window.addEventListener("keyup", (ev) => { ultimaTecla = performance.now(); pulsadas.delete(ev.code || ev.key); avisarTeclas(); }, true);
 window.addEventListener("blur", () => { pulsadas.clear(); avisarTeclas(); });
 document.addEventListener("visibilitychange", () => {
   if (document.hidden) { pulsadas.clear(); avisarTeclas(); }
 });
+
+// ---- Ventana delante: donde el sistema no dice si se escribe en otra aplicación (Wayland), el
+// núcleo solo habla con el teclado mientras esta ventana está delante. Falla hacia «no»: el núcleo
+// lo da por caducado si deja de oírnos, así que `true` se repite como latido. ----
+
+const delante = () => document.hasFocus() && !document.hidden;
+let focoEnviado = null; // último valor mandado; solo evita repetir `false`
+let ultimoPuntero = 0;
+function mandarFoco(valor) {
+  focoEnviado = valor;
+  puente.send("windowFocus", { focused: valor }).catch(() => {});
+}
+function avisarFoco() {
+  const ahora = delante();
+  if (ahora || focoEnviado !== false) mandarFoco(ahora);
+}
+function avisarPuntero() {
+  const t = performance.now();
+  if (!delante() || t - ultimoPuntero < 1000) return;
+  ultimoPuntero = t;
+  mandarFoco(true);
+}
+window.addEventListener("focus", avisarFoco);
+window.addEventListener("blur", avisarFoco);
+window.addEventListener("pagehide", () => { if (focoEnviado !== false) mandarFoco(false); });
+document.addEventListener("visibilitychange", avisarFoco);
+window.addEventListener("pointermove", avisarPuntero, true);
+window.addEventListener("pointerdown", avisarPuntero, true);
+// Un solo reloj para toda la página: latido de foco y de tecla pulsada.
+setInterval(() => {
+  avisarFoco();
+  if (!delante()) { pulsadas.clear(); avisarTeclas(); } // por si se perdió un blur
+  else if (pulsadas.size > 0) {
+    // Una tecla de verdad pulsada repite `keydown`; 20 s sin ningún evento es un `keyup` perdido o
+    // un modificador quieto. Si no se suelta, la tecla fantasma taparía las siguientes y el núcleo callaría.
+    if (performance.now() - ultimaTecla > SILENCIO_TECLA_MS) { pulsadas.clear(); avisarTeclas(); }
+    else mandarTeclas();
+  }
+}, LATIDO_MS);
+/** Con el puente listo, o con el núcleo recién relanzado (que no sabe nada): se cuenta todo de nuevo. */
+function reanunciar(relanzado) {
+  if (relanzado === true) mandarFoco(delante());
+  else avisarFoco();
+  if (algunaPulsada) mandarTeclas();
+}
 
 // ---- Pie de la barra lateral: versión y «Demostración» ----
 
@@ -139,6 +190,16 @@ function actualizarPie(s) {
     h("span", { class: "lateral-version" }, `Tecla ${s.app.version} (${s.app.build})`),
     h("span", { class: "etiqueta beta" }, t("Beta")),
   );
+}
+
+// ---- Renglón bajo la cabecera (`app.focusNote`): solo se toca si el texto cambia ----
+
+function actualizarNota(s) {
+  const texto = s.app.focusNote || "";
+  const nota = $("nota-ventana");
+  if (nota.textContent === texto) return;
+  setText(nota, texto);
+  show(nota, Boolean(texto));
 }
 
 // ---- Montaje ----
@@ -170,6 +231,7 @@ function dibujar() {
   textosLateral();
   actualizarPie(s);
   cabecera.actualizar(s);
+  actualizarNota(s);
   for (const v of Object.values(vistas)) v.actualizar(s);
   dialogo.actualizar(s);
   const aviso = $("aviso-conexion");
@@ -224,6 +286,7 @@ puente.onState((s) => {
     // La carcasa volvió a arrancar el núcleo.
     falloNucleo = false;
     show($("fallo"), false);
+    reanunciar(true);
   }
   show($("cargando"), false);
   show($("app"), true);
@@ -234,4 +297,4 @@ puente.onCoreError((texto) => mostrarFallo(texto));
 
 montar();
 applyStatic();
-puente.start().catch((err) => mostrarFallo(err && err.message));
+puente.start().then(() => reanunciar(false), (err) => mostrarFallo(err && err.message));
