@@ -185,11 +185,22 @@ public enum ErrorText {
         tr("Bloqueado por seguridad: %@", reason)
     }
 
-    /// The path with `~` for the home folder.
-    static func displayPath(_ url: URL) -> String {
-        let home = FileManager.default.homeDirectoryForCurrentUser.path
-        let path = url.path
-        return path.hasPrefix(home + "/") ? "~" + path.dropFirst(home.count) : path
+    /// The path as this system writes it: with `~` for the home folder on the Mac and Linux; on
+    /// Windows whole, with backslashes.
+    public static func displayPath(_ url: URL) -> String {
+        displayPath(url.path, home: FileManager.default.homeDirectoryForCurrentUser.path, platform: .current)
+    }
+
+    static func displayPath(_ path: String, home: String, platform: AppDirectories.Platform) -> String {
+        switch platform {
+        case .macOS, .linux:
+            return path.hasPrefix(home + "/") ? "~" + path.dropFirst(home.count) : path
+        case .windows:
+            var native = path
+            // A drive path may come as `/C:/…`.
+            if native.hasPrefix("/"), native.dropFirst(2).first == ":" { native.removeFirst() }
+            return native.replacingOccurrences(of: "/", with: "\\")
+        }
     }
 
     private static func reason(_ error: CableSafetyError) -> String {
