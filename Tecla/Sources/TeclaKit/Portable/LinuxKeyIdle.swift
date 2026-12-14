@@ -3,34 +3,56 @@ import Foundation
 import Glibc
 import Synchronization
 
-/// Keyboard activity on Linux, as far as the desktop tells it.
+/// Keyboard activity on Linux. Where Tecla cannot know whether someone is typing, it does not
+/// send. Two modes, chosen once at first use (`LinuxKeyIdleMode`):
 ///
-/// The time since the last key event is the desktop's idle time, from the first source that
-/// answers, in order: GNOME's Mutter, the freedesktop screen saver (KDE), XScreenSaver (X11).
-/// All three count the mouse as well as the keyboard (`includesPointer`), and none can say a key
-/// is held: here `anyKeyDown()` comes only from keys held in Tecla's own window
-/// (`windowKeyActivity(down:)`). What protects a send while someone types in another program is
-/// the 400 ms quiet rule, from the idle time: typing keeps it short.
+/// - **X11** (`DISPLAY` set, `WAYLAND_DISPLAY` unset or empty, `XDG_SESSION_TYPE` not `wayland`,
+///   libX11 and libXss present, the XScreenSaver extension on the server): a key held from
+///   `XQueryKeymap` (every keyboard), the time since the last event from XScreenSaver's idle
+///   time, which counts the mouse as well (`includesPointer`). A held key keeps sending
+///   auto-repeat events, so it stays fresh; one with no input for 30 s is stale and ignored. The
+///   window's own keys are added on top. If XScreenSaver cannot be read, the keyboard counts as
+///   busy.
+///   Limits: a key that does not auto-repeat goes stale after 30 s with no other input, and is
+///   then not seen: a modifier held alone (Shift, Ctrl…), and any key with auto-repeat off
+///   (`xset r off`, or turned off for that key).
+/// - **Window focus** (Wayland, no display, or the X libraries missing): the system does not let a
+///   program know about keys typed in other programs. Tecla then talks to the keyboard only while
+///   its own window is in front (`windowFocus(_:)`, repeated every 2 s, expiring after 5 s), where
+///   the window sees the keys typed in it (`windowKeyActivity(down:)`). With the window behind,
+///   hidden or closed, nothing is sent: the battery is not refreshed in the background and no
+///   low-battery notice can fire until the window is in front again. `needsWindowFocus` is true,
+///   and `waitingForWindowFocus` while the window is not in front.
+///   Limit: a key pressed before the window came to the front and still held is invisible (no
+///   auto-repeat reaches the window for it). Coming to the front counts as a key event, so the
+///   400 ms quiet rule starts there, but that only covers a key released just before. The window
+///   reports a modifier it sees held on pointer and focus events as a key held, which covers
+///   Shift, Ctrl, Alt and the like; any other key held across the change is not seen.
 ///
-/// The weak case: a desktop with none of the three (a Wayland desktop other than GNOME or KDE).
-/// Then only the keys typed in Tecla's own window count, and keys typed elsewhere are not seen.
-///
-/// Nothing is linked: GIO, libX11 and libXss are loaded with `dlopen` when first needed, and a
-/// missing library or symbol only means that source is skipped. A D-Bus call waits 100 ms at
-/// most; the chain reuses a reading for 100 ms and skips a failing source for 10 s
-/// (`IdleSourceChain`).
+/// Nothing is linked: libX11 and libXss are loaded with `dlopen`, and a missing library or symbol
+/// only means window-focus mode. Opening a display that is set but unreachable may block the first
+/// use for as long as Xlib takes to give up.
 public struct SystemKeyIdle: KeyIdleProvider {
-    private let layers = KeyIdleLayers(keyHeld: { false },
-                                       systemSeconds: { LinuxIdleTime.chain.secondsIdle() },
+    private let layers = KeyIdleLayers(system: LinuxIdleTime.mode == .x11 ? LinuxIdleTime.x11Source : nil,
                                        window: .shared)
 
     public init() {}
 
-    /// A desktop source is in use, and it counts the mouse too.
-    public static var includesPointer: Bool { LinuxIdleTime.chain.inUse }
+    /// X11 mode: XScreenSaver's idle time counts the mouse too.
+    public static var includesPointer: Bool { LinuxIdleTime.mode.includesPointer }
+
+    /// Window-focus mode: Tecla sends only while its window is in front.
+    public static var needsWindowFocus: Bool { LinuxIdleTime.mode.needsWindowFocus }
+
+    /// Window-focus mode and the window not in front now: a send would only wait and give up.
+    public static var waitingForWindowFocus: Bool { LinuxIdleTime.mode.waitingForWindowFocus(.shared) }
 
     /// The Tecla window's own keys, from the bridge; any thread.
-    public static func windowKeyActivity(down: Bool) { WindowKeyActivity.shared.record(down: down) }
+    public static func windowKeyActivity(down: Bool) { WindowSignals.shared.keyActivity(down: down) }
+
+    /// The Tecla window came to the front (`true`, repeated every 2 s) or went behind (`false`),
+    /// from the bridge; any thread. Recorded in X11 mode too, where it changes nothing.
+    public static func windowFocus(_ focused: Bool) { WindowSignals.shared.focus(focused) }
 
     public func anyKeyDown() -> Bool { layers.anyKeyDown() }
 
@@ -38,181 +60,34 @@ public struct SystemKeyIdle: KeyIdleProvider {
 }
 
 enum LinuxIdleTime {
-    static let chain = IdleSourceChain(sources: [
-        { GioIdle.shared.milliseconds(of: .mutter).map { $0 / 1000 } },
-        { GioIdle.shared.milliseconds(of: .screenSaver).map { $0 / 1000 } },
-        { X11Idle.shared.milliseconds().map { $0 / 1000 } },
-    ])
+    static let mode = LinuxKeyIdleMode.choose(environment: { ProcessInfo.processInfo.environment[$0] },
+                                              x11Available: { X11Idle.shared.open() })
 
-    /// `dlopen` without making the library's symbols global; `nil` when it is not there.
-    static func open(_ name: String) -> UnsafeMutableRawPointer? {
-        dlopen(name, RTLD_NOW | RTLD_LOCAL)
-    }
+    /// Two calls per poll, one query: idle seconds reused for 20 ms. A failed read is `nil`, which
+    /// `KeyIdleLayers` takes as busy.
+    private static let idleSeconds = ShortReuse { X11Idle.shared.idleMilliseconds().map { $0 / 1000 } }
 
-    /// The symbol as the C function type `T`; `nil` when it is not there.
-    static func symbol<T>(_ library: UnsafeMutableRawPointer, _ name: String, as type: T.Type) -> T? {
-        guard let pointer = dlsym(library, name) else { return nil }
-        return unsafeBitCast(pointer, to: type)
-    }
+    static let x11Source = SystemKeySource(keyHeld: { X11Idle.shared.anyKeyDown() },
+                                           secondsSinceLastEvent: { idleSeconds.value() })
 }
 
-// MARK: - GIO (Mutter and the freedesktop screen saver, over the session bus)
+// MARK: - X11
 
-/// The session bus through GIO (`libgio-2.0.so.0`), loaded on first use. Signatures from the
-/// GIO and GLib reference manuals (docs.gtk.org/gio, docs.gtk.org/glib).
-final class GioIdle: Sendable {
-    static let shared = GioIdle()
-
-    enum Service {
-        /// `org.gnome.Mutter.IdleMonitor.GetIdletime() → (t)`, milliseconds.
-        case mutter
-        /// `org.freedesktop.ScreenSaver.GetSessionIdleTime() → (u)`, milliseconds (KDE).
-        case screenSaver
-    }
-
-    /// Per call: at most this long, so two calls in one poll stay within 200 ms.
-    static let timeoutMilliseconds: Int32 = 100
-
-    // GBusType G_BUS_TYPE_SESSION; GDBusCallFlags G_DBUS_CALL_FLAGS_NONE.
-    private static let sessionBus: Int32 = 2
-    private static let noFlags: Int32 = 0
-
-    // GDBusConnection* g_bus_get_sync(GBusType, GCancellable*, GError**)
-    typealias BusGetSync = @convention(c) (Int32, OpaquePointer?, UnsafeMutablePointer<OpaquePointer?>?) -> OpaquePointer?
-    // GVariant* g_dbus_connection_call_sync(GDBusConnection*, const gchar* bus_name,
-    //   const gchar* object_path, const gchar* interface_name, const gchar* method_name,
-    //   GVariant* parameters, const GVariantType* reply_type, GDBusCallFlags flags,
-    //   gint timeout_msec, GCancellable*, GError**)
-    typealias CallSync = @convention(c) (OpaquePointer?, UnsafePointer<CChar>?, UnsafePointer<CChar>?,
-                                         UnsafePointer<CChar>?, UnsafePointer<CChar>?, OpaquePointer?,
-                                         OpaquePointer?, Int32, Int32, OpaquePointer?,
-                                         UnsafeMutablePointer<OpaquePointer?>?) -> OpaquePointer?
-    // const gchar* g_variant_get_type_string(GVariant*)
-    typealias TypeString = @convention(c) (OpaquePointer?) -> UnsafePointer<CChar>?
-    // GVariant* g_variant_get_child_value(GVariant*, gsize index)
-    typealias ChildValue = @convention(c) (OpaquePointer?, UInt) -> OpaquePointer?
-    // guint64 g_variant_get_uint64(GVariant*)
-    typealias GetUInt64 = @convention(c) (OpaquePointer?) -> UInt64
-    // guint32 g_variant_get_uint32(GVariant*)
-    typealias GetUInt32 = @convention(c) (OpaquePointer?) -> UInt32
-    // void g_variant_unref(GVariant*)
-    typealias Unref = @convention(c) (OpaquePointer?) -> Void
-    // void g_error_free(GError*)
-    typealias ErrorFree = @convention(c) (OpaquePointer?) -> Void
-    // void g_dbus_connection_set_exit_on_close(GDBusConnection*, gboolean exit_on_close)
-    typealias SetExitOnClose = @convention(c) (OpaquePointer?, Int32) -> Void
-
-    private struct Functions {
-        let busGetSync: BusGetSync
-        let callSync: CallSync
-        let typeString: TypeString
-        let childValue: ChildValue
-        let getUInt64: GetUInt64
-        let getUInt32: GetUInt32
-        let unref: Unref
-        let errorFree: ErrorFree
-        let setExitOnClose: SetExitOnClose
-    }
-
-    private enum Library {
-        case notLoaded
-        case missing
-        case loaded(Functions)
-    }
-
-    private struct State {
-        var library = Library.notLoaded
-        /// The shared session bus connection, kept for the life of the process.
-        var connection: OpaquePointer?
-    }
-
-    private let state = Mutex(State())
-
-    /// Idle milliseconds from `service`; `nil` when it cannot tell (no GIO, no session bus, the
-    /// service is not there, an error or the timeout).
-    func milliseconds(of service: Service) -> Double? {
-        state.withLock { state in
-            guard let functions = Self.functions(&state.library),
-                  let connection = Self.connection(&state, functions) else { return nil }
-            return Self.call(service, on: connection, functions)
-        }
-    }
-
-    private static func functions(_ library: inout Library) -> Functions? {
-        switch library {
-        case .loaded(let functions): return functions
-        case .missing: return nil
-        case .notLoaded:
-            let functions = load()
-            library = functions.map(Library.loaded) ?? .missing
-            return functions
-        }
-    }
-
-    private static func load() -> Functions? {
-        guard let gio = LinuxIdleTime.open("libgio-2.0.so.0"),
-              let busGetSync = LinuxIdleTime.symbol(gio, "g_bus_get_sync", as: BusGetSync.self),
-              let callSync = LinuxIdleTime.symbol(gio, "g_dbus_connection_call_sync", as: CallSync.self),
-              let typeString = LinuxIdleTime.symbol(gio, "g_variant_get_type_string", as: TypeString.self),
-              let childValue = LinuxIdleTime.symbol(gio, "g_variant_get_child_value", as: ChildValue.self),
-              let getUInt64 = LinuxIdleTime.symbol(gio, "g_variant_get_uint64", as: GetUInt64.self),
-              let getUInt32 = LinuxIdleTime.symbol(gio, "g_variant_get_uint32", as: GetUInt32.self),
-              let unref = LinuxIdleTime.symbol(gio, "g_variant_unref", as: Unref.self),
-              let errorFree = LinuxIdleTime.symbol(gio, "g_error_free", as: ErrorFree.self),
-              let setExitOnClose = LinuxIdleTime.symbol(gio, "g_dbus_connection_set_exit_on_close", as: SetExitOnClose.self)
-        else { return nil }
-        return Functions(busGetSync: busGetSync, callSync: callSync, typeString: typeString,
-                         childValue: childValue, getUInt64: getUInt64, getUInt32: getUInt32,
-                         unref: unref, errorFree: errorFree, setExitOnClose: setExitOnClose)
-    }
-
-    /// Only a session bus that is announced: with neither `DBUS_SESSION_BUS_ADDRESS` nor
-    /// `$XDG_RUNTIME_DIR/bus`, GIO would try to start one (`dbus-launch`), which Tecla must not.
-    private static func connection(_ state: inout State, _ functions: Functions) -> OpaquePointer? {
-        if let connection = state.connection { return connection }
-        let environment = ProcessInfo.processInfo.environment
-        let announced = environment["DBUS_SESSION_BUS_ADDRESS"].map { !$0.isEmpty } == true
-            || environment["XDG_RUNTIME_DIR"].map { !$0.isEmpty && FileManager.default.fileExists(atPath: $0 + "/bus") } == true
-        guard announced else { return nil }
-        var error: OpaquePointer?
-        let connection = functions.busGetSync(sessionBus, nil, &error)
-        if let error { functions.errorFree(error) }
-        // GIO's shared connection ends the process when the bus goes away; not Tecla.
-        if let connection { functions.setExitOnClose(connection, 0) }
-        state.connection = connection
-        return connection
-    }
-
-    private static func call(_ service: Service, on connection: OpaquePointer, _ functions: Functions) -> Double? {
-        let (name, path, method, replyType) = switch service {
-        case .mutter: ("org.gnome.Mutter.IdleMonitor", "/org/gnome/Mutter/IdleMonitor/Core", "GetIdletime", "(t)")
-        case .screenSaver: ("org.freedesktop.ScreenSaver", "/org/freedesktop/ScreenSaver", "GetSessionIdleTime", "(u)")
-        }
-        var error: OpaquePointer?
-        let reply = functions.callSync(connection, name, path, name, method, nil, nil, noFlags,
-                                       timeoutMilliseconds, nil, &error)
-        if let error { functions.errorFree(error) }
-        guard let reply else { return nil }
-        defer { functions.unref(reply) }
-        guard let type = functions.typeString(reply), String(cString: type) == replyType,
-              let value = functions.childValue(reply, 0) else { return nil }
-        defer { functions.unref(value) }
-        return service == .mutter ? Double(functions.getUInt64(value)) : Double(functions.getUInt32(value))
-    }
-}
-
-// MARK: - XScreenSaver (X11)
-
-/// `XScreenSaverQueryInfo` through `libX11.so.6` and `libXss.so.1`, loaded on first use and only
-/// with `DISPLAY` set. Signatures from the Xlib manual and the XScreenSaver extension's man page
-/// (`Xss(3)`, `<X11/extensions/scrnsaver.h>`).
+/// libX11 (`libX11.so.6`) and XScreenSaver (`libXss.so.1`), loaded with `dlopen`. Every Xlib call
+/// goes through one mutex. Signatures from the Xlib manual (XOpenDisplay, XDefaultRootWindow,
+/// XQueryKeymap, XFree) and the XScreenSaver extension's man page (`Xss(3)`,
+/// `<X11/extensions/scrnsaver.h>`).
 final class X11Idle: Sendable {
     static let shared = X11Idle()
 
     // Display* XOpenDisplay(const char* display_name)
     typealias OpenDisplay = @convention(c) (UnsafePointer<CChar>?) -> OpaquePointer?
+    // int XCloseDisplay(Display*)
+    typealias CloseDisplay = @convention(c) (OpaquePointer?) -> Int32
     // Window XDefaultRootWindow(Display*)   (Window: XID, unsigned long)
     typealias DefaultRootWindow = @convention(c) (OpaquePointer?) -> CUnsignedLong
+    // int XQueryKeymap(Display*, char keys_return[32])
+    typealias QueryKeymap = @convention(c) (OpaquePointer?, UnsafeMutablePointer<CChar>?) -> Int32
     // int XFree(void*)
     typealias Free = @convention(c) (UnsafeMutableRawPointer?) -> Int32
     // Bool XScreenSaverQueryExtension(Display*, int* event_base, int* error_base)
@@ -226,8 +101,10 @@ final class X11Idle: Sendable {
     /// unsigned long idle; unsigned long eventMask; }`: where `idle` (milliseconds) is.
     static let idleOffset = 2 * MemoryLayout<CUnsignedLong>.size + 2 * MemoryLayout<Int32>.size
 
-    private struct Functions {
-        let defaultRootWindow: DefaultRootWindow
+    private struct Connection {
+        let display: OpaquePointer
+        let root: CUnsignedLong
+        let queryKeymap: QueryKeymap
         let free: Free
         let allocInfo: AllocInfo
         let queryInfo: QueryInfo
@@ -235,47 +112,69 @@ final class X11Idle: Sendable {
 
     private struct State {
         var tried = false
-        var functions: Functions?
-        var display: OpaquePointer?
-        var root: CUnsignedLong = 0
+        var connection: Connection?
     }
 
     private let state = Mutex(State())
 
-    /// Idle milliseconds of the X display; `nil` with no display, library or extension.
-    func milliseconds() -> Double? {
+    /// Opens the display once (`$DISPLAY`); true if it has the XScreenSaver extension. Without the
+    /// extension a query would be an X error, which ends the process: so it is checked here.
+    func open() -> Bool {
         state.withLock { state in
             if !state.tried {
                 state.tried = true
-                Self.open(&state)
+                state.connection = Self.connect()
             }
-            guard let functions = state.functions, let display = state.display,
-                  let info = functions.allocInfo() else { return nil }
-            defer { _ = functions.free(info) }
-            guard functions.queryInfo(display, state.root, info) != 0 else { return nil }
+            return state.connection != nil
+        }
+    }
+
+    /// Idle milliseconds of the X display (keyboard and pointer); `nil` if it cannot be read.
+    func idleMilliseconds() -> Double? {
+        state.withLock { state in
+            guard let connection = state.connection, let info = connection.allocInfo() else { return nil }
+            defer { _ = connection.free(info) }
+            guard connection.queryInfo(connection.display, connection.root, info) != 0 else { return nil }
             return Double(info.load(fromByteOffset: Self.idleOffset, as: CUnsignedLong.self))
         }
     }
 
-    /// Once: a display that has the extension, or nothing. Without the extension a query would be
-    /// an X error, which ends the process; so it is checked first.
-    private static func open(_ state: inout State) {
-        guard let name = ProcessInfo.processInfo.environment["DISPLAY"], !name.isEmpty,
-              let x11 = LinuxIdleTime.open("libX11.so.6"),
-              let xss = LinuxIdleTime.open("libXss.so.1"),
-              let openDisplay = LinuxIdleTime.symbol(x11, "XOpenDisplay", as: OpenDisplay.self),
-              let defaultRootWindow = LinuxIdleTime.symbol(x11, "XDefaultRootWindow", as: DefaultRootWindow.self),
-              let free = LinuxIdleTime.symbol(x11, "XFree", as: Free.self),
-              let queryExtension = LinuxIdleTime.symbol(xss, "XScreenSaverQueryExtension", as: QueryExtension.self),
-              let allocInfo = LinuxIdleTime.symbol(xss, "XScreenSaverAllocInfo", as: AllocInfo.self),
-              let queryInfo = LinuxIdleTime.symbol(xss, "XScreenSaverQueryInfo", as: QueryInfo.self),
+    /// Any key of any keyboard down now (a bit set in the 32-byte keymap).
+    func anyKeyDown() -> Bool {
+        state.withLock { state in
+            guard let connection = state.connection else { return false }
+            var keys = [CChar](repeating: 0, count: 32)
+            _ = connection.queryKeymap(connection.display, &keys)
+            return keys.contains { $0 != 0 }
+        }
+    }
+
+    private static func connect() -> Connection? {
+        guard let x11 = dlopen("libX11.so.6", RTLD_NOW | RTLD_LOCAL),
+              let xss = dlopen("libXss.so.1", RTLD_NOW | RTLD_LOCAL),
+              let openDisplay = symbol(x11, "XOpenDisplay", as: OpenDisplay.self),
+              let closeDisplay = symbol(x11, "XCloseDisplay", as: CloseDisplay.self),
+              let defaultRootWindow = symbol(x11, "XDefaultRootWindow", as: DefaultRootWindow.self),
+              let queryKeymap = symbol(x11, "XQueryKeymap", as: QueryKeymap.self),
+              let free = symbol(x11, "XFree", as: Free.self),
+              let queryExtension = symbol(xss, "XScreenSaverQueryExtension", as: QueryExtension.self),
+              let allocInfo = symbol(xss, "XScreenSaverAllocInfo", as: AllocInfo.self),
+              let queryInfo = symbol(xss, "XScreenSaverQueryInfo", as: QueryInfo.self),
               let display = openDisplay(nil)
-        else { return }
+        else { return nil }
         var eventBase: Int32 = 0, errorBase: Int32 = 0
-        guard queryExtension(display, &eventBase, &errorBase) != 0 else { return }
-        state.functions = Functions(defaultRootWindow: defaultRootWindow, free: free, allocInfo: allocInfo, queryInfo: queryInfo)
-        state.display = display
-        state.root = defaultRootWindow(display)
+        guard queryExtension(display, &eventBase, &errorBase) != 0 else {
+            _ = closeDisplay(display)
+            return nil
+        }
+        return Connection(display: display, root: defaultRootWindow(display), queryKeymap: queryKeymap,
+                          free: free, allocInfo: allocInfo, queryInfo: queryInfo)
+    }
+
+    /// The symbol as the C function type `T`; `nil` when it is not there.
+    private static func symbol<T>(_ library: UnsafeMutableRawPointer, _ name: String, as type: T.Type) -> T? {
+        guard let pointer = dlsym(library, name) else { return nil }
+        return unsafeBitCast(pointer, to: type)
     }
 }
 #endif
