@@ -1,5 +1,5 @@
 // «Copias»: dónde están, hacer una ahora y la lista, de la más nueva a la más vieja.
-import { h, setText, show, replaceKids } from "../dom.js";
+import { h, setText, show, attr, replaceKids } from "../dom.js";
 import { icono } from "../icons.js";
 import { t } from "../i18n.js";
 
@@ -10,7 +10,14 @@ export function crearCopias(raiz, ctx) {
   const carpetaEtiqueta = h("span", { class: "carpeta-etiqueta" });
   const carpetaRuta = h("code", { class: "carpeta-ruta" });
   const abrirCarpeta = h("button", { type: "button", class: "boton" }, icono("carpeta"), h("span"));
-  const ahora = h("button", { type: "button", class: "boton primario", onclick: () => ctx.enviar("backup.now") });
+  // `aria-disabled` y no `disabled`: el foco se queda en el botón mientras se hace la copia.
+  // Se bloquea al pulsar (un Intro doble no pide dos copias) hasta que el núcleo conteste.
+  let ultimo = null;
+  const ahora = h("button", { type: "button", class: "boton primario", onclick: () => {
+    if (ahora.getAttribute("aria-disabled") === "true") return;
+    ahora.setAttribute("aria-disabled", "true");
+    ctx.pedir("backup.now").catch(() => { if (ultimo) vista.actualizar(ultimo); });
+  } });
   const resultado = h("p", { class: "resultado", role: "status", "aria-live": "polite" });
   const tarjetaCarpeta = h("div", { class: "tarjeta" },
     h("div", { class: "carpeta" }, h("div", { class: "carpeta-texto" }, carpetaEtiqueta, carpetaRuta), abrirCarpeta),
@@ -31,8 +38,9 @@ export function crearCopias(raiz, ctx) {
 
   let firma = "";
 
-  return {
+  const vista = {
     actualizar(s) {
+      ultimo = s;
       const b = s.backups || { items: [] };
       carpeta = b.folder || "";
       setText(titulo, t("Copias"));
@@ -42,7 +50,8 @@ export function crearCopias(raiz, ctx) {
       setText(abrirCarpeta.lastChild, t("Abrir carpeta"));
       abrirCarpeta.disabled = !carpeta;
       setText(ahora, b.busy ? t("Haciendo la copia…") : t("Hacer copia ahora"));
-      ahora.disabled = !b.canBackupNow || Boolean(b.busy);
+      attr(ahora, "aria-disabled", String(!b.canBackupNow || Boolean(b.busy)));
+      attr(ahora, "aria-busy", b.busy ? "true" : null);
       const r = b.result;
       setText(resultado, r ? r.text : !b.canBackupNow && !b.busy ? t("Para hacer una copia, conecta un teclado AULA que Tecla conozca.") : "");
       resultado.classList.toggle("error", Boolean(r && r.error));
@@ -72,4 +81,5 @@ export function crearCopias(raiz, ctx) {
       }
     },
   };
+  return vista;
 }

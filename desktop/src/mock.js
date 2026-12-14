@@ -11,6 +11,7 @@ import { TEXTOS } from "./mock-textos.js";
 export const ESCENAS = [
   "cable", "receptor", "sin-teclado", "sin-permiso", "dormido", "guardando", "confirmar", "error",
   "personalizado", "otro-teclado", "desconocido", "conectando", "sin-leer", "nucleo-caido",
+  "nucleo-caido-foto",
 ];
 
 const IDIOMAS = [
@@ -34,11 +35,11 @@ const EXTRA = {
   },
   ja: {
     "Linux no deja que Tecla abra el teclado. Copia este comando en una terminal, escribe tu contraseña y vuelve a conectar el teclado.":
-      "Linux が Tecla によるキーボードのオープンを許可していません。このコマンドをターミナルにコピーし、パスワードを入力してから、キーボードを接続し直してください。",
+      "Linux の設定で、Tecla がキーボードを開けない状態です。このコマンドをターミナルにコピーして実行し、パスワードを入力したら、キーボードを接続し直してください。",
     "Por cable": "ケーブル経由",
     "Por el receptor": "レシーバー経由",
     "Copia de seguridad": "バックアップ",
-    "Se cerró sin avisar (código 134).": "予告なく終了しました（コード 134）。",
+    "Se cerró sin avisar (código 134).": "予期せず終了しました（コード 134）。",
   },
 };
 
@@ -287,6 +288,11 @@ function construirEstado(s) {
         usesBrightness: d.effect !== 0,
         usesSpeed: !SIN_VELOCIDAD.has(d.effect),
         showsColor: !SIN_COLOR.has(d.effect),
+        showsMulticolor: !SIN_COLOR.has(d.effect),
+        colorNote: custom ? null
+          : SIN_COLOR.has(d.effect) ? tr("Este efecto no guarda un color propio; el color elegido se usa en la vista previa.")
+          : d.multicolor ? tr("Con «Multicolor» cada tecla lleva su propio color; el color elegido se usa en la vista previa.")
+          : tr("Todo el teclado del color elegido."),
         custom,
         perKey: s.perKeyRead ? [...d.perKey] : null,
         perKeyEditable: s.perKeyRead,
@@ -480,18 +486,25 @@ export function crearCarcasa() {
       if (typeof m.down !== "boolean") throw new Error("Datos mal formados");
       window.__teclaMaqueta.keyActivity.push(m.down);
     },
-    quit: () => null,
   };
 
-  window.__teclaMaqueta = { estado: s, keyActivity: [], pedidos: [] };
+  window.__teclaMaqueta = {
+    estado: s, keyActivity: [], pedidos: [],
+    /** Como si la carcasa volviera a arrancar el núcleo: manda un `state` nuevo. */
+    reiniciar: () => { s.confirm = null; emitirTextos(); emitir({ type: "state", state: construirEstado(s) }); },
+  };
 
+  // Lo que la carcasa rechaza antes de pasárselo al núcleo (ver «Órdenes de la carcasa»).
   const coreSend = (line) => {
     let m;
     try {
       m = JSON.parse(line);
     } catch {
-      return;
+      throw new Error("El pedido no es JSON.");
     }
+    if (!m || typeof m !== "object" || Array.isArray(m)) throw new Error("El pedido no es un objeto JSON.");
+    if (!Number.isInteger(m.id) || m.id < 1 || m.id > 999_999_999) throw new Error("El id del pedido está fuera de 1…999.999.999.");
+    if (m.cmd === "quit") throw new Error("«quit» solo lo manda la carcasa.");
     window.__teclaMaqueta.pedidos.push(m);
     const fn = comandos[m.cmd];
     if (!fn) {
@@ -507,7 +520,7 @@ export function crearCarcasa() {
           setTimeout(() => emitir({ type: "core-error", text: crearTraductor(s)("Se cerró sin avisar (código 134).") }), 600);
         }
       }
-      if (m.cmd !== "keyActivity" && m.cmd !== "quit") emitirEstado();
+      if (m.cmd !== "keyActivity") emitirEstado();
     } catch (err) {
       responder(m.id, false, crearTraductor(s)(err.message));
     }
@@ -517,11 +530,30 @@ export function crearCarcasa() {
     async invoke(name, args = {}) {
       switch (name) {
         case "core_send": coreSend(args.line); return null;
-        case "core_snapshot": return [];
+        case "core_snapshot":
+          // El núcleo se cayó antes de que la ventana abriera: la foto acaba en `core-error` (y la
+          // última foto tenía un diálogo abierto, que la ventana no debe mostrar).
+          if (escena === "nucleo-caido-foto") {
+            const tr = crearTraductor(s);
+            const tabla = s.language === "es" ? {} : { ...(EXTRA[s.language] || {}), ...(TEXTOS[s.language] || {}) };
+            s.confirm = true;
+            const foto = [
+              JSON.stringify({ type: "strings", language: s.language, table: tabla }),
+              JSON.stringify({ type: "state", state: construirEstado(s) }),
+              JSON.stringify({ type: "core-error", text: tr("Se cerró sin avisar (código 134).") }),
+            ];
+            return foto;
+          }
+          return [];
         case "autostart_get": return s.autostart;
         case "autostart_set": s.autostart = Boolean(args.enabled); return null;
         case "open_path": console.info("[maqueta] abrir carpeta:", args.path); return null;
-        case "open_url": console.info("[maqueta] abrir enlace:", args.url); return null;
+        case "open_url":
+          if (typeof args.url !== "string" || !args.url.startsWith("https://github.com/Klorenn/TeclaAPP")) {
+            throw new Error("Enlace no permitido.");
+          }
+          console.info("[maqueta] abrir enlace:", args.url);
+          return null;
         default: throw new Error(`Orden de la carcasa desconocida: ${name}`);
       }
     },

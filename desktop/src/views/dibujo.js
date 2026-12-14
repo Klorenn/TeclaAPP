@@ -47,7 +47,36 @@ export function crearDibujo(alCambiarSeleccion) {
     const u = ancho / columnas;
     kb.style.setProperty("--u", `${u}px`);
     kb.style.setProperty("height", `${u * filas}px`);
+    if (u !== ultimaU) {
+      ultimaU = u;
+      ajustarLeyendas();
+    }
   };
+  let ultimaU = 0;
+
+  // Las leyendas largas («Inicio», «Bloq Num»…) no bajan de 9 px (lo pone la hoja de estilos); si
+  // así no caben, se abrevian: primero sin las vocales de dentro de cada palabra («RePág» → «RPg»),
+  // y si aún no, se corta. El nombre entero queda en `title` (y en `aria-label` al editar).
+  const VOCAL = /[aeiouáéíóúàèìòùâêîôûäëïöüãõ]/;
+  function abreviar(texto) {
+    return texto.split(" ").map((p) => [...p].filter((c, i) => i === 0 || !VOCAL.test(c)).join("")).join(" ");
+  }
+  const cabe = (tapa) => tapa.scrollWidth <= tapa.clientWidth + 0.5 && tapa.scrollHeight <= tapa.clientHeight + 0.5;
+  function ajustarLeyendas() {
+    for (const t2 of teclas) {
+      if (!t2.el.classList.contains("palabra")) continue;
+      const leyenda = t2.tapa.firstChild;
+      const entero = t2.k.label;
+      leyenda.textContent = entero;
+      if (cabe(t2.tapa)) { attr(t2.el, "title", t2.el.disabled ? t("Esta tecla no tiene luz propia") : null); continue; }
+      const corto = abreviar(entero);
+      const letras = [...(corto.length < entero.length ? corto : entero)];
+      let n = letras.length;
+      leyenda.textContent = letras.join("");
+      while (n > 1 && !cabe(t2.tapa)) leyenda.textContent = letras.slice(0, --n).join("").trimEnd();
+      if (!t2.el.disabled) attr(t2.el, "title", entero);
+    }
+  }
   new ResizeObserver(medir).observe(marco);
 
   // ---- Selección ----
@@ -223,6 +252,7 @@ export function crearDibujo(alCambiarSeleccion) {
       foco = null;
       if (primera) moverFoco(primera.k.id, false);
     }
+    ultimaU = 0; // teclas nuevas: hay que volver a ajustar las leyendas
     medir();
   }
 
@@ -286,6 +316,7 @@ export function crearDibujo(alCambiarSeleccion) {
         else if (apagado || (d.usesBrightness && d.brightness === 0)) color = null;
         else if (d.showsColor && d.color && !d.multicolor) color = d.color;
         else {
+          // Arcoíris: con «Multicolor», o si el efecto no guarda un color propio.
           const tono = (k.x + k.width / 2) / columnas * 300;
           const c = hslRgb(tono);
           color = `#${c.map((v) => v.toString(16).padStart(2, "0")).join("")}`;

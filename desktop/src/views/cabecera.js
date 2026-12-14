@@ -44,19 +44,18 @@ export function crearCabecera(raiz) {
       setText(demo, t("Demostración"));
       show(demo, Boolean(s.app?.demo));
 
+      // Como en el Mac: el bloque siempre está; sin lectura dice «—» y, debajo, «Batería sin lectura».
       const b = s.battery;
-      show(bat, Boolean(b));
-      if (b) {
-        setText(batEtiqueta, t("Batería"));
-        setText(batTitulo, b.title);
-        setText(batDetalle, b.detail || "");
-        show(batDetalle, Boolean(b.detail));
-        bat.setAttribute("aria-label", [t("Batería"), b.title, b.detail].filter(Boolean).join(", "));
-        const clave = `${b.level}|${b.charging}`;
-        if (clave !== ultimaBat) {
-          batDibujo.replaceChildren(bateria(b.level, b.charging));
-          ultimaBat = clave;
-        }
+      setText(batEtiqueta, t("Batería"));
+      setText(batTitulo, b ? b.title : "—");
+      setText(batDetalle, b ? b.detail || "" : t("Batería sin lectura"));
+      show(batDetalle, Boolean(!b || b.detail));
+      const etiqueta = b ? [t("Batería"), b.title, b.detail].filter(Boolean).join(", ") : t("Batería sin lectura");
+      bat.setAttribute("aria-label", etiqueta);
+      const clave = b ? `${b.level}|${b.charging}` : "";
+      if (clave !== ultimaBat) {
+        batDibujo.replaceChildren(b ? bateria(b.level, b.charging) : "");
+        ultimaBat = clave;
       }
     },
   };

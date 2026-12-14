@@ -64,6 +64,7 @@ export function crearIluminacion(raiz, ctx) {
   const enviarPintura = throttle((ids, color) => ctx.enviar("lighting.paint", { keys: ids, color }), 60);
   const pintar = (color) => {
     if (!seleccion.length) return;
+    vaciarAjustes();
     enviarPintura(seleccion, color);
   };
   const botonesMuestraPin = MUESTRAS.map(([nombre, color]) => {
@@ -74,6 +75,7 @@ export function crearIluminacion(raiz, ctx) {
   });
   pinMuestras.append(...botonesMuestraPin, h("span", { class: "muestras-separador", "aria-hidden": "true" }), pinOtroEtiqueta);
   pinOtro.addEventListener("input", () => pintar(pinOtro.value));
+  pinOtro.addEventListener("change", () => enviarPintura.flush());
   pinApagar.addEventListener("click", () => pintar(NEGRO));
   pinTodas.addEventListener("click", () => dibujo.elegirTodas());
   pinNinguna.addEventListener("click", () => dibujo.quitarSeleccion());
@@ -94,29 +96,53 @@ export function crearIluminacion(raiz, ctx) {
     const fila = h("div", { class: "deslizador-fila" }, etiqueta, entrada, valor);
     const mandar = throttle((v) => ctx.enviar("lighting.set", { [campo]: v }), 60);
     let arrastrando = false;
+    let tocado = 0;       // última vez que la persona lo movió (ms)
+    let delNucleo = null; // último valor que mandó el núcleo
+    let reintento = null;
+    // Mientras se arrastra, o justo después de moverlo, manda lo que tiene la persona: una foto del
+    // núcleo con un valor anterior no debe hacer saltar el control. Cuando la guarda vence, se pone
+    // el último valor del núcleo (por si llegó uno nuevo, p. ej. de «Deshacer», mientras tanto).
+    const reconciliar = () => {
+      clearTimeout(reintento);
+      reintento = null;
+      if (delNucleo == null) return;
+      const falta = 400 - (Date.now() - tocado);
+      if (arrastrando) return; // al soltar se vuelve a mirar
+      if (falta > 0) { reintento = setTimeout(reconciliar, falta + 10); return; }
+      if (entrada.value !== String(delNucleo)) {
+        entrada.value = String(delNucleo);
+        setText(valor, String(delNucleo));
+      }
+      attr(entrada, "aria-valuetext", t("%ld de %ld", Number(entrada.value), Number(entrada.max)));
+      pintarRelleno(entrada);
+    };
     entrada.addEventListener("pointerdown", () => { arrastrando = true; });
-    const soltar = () => { arrastrando = false; };
+    const soltar = () => {
+      arrastrando = false;
+      mandar.flush();
+      reconciliar();
+    };
     entrada.addEventListener("pointerup", soltar);
     entrada.addEventListener("pointercancel", soltar);
-    entrada.addEventListener("blur", soltar);
-    let tocado = 0;   // última vez que la persona lo movió (ms)
+    entrada.addEventListener("change", soltar);
+    entrada.addEventListener("blur", () => { arrastrando = false; reconciliar(); });
     entrada.addEventListener("input", () => {
       tocado = Date.now();
       setText(valor, entrada.value);
+      attr(entrada, "aria-valuetext", t("%ld de %ld", Number(entrada.value), Number(entrada.max)));
       pintarRelleno(entrada);
       mandar(Number(entrada.value));
     });
     return {
       fila,
+      mandar,
+      /** Deja de proteger lo que movió la persona (tras «Deshacer» o al cambiar de efecto). */
+      soltarGuardia() { tocado = 0; },
       actualizar(texto, valorActual, max) {
         setText(etiqueta, texto);
         attr(entrada, "max", max);
-        // Mientras se arrastra, o justo después de moverlo, manda lo que tiene la persona: una
-        // foto del núcleo con un valor anterior no debe hacer saltar el control.
-        if (!arrastrando && Date.now() - tocado > 400) {
-          entrada.value = String(valorActual);
-          setText(valor, String(valorActual));
-        }
+        delNucleo = valorActual;
+        reconciliar();
         attr(entrada, "aria-valuetext", t("%ld de %ld", Number(entrada.value), max));
         pintarRelleno(entrada);
       },
@@ -136,6 +162,17 @@ export function crearIluminacion(raiz, ctx) {
   const colOtro = h("input", { type: "color", class: "color-libre", value: "#ff0000" });
   const colOtroEtiqueta = h("label", { class: "color-libre-marco" }, colOtro, h("span", { class: "fuera-de-vista" }));
   const mandarColor = throttle((c) => ctx.enviar("lighting.set", { color: c }), 60);
+  /** Manda ya los ajustes que esperan en el regulador, para que lleguen antes de otra orden. */
+  function vaciarAjustes() {
+    brillo.mandar.flush();
+    velocidad.mandar.flush();
+    mandarColor.flush();
+  }
+  /** Antes de elegir efecto, guardar o deshacer: primero lo que espera, también la pintura. */
+  function antesDeOrden() {
+    vaciarAjustes();
+    enviarPintura.flush();
+  }
   const botonesMuestraCol = MUESTRAS.map(([nombre, color]) => {
     const b = h("button", { type: "button", class: "muestra", "data-color": color, onclick: () => mandarColor(color) });
     b.style.setProperty("--muestra", color);
@@ -144,23 +181,57 @@ export function crearIluminacion(raiz, ctx) {
   });
   colMuestras.append(...botonesMuestraCol, h("span", { class: "muestras-separador", "aria-hidden": "true" }), colOtroEtiqueta);
   let colTocado = 0;
+  let colNucleo = null;
+  let colReintento = null;
+  // Igual que los deslizadores: no se pisa el color mientras se elige, y al terminar se pone el
+  // último del núcleo.
+  const reconciliarColor = () => {
+    clearTimeout(colReintento);
+    colReintento = null;
+    if (!colNucleo) return;
+    const falta = 400 - (Date.now() - colTocado);
+    if (falta > 0) { colReintento = setTimeout(reconciliarColor, falta + 10); return; }
+    if (document.activeElement === colOtro) return; // al salir del selector se vuelve a mirar
+    if (colOtro.value !== colNucleo) colOtro.value = colNucleo;
+  };
   colOtro.addEventListener("input", () => { colTocado = Date.now(); mandarColor(colOtro.value); });
+  colOtro.addEventListener("change", () => { mandarColor.flush(); reconciliarColor(); });
+  colOtro.addEventListener("blur", reconciliarColor);
   const multi = h("input", { type: "checkbox", role: "switch", class: "interruptor", id: "multicolor" });
   const multiEtiqueta = h("label", { for: "multicolor", class: "interruptor-etiqueta" });
-  multi.addEventListener("change", () => ctx.enviar("lighting.set", { multicolor: multi.checked }));
+  multi.addEventListener("change", () => {
+    vaciarAjustes();
+    ctx.enviar("lighting.set", { multicolor: multi.checked });
+  });
   const colTexto = h("p", { class: "tarjeta-texto" });
   const filaMulti = h("div", { class: "interruptor-fila" }, multiEtiqueta, multi);
   const tarjetaColor = h("div", { class: "tarjeta color" }, h("div", { class: "color-fila" }, colMuestras, filaMulti), colTexto);
   const bloqueColor = h("div", { class: "bloque" }, colTitulo, tarjetaColor);
 
   // ---- Barra de guardar ----
-  const deshacer = h("button", { type: "button", class: "boton", onclick: () => ctx.enviar("lighting.revert") });
+  // «Deshacer» y «Guardar» se desactivan con `aria-disabled` (no con `disabled`) para que el foco
+  // no se pierda cuando se desactivan con el foco encima; el clic no hace nada mientras tanto.
+  const inactivo = (b) => b.getAttribute("aria-disabled") === "true";
+  const deshacer = h("button", { type: "button", class: "boton", onclick: () => {
+    if (inactivo(deshacer)) return;
+    antesDeOrden();
+    brillo.soltarGuardia();
+    velocidad.soltarGuardia();
+    colTocado = 0;
+    ctx.enviar("lighting.revert");
+  } });
   const estIcono = h("span", { class: "guardar-icono", "aria-hidden": "true" });
   const estTexto = h("span", { class: "guardar-texto" });
   const estNota = h("span", { class: "guardar-nota" });
   const estado = h("div", { class: "guardar-estado", role: "status", "aria-live": "polite" }, estIcono, estTexto);
   const via = h("span", { class: "guardar-via" });
-  const guardar = h("button", { type: "button", class: "boton primario", id: "guardar", onclick: () => ctx.enviar("lighting.save") });
+  const guardar = h("button", { type: "button", class: "boton primario", id: "guardar", onclick: () => {
+    if (inactivo(guardar)) return;
+    antesDeOrden();
+    // Bloqueado al pulsar (un Intro doble no guarda dos veces) hasta que conteste el núcleo.
+    guardar.setAttribute("aria-disabled", "true");
+    ctx.pedir("lighting.save").catch(() => { if (ultimo) vista.actualizar(ultimo); });
+  } });
   const barra = h("div", { class: "guardar-barra" }, estado, h("span", { class: "guardar-acciones" }, deshacer, via, guardar));
   // El aviso de guardado (por qué no se puede, que es experimental…) va encima de la barra.
   const notaGuardar = h("p", { class: "nota-guardar" }, icono("info"), estNota);
@@ -196,7 +267,11 @@ export function crearIluminacion(raiz, ctx) {
       firmaEfectos = firma;
       replaceKids(efectos, l.effects.map((e) => {
         const radio = h("input", { type: "radio", name: "efecto", value: e.id, class: "efecto-radio" });
-        radio.addEventListener("change", () => { if (radio.checked) ctx.enviar("lighting.select", { effect: e.id }); });
+        radio.addEventListener("change", () => {
+          if (!radio.checked) return;
+          antesDeOrden();
+          ctx.enviar("lighting.select", { effect: e.id });
+        });
         return h("label", { class: "efecto" }, radio, h("span", { class: "efecto-nombre" }, e.name));
       }));
     }
@@ -216,7 +291,7 @@ export function crearIluminacion(raiz, ctx) {
     }
   }
 
-  return {
+  const vista = {
     actualizar(s) {
       ultimo = s;
       setText(titulo, t("Iluminación"));
@@ -276,32 +351,35 @@ export function crearIluminacion(raiz, ctx) {
       brillo.actualizar(t("Brillo"), d.brightness, l.maxBrightness);
       velocidad.actualizar(t("Velocidad"), d.speed, l.maxSpeed);
 
-      // Color
-      const conColor = Boolean(d.showsColor && !d.custom);
+      // Color: las muestras solo si el efecto guarda un color; el interruptor solo si tiene
+      // «Multicolor»; la nota la escribe el núcleo.
+      const conColor = Boolean((d.showsColor || d.showsMulticolor) && !d.custom);
       show(bloqueColor, conColor);
       if (conColor) {
         setText(colTitulo, t("Color"));
+        show(colMuestras, Boolean(d.showsColor));
         attr(colMuestras, "aria-label", t("Color"));
         actualizarMuestras(botonesMuestraCol, d.multicolor ? "" : d.color);
         setText(colOtroEtiqueta.lastChild, t("Otro color"));
         attr(colOtroEtiqueta, "title", t("Otro color"));
-        if (d.color && document.activeElement !== colOtro && Date.now() - colTocado > 400) colOtro.value = d.color;
+        colNucleo = d.color || null;
+        reconciliarColor();
         colOtroEtiqueta.classList.toggle("marcado", !d.multicolor && Boolean(d.color) && !MUESTRAS.some(([, c]) => c === (d.color || "").toLowerCase()));
+        show(filaMulti, Boolean(d.showsMulticolor));
         setText(multiEtiqueta, t("Multicolor"));
         multi.checked = Boolean(d.multicolor);
         colMuestras.classList.toggle("atenuado", Boolean(d.multicolor));
-        setText(colTexto, d.multicolor
-          ? t("Con «Multicolor» cada tecla lleva su propio color; el color elegido se usa en la vista previa.")
-          : t("Todo el teclado del color elegido."));
+        setText(colTexto, d.colorNote || "");
+        show(colTexto, Boolean(d.colorNote));
       }
 
       // Guardar
       const sv = l.save || {};
       setText(deshacer, t("Deshacer"));
-      deshacer.disabled = !d.changed || Boolean(sv.busy);
+      attr(deshacer, "aria-disabled", String(!d.changed || Boolean(sv.busy)));
       attr(deshacer, "title", t("Vuelve los controles a lo leído del teclado; no cambia el teclado"));
       setText(guardar, sv.busy ? t("Guardando…") : t("Guardar en el teclado"));
-      guardar.disabled = !sv.enabled || Boolean(sv.busy);
+      attr(guardar, "aria-disabled", String(!sv.enabled || Boolean(sv.busy)));
       attr(guardar, "aria-busy", sv.busy ? "true" : null);
       show(via, Boolean(sv.linkText));
       via.replaceChildren(icono(sv.link === "receiver" ? "receptor" : "cable"), h("span", null, sv.linkText || ""));
@@ -320,4 +398,5 @@ export function crearIluminacion(raiz, ctx) {
       show(notaGuardar, Boolean(sv.note));
     },
   };
+  return vista;
 }

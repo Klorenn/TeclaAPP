@@ -63,26 +63,36 @@ export function replaceKids(el, ...kids) {
   append(el, kids);
 }
 
-/** Envía como mucho una vez cada `ms`, y siempre el último valor. */
+/**
+ * Envía como mucho una vez cada `ms`, y siempre el último valor. `.flush()` manda ya lo que esté
+ * esperando (antes de otra orden que deba llegar después).
+ */
 export function throttle(fn, ms = 60) {
   let timer = null;
   let pending = null;
-  const flush = () => {
+  const tick = () => {
     if (pending) {
       const args = pending;
       pending = null;
       fn(...args);
-      timer = setTimeout(flush, ms);
+      timer = setTimeout(tick, ms);
     } else {
       timer = null;
     }
   };
-  return (...args) => {
+  const llamar = (...args) => {
     if (timer) {
       pending = args;
     } else {
       fn(...args);
-      timer = setTimeout(flush, ms);
+      timer = setTimeout(tick, ms);
     }
   };
+  llamar.flush = () => {
+    if (!pending) return;
+    const args = pending;
+    pending = null;
+    fn(...args);
+  };
+  return llamar;
 }

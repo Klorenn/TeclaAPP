@@ -38,14 +38,20 @@ function tostada(texto, error = false) {
 
 /** Manda un pedido; si el núcleo dice que no, lo cuenta en una tostada. */
 function enviar(cmd, data) {
+  return pedir(cmd, data).catch(() => null);
+}
+
+/** Como `enviar`, pero la promesa falla si el núcleo dijo que no (para quien necesita saberlo). */
+function pedir(cmd, data) {
   return puente.send(cmd, data).catch((err) => {
     if (!falloNucleo && err && err.message) tostada(err.message, true);
-    return null;
+    throw err;
   });
 }
 
 const ctx = {
   enviar,
+  pedir,
   carcasa: (nombre, args) => puente.shellCall(nombre, args),
   ir: (id) => irA(id, true),
   tostada,
@@ -154,7 +160,8 @@ function montar() {
 }
 
 function dibujar() {
-  if (!estado) return;
+  // Con la pantalla de fallo puesta no se dibuja nada (ni se abre el diálogo) hasta otro `state`.
+  if (!estado || falloNucleo) return;
   const s = estado;
   document.documentElement.lang = langTag(s.app.language);
   document.documentElement.dataset.platform = s.app.platform || "linux";
@@ -170,21 +177,29 @@ function dibujar() {
   aviso.classList.toggle("visible", Boolean(s.connection?.message));
 }
 
-let pendienteDibujo = false;
+let pendienteDibujo = null; // { cancelar } del dibujo en cola
 function pedirDibujo() {
   if (pendienteDibujo) return;
-  pendienteDibujo = true;
   const listo = () => {
-    pendienteDibujo = false;
+    pendienteDibujo = null;
     dibujar();
   };
   // Con la ventana oculta (en la bandeja) no hay cuadros de animación: se dibuja igual.
-  if (document.hidden) setTimeout(listo, 50);
-  else requestAnimationFrame(listo);
+  if (document.hidden) {
+    const t = setTimeout(listo, 50);
+    pendienteDibujo = { cancelar: () => clearTimeout(t) };
+  } else {
+    const r = requestAnimationFrame(listo);
+    pendienteDibujo = { cancelar: () => cancelAnimationFrame(r) };
+  }
 }
 
 function mostrarFallo(texto) {
   falloNucleo = true;
+  if (pendienteDibujo) {
+    pendienteDibujo.cancelar();
+    pendienteDibujo = null;
+  }
   applyStatic($("fallo"));
   $("fallo-texto").textContent = texto || "—";
   show($("fallo"), true);

@@ -11,16 +11,18 @@ export function crearDialogo(dlg, ctx) {
   let antes = null;     // quién tenía el foco antes de abrir
   let respondido = false;
 
+  // Tras responder, los botones quedan desactivados hasta que el núcleo deja `confirm` en `null`
+  // (un Intro doble no manda dos `confirm.accept`). Se usa `aria-disabled` y no `disabled` para que
+  // el foco no se pierda; solo si el núcleo rechaza la respuesta se puede volver a responder.
+  const bloquear = (si) => {
+    respondido = si;
+    for (const b of [aceptar, cancelar]) b.setAttribute("aria-disabled", String(si));
+  };
   const responder = (cmd) => {
     if (respondido) return;
-    respondido = true;
-    aceptar.disabled = true;
-    cancelar.disabled = true;
-    ctx.enviar(cmd).then(() => {
-      // Si el núcleo no cambia `confirm`, se puede volver a responder.
-      respondido = false;
-      aceptar.disabled = false;
-      cancelar.disabled = false;
+    bloquear(true);
+    ctx.pedir(cmd).catch(() => {
+      if (abierto) bloquear(false);
     });
   };
   aceptar.addEventListener("click", () => responder("confirm.accept"));
@@ -40,8 +42,7 @@ export function crearDialogo(dlg, ctx) {
       return;
     }
     if (ev.key !== "Tab") return;
-    const orden = [cancelar, aceptar].filter((b) => !b.disabled);
-    if (!orden.length) { ev.preventDefault(); return; }
+    const orden = [cancelar, aceptar];
     const i = orden.indexOf(document.activeElement);
     const j = ev.shiftKey ? (i <= 0 ? orden.length - 1 : i - 1) : (i === orden.length - 1 ? 0 : i + 1);
     orden[j].focus();
@@ -50,9 +51,7 @@ export function crearDialogo(dlg, ctx) {
 
   function abrir() {
     antes = document.activeElement;
-    respondido = false;
-    aceptar.disabled = false;
-    cancelar.disabled = false;
+    bloquear(false);
     if (typeof dlg.showModal === "function") dlg.showModal();
     else dlg.setAttribute("open", "");
     abierto = true;
@@ -61,11 +60,13 @@ export function crearDialogo(dlg, ctx) {
   }
 
   function cerrar() {
-    if (!abierto) return;
+    const estaba = abierto;
     abierto = false;
+    // Se cierra aunque `abierto` diga que no (un dibujo atrasado pudo abrirlo tras un fallo).
     if (typeof dlg.close === "function" && dlg.open) dlg.close();
-    else dlg.removeAttribute("open");
-    if (antes && document.contains(antes) && !antes.disabled) antes.focus();
+    dlg.removeAttribute("open");
+    if (!estaba) return;
+    if (antes && antes !== document.body && document.contains(antes) && !antes.disabled) antes.focus();
     else document.getElementById("seccion-iluminacion")?.focus();
   }
 

@@ -184,12 +184,12 @@ code, pre { font-family: var(--fuente-mono); font-size: 12.5px; }
   background: var(--superficie); color: var(--texto); cursor: pointer; white-space: nowrap;
 }
 .boton .icono { width: 16px; height: 16px; }
-.boton:hover:not(:disabled) { background: var(--superficie-2); }
-.boton:active:not(:disabled) { background: var(--superficie-3); }
+.boton:hover:not(:disabled, [aria-disabled="true"]) { background: var(--superficie-2); }
+.boton:active:not(:disabled, [aria-disabled="true"]) { background: var(--superficie-3); }
 .boton.primario { background: var(--acento); border-color: var(--acento); color: var(--acento-texto); font-weight: 600; }
-.boton.primario:hover:not(:disabled) { background: var(--acento); filter: brightness(1.08); }
-.boton:disabled { cursor: default; opacity: 0.45; }
-.boton.primario:disabled { opacity: 1; background: var(--superficie-3); border-color: var(--borde); color: var(--texto-2); font-weight: 500; }
+.boton.primario:hover:not(:disabled, [aria-disabled="true"]) { background: var(--acento); filter: brightness(1.08); }
+.boton:disabled, .boton[aria-disabled="true"] { cursor: default; opacity: 0.45; }
+.boton.primario:disabled, .boton.primario[aria-disabled="true"] { opacity: 1; background: var(--superficie-3); border-color: var(--borde); color: var(--texto-2); font-weight: 500; }
 .boton.pequeno { min-height: 28px; padding: 3px 10px; font-size: 13px; }
 
 /* Estado de la conexión */
@@ -276,10 +276,11 @@ code, pre { font-family: var(--fuente-mono); font-size: 12.5px; }
 .key-tapa {
   display: flex; align-items: center; justify-content: center; width: 100%; height: 100%;
   border-radius: calc(var(--u) * 0.14); background: rgb(42 44 58); color: rgb(196 199 218);
-  font-size: calc(var(--u) * 0.36); line-height: 1; font-weight: 500; overflow: hidden; white-space: nowrap;
+  font-size: max(9px, calc(var(--u) * 0.36)); line-height: 1; font-weight: 500; overflow: hidden; white-space: nowrap;
   padding: 0 calc(var(--u) * 0.06); border-bottom: calc(var(--u) * 0.06) solid rgb(0 0 0 / 0.28);
 }
-.key.palabra .key-tapa { font-size: calc(var(--u) * 0.21); white-space: normal; text-align: center; line-height: 1.05; overflow-wrap: normal; word-break: keep-all; }
+/* Las leyendas nunca bajan de 9 px; si una palabra no cabe, `dibujo.js` la abrevia. */
+.key.palabra .key-tapa { font-size: max(9px, calc(var(--u) * 0.23)); white-space: normal; text-align: center; line-height: 1.05; overflow-wrap: normal; word-break: keep-all; }
 .key.sin-luz { opacity: 0.4; }
 .kb-marco.editable .key:not(:disabled) { cursor: pointer; }
 .kb-marco.editable .key:not(:disabled):hover .key-tapa { filter: brightness(1.25); }
@@ -454,7 +455,9 @@ code, pre { font-family: var(--fuente-mono); font-size: 12.5px; }
   width: min(460px, calc(100vw - 48px)); padding: 20px; border: 1px solid var(--borde); border-radius: var(--radio-grande);
   background: var(--superficie); color: var(--texto); box-shadow: 0 12px 40px rgb(0 0 0 / 0.28);
 }
-.dialogo::backdrop { background: var(--telon); }
+/* `::backdrop` no hereda las variables en todos los motores (WebKitGTK antiguos): se repiten aquí. */
+.dialogo::backdrop { --telon: rgb(20 22 40 / 0.38); background: var(--telon, rgb(20 22 40 / .45)); }
+:root[data-theme="dark"] .dialogo::backdrop { --telon: rgb(0 0 0 / 0.55); }
 .dialogo h2 { font-size: 17px; font-weight: 600; margin-bottom: 8px; }
 .dialogo p { color: var(--texto-2); }
 .dialogo-botones { display: flex; justify-content: flex-end; gap: 8px; margin-top: 20px; flex-wrap: wrap; }
@@ -496,3 +499,9 @@ code, pre { font-family: var(--fuente-mono); font-size: 12.5px; }
   .contenido { padding-top: 14px; }
 }
 .kb-pie.secundario { margin-top: 2px; font-size: 12.5px; }
+
+/* Sin `:has()` (motores antiguos): el anillo de foco va en el contenedor con `:focus-within`. */
+@supports not selector(:has(*)) {
+  .efecto:focus-within, .color-libre-marco:focus-within { outline: 2px solid var(--acento-fuerte); outline-offset: 2px; }
+  .segmento:focus-within { outline: 2px solid var(--acento-fuerte); outline-offset: 1px; }
+}
