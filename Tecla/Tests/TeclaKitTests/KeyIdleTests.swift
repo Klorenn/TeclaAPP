@@ -307,11 +307,15 @@ private final class Counter: Sendable {
 
 private let typingMac = "No se envió nada porque se estaba usando el teclado. Vuelve a intentarlo sin tocarlo."
 
+private let typingWithPointer = "No se envió nada porque se estaba usando el teclado o el ratón. Vuelve a intentarlo sin tocarlos."
+
 @Test func typingMessageNamesThePointerWhenItCounts() {
-    #expect(ErrorText.message(for: SessionError.userTyping) == typingMac)
+    // Without an explicit value the text follows this system's own source: on Windows that is
+    // the pointer-inclusive fallback until the first Raw Input event arrives.
+    #expect(ErrorText.message(for: SessionError.userTyping)
+        == (SystemKeyIdle.includesPointer ? typingWithPointer : typingMac))
     #expect(ErrorText.message(for: SessionError.userTyping, includesPointer: false) == typingMac)
-    #expect(ErrorText.message(for: SessionError.userTyping, includesPointer: true)
-        == "No se envió nada porque se estaba usando el teclado o el ratón. Vuelve a intentarlo sin tocarlos.")
+    #expect(ErrorText.message(for: SessionError.userTyping, includesPointer: true) == typingWithPointer)
     for platform in [AppDirectories.Platform.macOS, .linux, .windows] {
         #expect(ErrorText.message(for: CableError.userTyping, includesPointer: true, platform: platform)
             == ErrorText.message(for: SessionError.userTyping, includesPointer: true))
