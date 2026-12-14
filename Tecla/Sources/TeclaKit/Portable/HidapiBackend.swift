@@ -137,8 +137,9 @@ private final class HidapiHandle: HidHandle, @unchecked Sendable {
     private let device: OpaquePointer
     private let closed = Atomic(false)
     /// The one buffer every `hid_write` uses, for the handle's whole life. On Windows `hid_write`
-    /// gives up after 1 s with `WriteFile` still pending over the buffer it was given; a Swift
-    /// array would be freed on return. After a failed write it is never freed (20 bytes).
+    /// gives up after 1 s with `WriteFile` still pending over the buffer it was given (when the
+    /// report is not shorter than the collection's), and a Swift array would be freed on return.
+    /// Freed only once no write can be pending (see `close()`).
     private let writeBuffer = UnsafeMutablePointer<UInt8>.allocate(capacity: 20)
     private let writeFailed = Atomic(false)
 
@@ -197,8 +198,17 @@ private final class HidapiHandle: HidHandle, @unchecked Sendable {
 
     func close() {
         guard !closed.exchange(true, ordering: .acquiringAndReleasing) else { return }
+        #if os(Windows)
+        // A failed `hid_write` may have left `WriteFile` pending on hidapi's own OVERLAPPED;
+        // `hid_close` would free it under the request. If it is still pending after the cancel
+        // and 2 s, the device and the buffer are leaked on purpose (never freed under it).
+        if writeFailed.load(ordering: .acquiring), tecla_hid_cancel_write(device) == 0 { return }
+        writeBuffer.deallocate()
+        #else
+        // Linux's `hid_write` is a plain write(2): nothing stays pending.
+        writeBuffer.deallocate()
+        #endif
         hid_close(device)
-        if !writeFailed.load(ordering: .acquiring) { writeBuffer.deallocate() }
     }
 }
 #endif

@@ -89,6 +89,11 @@ code, pre { font-family: var(--fuente-mono); font-size: 12.5px; }
 /* ---------- Armazón ---------- */
 
 .app { display: grid; grid-template-rows: auto 1fr; height: 100vh; min-width: 0; }
+.nota-ventana {
+  margin: 0; padding: 8px 24px; background: var(--acento-suave); color: var(--texto);
+  border-bottom: 1px solid var(--borde); font-size: 13px; overflow-wrap: anywhere;
+}
+.nota-ventana[hidden] { display: none; }
 .cuerpo { display: grid; grid-template-columns: var(--lateral-ancho) 1fr; min-height: 0; }
 
 .cabecera {
@@ -489,6 +494,7 @@ code, pre { font-family: var(--fuente-mono); font-size: 12.5px; }
 @media (max-width: 900px) {
   :root { --lateral-ancho: 168px; --hueco: 12px; }
   .cabecera { padding: 10px 16px; }
+  .nota-ventana { padding: 8px 16px; }
   .contenido { padding: 16px 16px 0; }
   .cabecera-bat-detalle { max-width: 220px; }
   .guardar-barra { padding: 10px 12px; }

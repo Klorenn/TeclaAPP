@@ -16,8 +16,9 @@ import Synchronization
 ///   stops waiting after 3 s (`CableError.noResponse`) without retrying.
 /// - `close()` runs on the same queue, so it waits for the call in progress and the handle is
 ///   never used after it.
+/// - A call still queued when its caller gives up is dropped before it reaches hidapi.
 /// - Two calls in a row that fail in hidapi (an error, or a call the caller gave up on after
-///   3 s), with no successful call between them, mean the handle is dead (a quick replug under
+///   3 s while it was inside hidapi), with no successful call between them, mean the handle is dead (a quick replug under
 ///   the same path, a USB reset): the handle is closed on `queue` once that call has returned,
 ///   and `onFailure` tells the monitor. One failed call alone changes nothing: the keyboard may
 ///   refuse one request and be fine. Each failing call still throws to its caller; a frame the
@@ -83,6 +84,9 @@ final class HidapiCableTransport: CableTransport, @unchecked Sendable {
         return try await BlockingCall.run(on: queue, timeout: timeout) { [self] in
             defer { inFlight.subtract(1, ordering: .relaxed) }
             guard !closed else { throw IOKitError.notOpen }
+            // Still queued when the caller gave up (behind a hung call): never sent, since
+            // nobody waits for it, and not counted, since it says nothing about the device.
+            guard ContinuousClock.now - queued < timeout else { throw CableError.noResponse }
             let result = Result { try work(handle) }
             // The caller stopped waiting: a failure, whatever hidapi said in the end.
             let abandoned = ContinuousClock.now - queued >= timeout

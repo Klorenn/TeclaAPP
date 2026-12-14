@@ -12,9 +12,12 @@
 
 #if defined(_WIN32)
 /* Tecla's additions, in hidapi_shim.c: the HID device interfaces present now, read from the
-   configuration manager without talking to any device. */
+   configuration manager without talking to any device, and the cancel of a pending write. */
 wchar_t *tecla_hid_interface_list(void);
 void tecla_hid_free(void *pointer);
+/* After a failed hid_write: 1 if no write is pending any more (hid_close is safe), 0 if one
+   still is after 2 s (never call hid_close then). */
+int tecla_hid_cancel_write(hid_device *dev);
 #endif
 
 #endif

@@ -30,6 +30,8 @@ final class FakeHidHandle: HidHandle, Sendable {
         var featureError: IOKitError?
         var writeError: IOKitError?
         var sendFeatureDelay: Duration = .zero
+        /// `close()` takes this long (the old handle of a path is still closing).
+        var closeDelay: Duration = .zero
         var reads: [ReadStep] = []
         var readCalls = 0
         var closeCount = 0
@@ -124,10 +126,12 @@ final class FakeHidHandle: HidHandle, Sendable {
     }
 
     func close() {
-        state.withLock { state in
+        let delay = state.withLock { state in
             if state.activeCalls > 0 { state.violations.append("close during a call") }
-            state.closeCount += 1
+            return state.closeDelay
         }
+        if delay > .zero { Thread.sleep(forTimeInterval: Double(delay.components.seconds) + Double(delay.components.attoseconds) / 1e18) }
+        state.withLock { $0.closeCount += 1 }
     }
 }
 
