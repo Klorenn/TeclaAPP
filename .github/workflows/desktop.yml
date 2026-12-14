@@ -32,6 +32,10 @@ jobs:
         working-directory: Tecla
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # hidapi's Linux backend (Sources/CHidapi) needs the libudev headers. The container runs
+      # as root and has no sudo.
+      - name: Install libudev-dev
+        run: apt-get update && apt-get install -y --no-install-recommends libudev-dev
       - run: swift --version
       - run: swift build --build-tests
       # One automatic retry, without running tests in parallel: a few timing-sensitive tests
