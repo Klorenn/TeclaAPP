@@ -22,27 +22,58 @@ public enum ErrorText {
     }
 
     static func message(for error: SessionError) -> String {
+        message(for: error, includesPointer: SystemKeyIdle.includesPointer)
+    }
+
+    /// `includesPointer`: what tells Tecla someone is typing also counts the mouse
+    /// (`SystemKeyIdle.includesPointer`, never on the Mac), so the text names it too.
+    static func message(for error: SessionError, includesPointer: Bool) -> String {
         switch error {
         case .noResponse: tr("El teclado no responde: puede estar dormido o apagado. Pulsa una tecla y vuelve a intentarlo.")
         case .deviceError: tr("El teclado contestó con un error.")
         case .disconnected: tr("El receptor se ha desconectado.")
-        case .userTyping: tr("No se envió nada porque se estaba usando el teclado. Vuelve a intentarlo sin tocarlo.")
+        case .userTyping:
+            includesPointer
+                ? tr("No se envió nada porque se estaba usando el teclado o el ratón. Vuelve a intentarlo sin tocarlo.")
+                : tr("No se envió nada porque se estaba usando el teclado. Vuelve a intentarlo sin tocarlo.")
         case .blocked(let reason): blocked(Self.reason(reason))
         }
     }
 
     static func message(for error: IOKitError) -> String {
-        if error == .notPermitted {
-            return tr("Falta permiso de Monitorización de entrada: Ajustes del Sistema › Privacidad y seguridad › Monitorización de entrada.")
+        message(for: error, platform: .current)
+    }
+
+    /// `platform`: the system Tecla runs on (injected by tests). Off macOS these errors come from
+    /// opening the keyboard.
+    static func message(for error: IOKitError, platform: AppDirectories.Platform) -> String {
+        switch platform {
+        case .macOS:
+            if error == .notPermitted {
+                return tr("Falta permiso de Monitorización de entrada: Ajustes del Sistema › Privacidad y seguridad › Monitorización de entrada.")
+            }
+            return tr("Error de IOKit %@ al hablar con el receptor.", error.hex)
+        case .linux:
+            // No udev rule for the keyboard; the window shows the command that installs it.
+            if error == .notPermitted {
+                return tr("Linux no dejó que Tecla abriera el teclado. Hay que instalar una regla una sola vez, en el archivo /etc/udev/rules.d/70-tecla.rules.")
+            }
+            return tr("No se pudo abrir el teclado. Desconéctalo, vuelve a conectarlo y prueba otra vez.")
+        case .windows:
+            // On Windows an open fails when another program holds the keyboard without sharing it.
+            return tr("Otro programa tiene abierto el teclado. Cierra el programa del fabricante del teclado y cualquier otro configurador, y vuelve a intentarlo.")
         }
-        return tr("Error de IOKit %@ al hablar con el receptor.", error.hex)
     }
 
     static func message(for error: CableError) -> String {
+        message(for: error, includesPointer: SystemKeyIdle.includesPointer)
+    }
+
+    static func message(for error: CableError, includesPointer: Bool) -> String {
         switch error {
         case .noResponse: tr("El teclado no contestó por el cable en 3 s.")
         case .unexpectedReply(let command): tr("El teclado contestó por el cable algo inesperado al comando %@.", hex(command))
-        case .userTyping: message(for: SessionError.userTyping)
+        case .userTyping: message(for: SessionError.userTyping, includesPointer: includesPointer)
         case .disconnected: tr("El cable se ha desconectado.")
         case .transport(let code): tr("Error de IOKit %@ al hablar con el teclado por el cable.", IOKitError(code: code).hex)
         case .blocked(let reason): blocked(Self.reason(reason))
@@ -52,7 +83,10 @@ public enum ErrorText {
         case .settingsOutOfRange: tr("El brillo va de 0 a 9 y la velocidad de 0 a 4. No se ha escrito nada.")
         case .badBlock: tr("El bloque de iluminación leído no tiene la forma esperada. No se ha escrito nada.")
         case .badPalette: tr("La paleta de colores leída está vacía o no tiene la forma esperada. No se ha escrito nada.")
-        case .notSavedWhileTyping: tr("No se guardó nada porque se estaba usando el teclado. Vuelve a intentarlo sin tocarlo.")
+        case .notSavedWhileTyping:
+            includesPointer
+                ? tr("No se guardó nada porque se estaba usando el teclado o el ratón. Vuelve a intentarlo sin tocarlo.")
+                : tr("No se guardó nada porque se estaba usando el teclado. Vuelve a intentarlo sin tocarlo.")
         case .writeNotConfirmed(let backup, let mismatch):
             mismatch
                 ? tr("Al volver a leerlo, el teclado no tiene exactamente lo que se envió. No se ha reintentado. La copia de lo que tenía antes está en «%@».",
