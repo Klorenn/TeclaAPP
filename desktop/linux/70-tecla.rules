@@ -1,5 +1,5 @@
-# Tecla: lets the user logged in at the seat open the hidraw nodes of the supported AULA devices
-# (receiver 258a:010c and keyboard 3554:fa09). Nothing else. uaccess rules must sort before
-# 73-seat-late.rules, hence the 70- prefix.
+# Tecla: lets the user logged in at the seat open the hidraw nodes of the supported AULA devices:
+# 258a:010c (the keyboard on its cable) and 3554:fa09 (the 2.4G receiver). Nothing else.
+# uaccess rules must sort before 73-seat-late.rules, hence the 70- prefix.
 KERNEL=="hidraw*", SUBSYSTEM=="hidraw", ATTRS{idVendor}=="258a", ATTRS{idProduct}=="010c", TAG+="uaccess"
 KERNEL=="hidraw*", SUBSYSTEM=="hidraw", ATTRS{idVendor}=="3554", ATTRS{idProduct}=="fa09", TAG+="uaccess"
