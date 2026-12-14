@@ -29,7 +29,7 @@ Foto completa del estado. Se manda tras `hello` y cada vez que algo cambia (como
 {"type":"state","state":{
   "app": {"version":"1.2.0","build":"4","platform":"linux","demo":false,
           "language":"es","languages":[{"id":"es","name":"Español"},{"id":"en","name":"English"}],
-          "appearance":"system"},
+          "appearance":"system","focusNote":null},
   "tray": {"tooltip":"Tecla · AULA F99 Pro · 87 %","open":"Abrir Tecla","quit":"Salir"},
   "connection": {"kind":"cable","title":"AULA F99 Pro","detail":"Cable USB","message":null,
                  "help":null},
@@ -63,6 +63,9 @@ Detalle de los campos:
 - `app.platform`: `"linux"`, `"windows"` o `"macos"`. `app.appearance`: `"system"`, `"light"`,
   `"dark"`. `app.demo`: `true` con el teclado simulado; la ventana muestra una etiqueta «Demostración».
   `app.language` y los `id` de `app.languages` son `es`, `en`, `pt-BR`, `zh-Hans` y `ja`.
+- `app.focusNote`: `null`, o un renglón que la ventana deja siempre a la vista bajo la cabecera.
+  El núcleo lo manda donde solo puede hablar con el teclado mientras la ventana de Tecla está
+  delante (Linux con Wayland; ver `windowFocus`).
 - `connection.kind`: `"connected"` (por receptor), `"cable"`, `"connecting"`, `"asleep"`,
   `"noReceiver"`, `"noPermission"`, `"unknownModel"`, `"recognized"`. `title` y `detail` son los
   dos renglones de cabecera. `message` es un aviso pasajero (o `null`).
