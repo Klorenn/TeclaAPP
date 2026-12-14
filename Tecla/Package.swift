@@ -12,7 +12,17 @@ let package = Package(
     targets: [
         .target(
             name: "TeclaKit",
+            dependencies: [.target(name: "CHidapi", condition: .when(platforms: [.linux, .windows]))],
             linkerSettings: [.linkedFramework("IOKit", .when(platforms: [.macOS]))]
+        ),
+        // hidapi 0.16.0 for Linux and Windows (Sources/CHidapi/README.md). `upstream/` is compiled
+        // through hidapi_shim.c only. Windows needs no library: hidapi loads hid.dll and
+        // cfgmgr32.dll at run time.
+        .target(
+            name: "CHidapi",
+            exclude: ["upstream", "README.md"],
+            cSettings: [.headerSearchPath("upstream/hidapi")],
+            linkerSettings: [.linkedLibrary("udev", .when(platforms: [.linux]))]
         ),
         .executableTarget(name: "tecla", dependencies: ["TeclaKit"]),
         .executableTarget(name: "TeclaApp", dependencies: ["TeclaKit"]),
@@ -24,7 +34,8 @@ let package = Package(
 
 #if !os(macOS)
 // Temporary, until the CLI and the app build off macOS (Windows and Linux plan, Task 5): there,
-// only TeclaKit and its tests, so `swift build` and `swift test` work. The Mac is unaffected.
+// only TeclaKit (with CHidapi) and its tests, so `swift build` and `swift test` work. The Mac is
+// unaffected.
 package.products.removeAll { $0.name != "TeclaKit" }
-package.targets.removeAll { !["TeclaKit", "TeclaKitTests"].contains($0.name) }
+package.targets.removeAll { !["TeclaKit", "CHidapi", "TeclaKitTests"].contains($0.name) }
 #endif

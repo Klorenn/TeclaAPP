@@ -6,6 +6,8 @@
 # `swift test` and `swift run` build into the named volume `tecla-linux-build` (--scratch-path),
 # so the Mac's .build is never touched and the Linux build is kept between runs
 # (`docker volume rm tecla-linux-build` starts afresh).
+# The image is swift:6.4.3 with libudev-dev (hidapi's Linux backend needs its headers), built
+# once from scripts/linux.Dockerfile into a local image whose tag follows that file's contents.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
@@ -19,4 +21,10 @@ if [[ $# -ge 2 && $1 == swift && $2 =~ ^(build|test|run)$ ]]; then
     args=(swift "$2" --scratch-path /build "${@:3}")
 fi
 
-exec docker run --rm -v "$PWD:/src:ro" -v tecla-linux-build:/build -w /src/Tecla swift:6.4.3 "${args[@]}"
+dockerfile=Tecla/scripts/linux.Dockerfile
+image="tecla-linux:$(cksum < "$dockerfile" | cut -d" " -f1)"
+if ! docker image inspect "$image" >/dev/null 2>&1; then
+    docker build -q -t "$image" -f "$dockerfile" Tecla/scripts >&2
+fi
+
+exec docker run --rm -v "$PWD:/src:ro" -v tecla-linux-build:/build -w /src/Tecla "$image" "${args[@]}"

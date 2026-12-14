@@ -1,0 +1,185 @@
+import Foundation
+import Synchronization
+@testable import TeclaKit
+
+struct HidWaitTimedOut: Error {}
+
+/// Polls `condition` every millisecond for up to 3 s.
+func hidWaitUntil(_ condition: () async -> Bool) async throws {
+    let deadline = ContinuousClock.now + .seconds(3)
+    while !(await condition()) {
+        guard ContinuousClock.now < deadline else { throw HidWaitTimedOut() }
+        try await Task.sleep(for: .milliseconds(1))
+    }
+}
+
+/// A scripted hidapi device handle. Records every call and every breach of hidapi's rules:
+/// a call after `close()`, `close()` while a call is running, two reads or two writes at once.
+final class FakeHidHandle: HidHandle, Sendable {
+    enum ReadStep: Sendable {
+        case report([UInt8])
+        /// The read fails after this delay (the device was unplugged).
+        case fail(after: Duration)
+    }
+
+    struct State {
+        var features: [[UInt8]] = []
+        var writes: [[UInt8]] = []
+        var getFeatureCalls: [(reportID: UInt8, length: Int)] = []
+        var featureReplies: [[UInt8]] = []
+        var featureError: IOKitError?
+        var sendFeatureDelay: Duration = .zero
+        var reads: [ReadStep] = []
+        var readCalls = 0
+        var closeCount = 0
+        var activeCalls = 0
+        var activeReads = 0
+        var activeWrites = 0
+        var violations: [String] = []
+    }
+
+    let state = Mutex(State())
+
+    var closeCount: Int { state.withLock { $0.closeCount } }
+    var violations: [String] { state.withLock { $0.violations } }
+    var features: [[UInt8]] { state.withLock { $0.features } }
+    var writes: [[UInt8]] { state.withLock { $0.writes } }
+
+    func script(_ steps: [ReadStep]) { state.withLock { $0.reads += steps } }
+
+    private func enter(read: Bool = false, write: Bool = false) {
+        state.withLock { state in
+            if state.closeCount > 0 { state.violations.append("call after close") }
+            state.activeCalls += 1
+            if read {
+                if state.activeReads > 0 { state.violations.append("two reads at once") }
+                state.activeReads += 1
+            }
+            if write {
+                if state.activeWrites > 0 { state.violations.append("two writes at once") }
+                state.activeWrites += 1
+            }
+        }
+    }
+
+    private func leave(read: Bool = false, write: Bool = false) {
+        state.withLock { state in
+            state.activeCalls -= 1
+            if read { state.activeReads -= 1 }
+            if write { state.activeWrites -= 1 }
+        }
+    }
+
+    func sendFeature(_ bytes: [UInt8]) throws {
+        enter(write: true)
+        defer { leave(write: true) }
+        let (delay, error) = state.withLock { state in
+            state.features.append(bytes)
+            return (state.sendFeatureDelay, state.featureError)
+        }
+        if delay > .zero { Thread.sleep(forTimeInterval: Double(delay.components.seconds) + Double(delay.components.attoseconds) / 1e18) }
+        if let error { throw error }
+    }
+
+    func getFeature(reportID: UInt8, length: Int) throws -> [UInt8] {
+        enter(write: true)
+        defer { leave(write: true) }
+        return try state.withLock { state in
+            state.getFeatureCalls.append((reportID, length))
+            if let error = state.featureError { throw error }
+            return state.featureReplies.isEmpty ? [] : state.featureReplies.removeFirst()
+        }
+    }
+
+    func write(_ bytes: [UInt8]) throws {
+        enter(write: true)
+        defer { leave(write: true) }
+        state.withLock { $0.writes.append(bytes) }
+    }
+
+    func read(timeoutMs: Int) throws -> [UInt8]? {
+        enter(read: true)
+        defer { leave(read: true) }
+        state.withLock { $0.readCalls += 1 }
+        let deadline = ContinuousClock.now + .milliseconds(timeoutMs)
+        while true {
+            let step = state.withLock { state -> ReadStep? in
+                state.reads.isEmpty ? nil : state.reads.removeFirst()
+            }
+            switch step {
+            case .report(let bytes):
+                return bytes
+            case .fail(let after):
+                Thread.sleep(forTimeInterval: Double(after.components.seconds) + Double(after.components.attoseconds) / 1e18)
+                throw IOKitError.hidIOFailed
+            case nil:
+                guard ContinuousClock.now < deadline else { return nil }
+                Thread.sleep(forTimeInterval: 0.002)
+            }
+        }
+    }
+
+    func close() {
+        state.withLock { state in
+            if state.activeCalls > 0 { state.violations.append("close during a call") }
+            state.closeCount += 1
+        }
+    }
+}
+
+/// A scripted hidapi: the entries `enumerate()` returns and what `open(path:)` gives per path.
+final class FakeHidBackend: HidBackend, Sendable {
+    struct State {
+        var entries: [HidDeviceEntry] = []
+        var enumerateFails = false
+        var openErrors: [String: IOKitError] = [:]
+        var opened: [String] = []
+        var handles: [FakeHidHandle] = []
+        var enumerations = 0
+    }
+
+    let state = Mutex(State())
+
+    var opened: [String] { state.withLock { $0.opened } }
+    var handles: [FakeHidHandle] { state.withLock { $0.handles } }
+    var enumerations: Int { state.withLock { $0.enumerations } }
+
+    func set(_ entries: [HidDeviceEntry]) { state.withLock { $0.entries = entries } }
+
+    func enumerate() throws -> [HidDeviceEntry] {
+        try state.withLock { state in
+            state.enumerations += 1
+            if state.enumerateFails { throw IOKitError.hidIOFailed }
+            return state.entries
+        }
+    }
+
+    func open(path: String) throws -> any HidHandle {
+        try state.withLock { state in
+            state.opened.append(path)
+            if let error = state.openErrors[path] { throw error }
+            let handle = FakeHidHandle()
+            state.handles.append(handle)
+            return handle
+        }
+    }
+}
+
+extension HidDeviceEntry {
+    /// The receiver's vendor interface as hidapi on Linux lists it: one entry per usage pair,
+    /// all with the same path.
+    static func linuxReceiver(_ path: String = "/dev/hidraw3") -> [HidDeviceEntry] {
+        [(0x01, 0x06), (0x0C, 0x01), (0xFF00, 0x01), (0xFF02, 0x02)].map {
+            HidDeviceEntry(path: path, vendorID: 0x3554, productID: 0xFA09, usagePage: $0.0, usage: $0.1,
+                           product: "2.4G Wireless Receiver", interfaceNumber: 1)
+        }
+    }
+
+    /// The keyboard's cable interface on Linux: 0xFF00 is not its first collection.
+    static func linuxCable(_ path: String = "/dev/hidraw5") -> [HidDeviceEntry] {
+        [(0x01, 0x80), (0x0C, 0x01), (0xFF00, 0x01), (0x01, 0x06)].map {
+            HidDeviceEntry(path: path, vendorID: 0x258A, productID: 0x010C, usagePage: $0.0, usage: $0.1,
+                           product: "Gaming Keyboard", interfaceNumber: 1)
+        }
+    }
+}
