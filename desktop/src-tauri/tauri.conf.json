@@ -48,6 +48,29 @@
       "icons/icon.icns",
       "icons/icon.ico",
       "icons/icon.png"
-    ]
+    ],
+    "linux": {
+      "deb": {
+        "files": {
+          "/usr/lib/udev/rules.d/70-tecla.rules": "../linux/70-tecla.rules"
+        },
+        "postInstallScript": "../linux/postinst.sh",
+        "postRemoveScript": "../linux/postrm.sh"
+      },
+      "rpm": {
+        "files": {
+          "/usr/lib/udev/rules.d/70-tecla.rules": "../linux/70-tecla.rules"
+        },
+        "postInstallScript": "../linux/postinst.sh",
+        "postRemoveScript": "../linux/postrm.sh"
+      }
+    },
+    "windows": {
+      "nsis": {
+        "installMode": "currentUser",
+        "languages": ["Spanish", "English", "PortugueseBR", "SimpChinese", "Japanese"],
+        "displayLanguageSelector": false
+      }
+    }
   }
 }
