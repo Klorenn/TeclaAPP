@@ -114,6 +114,10 @@ Un aviso del sistema que la carcasa debe mostrar (batería baja, carga completa)
 Cada pedido lleva `id` (entero, creciente) y `cmd`. Siempre recibe un `reply`. Un `cmd`
 desconocido o con datos mal formados recibe `ok:false` y no hace nada.
 
+Tras cada pedido aceptado (`ok:true`), salvo `keyActivity`, el núcleo manda un `state` nuevo aunque
+nada haya cambiado: la ventana bloquea «Guardar» y «Hacer copia ahora» al pulsarlos y los suelta con
+ese `state`.
+
 Los datos de un pedido van en el mismo objeto, junto a `id` y `cmd`:
 
 ```json
