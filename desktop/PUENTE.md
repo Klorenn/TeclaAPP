@@ -114,7 +114,7 @@ Un aviso del sistema que la carcasa debe mostrar (batería baja, carga completa)
 Cada pedido lleva `id` (entero, creciente) y `cmd`. Siempre recibe un `reply`. Un `cmd`
 desconocido o con datos mal formados recibe `ok:false` y no hace nada.
 
-Tras cada pedido aceptado (`ok:true`), salvo `keyActivity`, el núcleo manda un `state` nuevo aunque
+Tras cada pedido aceptado (`ok:true`), salvo `keyActivity` y `windowFocus`, el núcleo manda un `state` nuevo aunque
 nada haya cambiado: la ventana bloquea «Guardar» y «Hacer copia ahora» al pulsarlos y los suelta con
 ese `state`.
 
@@ -143,6 +143,7 @@ la ventana. La ventana ignora cualquier `reply` cuyo `id` no esté esperando.
 | `backup.now` | — | Hace una copia ahora. |
 | `recheck` | — | Vuelve a buscar teclados (tras arreglar un permiso). |
 | `keyActivity` | `down`: bool | La ventana tiene (o ya no tiene) una tecla pulsada. Solo se usa para no enviar nada mientras se escribe. |
+| `windowFocus` | `focused`: bool | La ventana está delante (o dejó de estarlo). La ventana lo manda al ganar y al perder el foco, cada 2 s mientras lo tiene y, como mucho una vez por segundo, cuando el puntero se mueve o hace clic dentro de ella. El núcleo lo da por caducado a los 5 s sin noticias. Solo cuenta donde el sistema no deja saber si se está escribiendo en otra aplicación (Linux con Wayland): ahí Tecla solo le habla al teclado mientras su ventana está delante. |
 | `quit` | — | Solo lo manda la carcasa (a la ventana se le rechaza). Termina lo que esté guardando (hasta 15 s) y sale. El `reply` llega justo antes de salir. |
 
 Si la entrada estándar del núcleo se cierra (la carcasa murió o la sesión termina), el núcleo hace

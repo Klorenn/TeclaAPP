@@ -110,12 +110,26 @@ desktop/                       app de Windows y Linux
 
 ### Teclado quieto
 
-Mismo contrato `KeyIdleProvider`. Windows: teclas pulsadas con `GetAsyncKeyState` y tiempo desde
-la última tecla con Raw Input (solo teclado; si no se puede registrar, `GetLastInputInfo`). Linux:
-tiempo sin actividad del escritorio, en este orden: Mutter (GNOME), `org.freedesktop.ScreenSaver`
-(KDE), XScreenSaver (X11); si no hay ninguno, la ventana avisa de sus propias teclas y no se sabe
-más (como el resto de programas de teclado en Linux). En Linux esa señal incluye el ratón, y el
-texto del aviso lo dice.
+Mismo contrato `KeyIdleProvider`, y la misma regla que en el Mac: no se envía nada con una tecla
+pulsada ni antes de 400 ms desde la última tecla. Donde eso no se puede saber, no se envía.
+
+- **Windows:** teclas pulsadas con `GetAsyncKeyState` y tiempo desde la última tecla con Raw Input
+  (solo teclado, sin leer qué tecla es; si no se puede registrar, `GetLastInputInfo`, que también
+  cuenta el ratón).
+- **Linux con X11** (hay `DISPLAY` y no hay `WAYLAND_DISPLAY`): teclas pulsadas con `XQueryKeymap` y
+  tiempo sin actividad con XScreenSaver (cuenta también el ratón). Las dos bibliotecas se cargan con
+  `dlopen`.
+- **Linux con Wayland, o sin nada de lo anterior:** el sistema no deja saber si se escribe en otra
+  aplicación. Tecla solo le habla al teclado mientras su ventana está delante (`windowFocus`), que es
+  cuando ve ella misma cada tecla (`keyActivity`). Con la ventana detrás u oculta no se envía nada:
+  la batería no se refresca en segundo plano y el aviso de batería baja solo puede saltar con la
+  ventana delante.
+
+Decisión del 2026-12-13, tras la revisión: se descartan Mutter y `org.freedesktop.ScreenSaver`. El
+segundo no es fiable (unas implementaciones responden en segundos y otras en milisegundos, y con
+Wayland puede responder siempre 0) y ninguno de los dos ve una tecla mantenida. Cuesta refresco en
+segundo plano en Wayland; a cambio, Tecla nunca envía a ciegas. Queda como mejora posible el
+protocolo `ext-idle-notify` de Wayland.
 
 ### Puente (núcleo ↔ carcasa)
 

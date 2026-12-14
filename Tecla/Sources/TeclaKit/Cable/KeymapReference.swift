@@ -52,6 +52,8 @@ public struct KeymapReference: Sendable {
             #if os(Windows)
             // There `linkItem` makes a symbolic link (to the file removed just below). A move does
             // not replace either: it fails if the name exists, so a file that appeared meanwhile is kept.
+            // If two writers race, the loser gets a generic error here (not «file exists») and
+            // throws; the reference is still never overwritten.
             try fm.moveItem(at: temporary, to: destination)
             #else
             // A hard link fails if the name exists, so a file that appeared meanwhile is kept.

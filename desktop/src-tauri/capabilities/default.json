@@ -1,0 +1,16 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "La ventana principal: escuchar core-line y llamar a las órdenes de la carcasa. Nada más.",
+  "windows": ["main"],
+  "permissions": [
+    "core:event:allow-listen",
+    "core:event:allow-unlisten",
+    "allow-core-send",
+    "allow-core-snapshot",
+    "allow-autostart-get",
+    "allow-autostart-set",
+    "allow-open-path",
+    "allow-open-url"
+  ]
+}
