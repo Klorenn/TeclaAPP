@@ -1,4 +1,6 @@
+#if canImport(CoreFoundation)
 import CoreFoundation
+#endif
 import Foundation
 
 /// The battery of a recognised keyboard of another brand, as the system (IORegistry) or
@@ -91,9 +93,19 @@ public enum RegistryBattery {
     /// nothing is shown (never «0 %»). The charging flag is not read: no source says which
     /// property carries it.
     public static func parse(percent value: Any?) -> RecognizedBattery? {
-        guard let number = value as? NSNumber, CFGetTypeID(number) != CFBooleanGetTypeID(),
+        guard let number = value as? NSNumber, !isFlag(number),
               let percent = Int(exactly: number.doubleValue), (1...100).contains(percent)
         else { return nil }
         return RecognizedBattery(percent: percent, source: .system)
+    }
+
+    /// A boolean `NSNumber` (a CFBoolean): a flag, not a level.
+    private static func isFlag(_ number: NSNumber) -> Bool {
+        #if canImport(CoreFoundation)
+        CFGetTypeID(number) == CFBooleanGetTypeID()
+        #else
+        // Windows' Foundation has no CoreFoundation module; there a boolean NSNumber has a class of its own.
+        type(of: number) == type(of: NSNumber(value: true))
+        #endif
     }
 }
