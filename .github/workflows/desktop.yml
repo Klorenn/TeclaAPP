@@ -62,13 +62,22 @@ jobs:
           swift-version: swift-6.4.3-release
           swift-build: 6.4.3-RELEASE
           cache: true
-      - run: swift --version
-      - run: swift build --build-tests
-      # One automatic retry, as on Linux.
-      - name: swift test (retried once)
+      # Where the toolchain and its runtime DLLs are (for the packaging steps).
+      - name: Swift toolchain location
         run: |
-          swift test
+          swift --version
+          (Get-Command swift).Source
+          where.exe swiftCore.dll
+      - run: swift build --build-tests
+      # Not in parallel here: in parallel, six timing-sensitive tests (blockingCallTimesOut,
+      # unplugFailsPendingFast, cancelWhileWaitingForKeysNeverSends, cancellingBurstWaitFreesQueue,
+      # noEchoIsNotWaitedForAndNothingIsResent, silentBlockReadIsNoResponseWithoutRetry) missed
+      # their margins on every run on this runner; one by one they all pass. Then one automatic
+      # retry, as on Linux.
+      - name: swift test (not in parallel, retried once)
+        run: |
+          swift test --no-parallel
           if ($LASTEXITCODE -ne 0) {
-            Write-Output "::warning::swift test failed; retrying once, not in parallel (timing-sensitive tests)"
+            Write-Output "::warning::swift test failed; retrying once (timing-sensitive tests)"
             swift test --no-parallel
           }
