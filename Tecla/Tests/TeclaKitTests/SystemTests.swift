@@ -82,9 +82,9 @@ private func normalized(_ bytes: [UInt8]) -> [UInt8]? {
             == "Bloqueado por seguridad: el comando 0x88 no está permitido por el cable.")
     #expect(ErrorText.message(for: SessionError.blocked(.frameShapeNotAllowed(command: 0x41)))
             == "Bloqueado por seguridad: la trama del comando 0x41 no tiene la forma permitida.")
-    #expect(ErrorText.message(for: IOKitError.notPermitted)
+    #expect(ErrorText.message(for: IOKitError.notPermitted, platform: .macOS)
             == "Falta permiso de Monitorización de entrada: Ajustes del Sistema › Privacidad y seguridad › Monitorización de entrada.")
-    #expect(ErrorText.message(for: IOKitError(code: Int32(bitPattern: 0xE00002D9)))
+    #expect(ErrorText.message(for: IOKitError(code: Int32(bitPattern: 0xE00002D9)), platform: .macOS)
             == "Error de IOKit 0xE00002D9 al hablar con el receptor.")
     #expect(ErrorText.message(for: CancellationError()) == "Operación cancelada.")
 }

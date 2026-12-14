@@ -142,7 +142,7 @@ private let notUIText: [String: Set<String>] = [
     // Product names of other brands, as printed («SE» is an edition, not the Spanish word).
     "TeclaKit/Catalog/KnownKeyboards+Entries.swift": ["K70 RGB MK.2 SE", "K95 RGB PLATINUM SE"],
     // Words looked for in a device's own product name, to tell a mouse from a keyboard.
-    "TeclaKit/Catalog/KnownKeyboards.swift": ["ratón", "teclado"],
+    "TeclaKit/Catalog/KnownKeyboards.swift": ["ratón", "raton", "teclado"],
 ]
 
 /// Whole files: the tables, keyed by the Spanish text, and the HUB's catalog («Bytech mecánico»
