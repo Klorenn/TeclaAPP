@@ -361,3 +361,19 @@ fn solo_se_abren_enlaces_del_repositorio() {
     ));
     assert!(!url_allowed("file:///etc/passwd"));
 }
+
+#[test]
+fn las_rutas_de_windows_se_abren_sin_el_prefijo_largo() {
+    assert_eq!(
+        path_for_opening(Path::new(r"\\?\C:\Users\x\Copias")),
+        r"C:\Users\x\Copias"
+    );
+    assert_eq!(
+        path_for_opening(Path::new(r"\\?\UNC\srv\c\Copias")),
+        r"\\srv\c\Copias"
+    );
+    assert_eq!(
+        path_for_opening(Path::new("/home/x/Copias")),
+        "/home/x/Copias"
+    );
+}

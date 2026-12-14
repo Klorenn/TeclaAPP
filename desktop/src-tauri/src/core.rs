@@ -155,6 +155,19 @@ pub fn path_inside(path: &Path, folder: &Path) -> Option<PathBuf> {
     path.starts_with(&folder).then_some(path)
 }
 
+/// La ruta como la entiende el explorador de archivos. En Windows `canonicalize` devuelve rutas
+/// `\\?\C:\…` y `\\?\UNC\…`, que el explorador no siempre acepta: se quita ese prefijo.
+pub fn path_for_opening(path: &Path) -> String {
+    let text = path.to_string_lossy().into_owned();
+    if let Some(rest) = text.strip_prefix(r"\\?\UNC\") {
+        return format!(r"\\{rest}");
+    }
+    match text.strip_prefix(r"\\?\") {
+        Some(rest) if rest.as_bytes().get(1) == Some(&b':') => rest.to_owned(),
+        _ => text,
+    }
+}
+
 /// Solo se abren enlaces al repositorio de Tecla.
 pub fn url_allowed(url: &str) -> bool {
     const BASE: &str = "https://github.com/Klorenn/TeclaAPP";
