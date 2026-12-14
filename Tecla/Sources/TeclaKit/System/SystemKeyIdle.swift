@@ -1,3 +1,4 @@
+#if canImport(CoreGraphics)
 import CoreGraphics
 
 /// Keyboard activity on this Mac, from the combined session state (every keyboard, not just
@@ -41,3 +42,4 @@ public struct SystemKeyIdle: KeyIdleProvider {
 
     public func secondsSinceLastKeyEvent() -> Double { lastKeyEvent() }
 }
+#endif

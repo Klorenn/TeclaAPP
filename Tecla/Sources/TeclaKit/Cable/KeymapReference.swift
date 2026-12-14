@@ -12,8 +12,7 @@ public struct KeymapReference: Sendable {
     }
 
     public static var defaultRoot: URL {
-        FileManager.default.homeDirectoryForCurrentUser
-            .appendingPathComponent("Library/Application Support/Tecla/Referencias", isDirectory: true)
+        AppDirectories.data.appendingPathComponent("Referencias", isDirectory: true)
     }
 
     /// What is kept for a model code.

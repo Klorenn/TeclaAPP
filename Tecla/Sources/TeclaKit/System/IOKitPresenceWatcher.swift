@@ -1,3 +1,4 @@
+#if canImport(IOKit)
 import Foundation
 import IOKit.hid
 
@@ -132,3 +133,4 @@ private final class PresenceWatch: @unchecked Sendable {
         sink.yield(presences)
     }
 }
+#endif

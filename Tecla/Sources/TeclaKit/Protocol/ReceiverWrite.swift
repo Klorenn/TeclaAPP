@@ -161,7 +161,7 @@ extension ReceiverBlockEcho {
     public static func summary(_ echoes: [ReceiverBlockEcho]) -> String? {
         guard !echoes.isEmpty else { return nil }
         return echoes.map { echo in
-            let counts = tr("%1$ld de %2$ld trozos de %3$@", echo.echoed, echo.sent, String(format: "0x%02X", echo.command))
+            let counts = tr("%1$ld de %2$ld trozos de %3$@", echo.echoed, echo.sent, TextFormat.format("0x%02X", [echo.command]))
             return echo.deviceError ? tr("%@ (el teclado contestó con un error)", counts) : counts
         }.joined(separator: " · ")
     }

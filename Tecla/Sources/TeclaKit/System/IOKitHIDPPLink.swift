@@ -1,6 +1,6 @@
+#if canImport(IOKit)
 import Foundation
 import IOKit.hid
-import Synchronization
 
 /// Opens Logitech HID++ interfaces for `RecognizedBatteryMonitor`.
 struct IOKitHIDPPOpener: HIDPPOpening {
@@ -112,73 +112,4 @@ final class IOKitHIDPPLink: HIDPPLink, @unchecked Sendable {
         buffer.deallocate()
     }
 }
-
-/// Input reports waiting for a reader, and at most one reader waiting for a report.
-final class ReportInbox: Sendable {
-    private struct State {
-        var reports: [[UInt8]] = []
-        var waiter: (id: Int, continuation: CheckedContinuation<[UInt8]?, Never>)?
-        var nextID = 0
-        var finished = false
-    }
-
-    /// Reports nobody asked for yet; the oldest go first past this.
-    private static let limit = 32
-    private let state = Mutex(State())
-
-    func put(_ report: [UInt8]) {
-        let waiter = state.withLock { state -> CheckedContinuation<[UInt8]?, Never>? in
-            guard !state.finished else { return nil }
-            if let waiter = state.waiter {
-                state.waiter = nil
-                return waiter.continuation
-            }
-            state.reports.append(report)
-            if state.reports.count > Self.limit { state.reports.removeFirst() }
-            return nil
-        }
-        waiter?.resume(returning: report)
-    }
-
-    /// The oldest waiting report, the next to arrive, or `nil` after `timeout` or `finish()`.
-    func next(timeout: Duration) async -> [UInt8]? {
-        await withCheckedContinuation { (continuation: CheckedContinuation<[UInt8]?, Never>) in
-            enum Now { case report([UInt8]?), wait(Int, CheckedContinuation<[UInt8]?, Never>?) }
-            let now = state.withLock { state -> Now in
-                if !state.reports.isEmpty { return .report(state.reports.removeFirst()) }
-                if state.finished { return .report(nil) }
-                let previous = state.waiter?.continuation
-                state.nextID += 1
-                state.waiter = (state.nextID, continuation)
-                return .wait(state.nextID, previous)
-            }
-            switch now {
-            case .report(let report):
-                continuation.resume(returning: report)
-            case .wait(let id, let previous):
-                previous?.resume(returning: nil)
-                let (seconds, attoseconds) = timeout.components
-                let nanoseconds = max(0, Int(seconds) * 1_000_000_000 + Int(attoseconds / 1_000_000_000))
-                DispatchQueue.global().asyncAfter(deadline: .now() + .nanoseconds(nanoseconds)) { [self] in
-                    let expired = state.withLock { state -> CheckedContinuation<[UInt8]?, Never>? in
-                        guard let waiter = state.waiter, waiter.id == id else { return nil }
-                        state.waiter = nil
-                        return waiter.continuation
-                    }
-                    expired?.resume(returning: nil)
-                }
-            }
-        }
-    }
-
-    /// No more reports: a waiting reader gets `nil` now, later ones at once.
-    func finish() {
-        let waiter = state.withLock { state -> CheckedContinuation<[UInt8]?, Never>? in
-            state.finished = true
-            state.reports.removeAll()
-            defer { state.waiter = nil }
-            return state.waiter?.continuation
-        }
-        waiter?.resume(returning: nil)
-    }
-}
+#endif

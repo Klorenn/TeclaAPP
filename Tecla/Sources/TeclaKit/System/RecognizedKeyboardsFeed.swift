@@ -1,3 +1,4 @@
+#if canImport(IOKit)
 import Foundation
 import IOKit
 
@@ -57,3 +58,4 @@ public final class RecognizedKeyboardsFeed: Sendable {
         return stream
     }
 }
+#endif

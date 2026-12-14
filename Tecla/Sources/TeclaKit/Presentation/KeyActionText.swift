@@ -116,7 +116,7 @@ public enum KeyActionText {
         case 0x54...0x63: return tr("Numérico %@", keypadKey(usage))
         case 0x64: return tr("Tecla ISO junto a ⇧")
         case 0x65: return tr("Menú contextual")
-        default: return tr("Tecla de código %@", String(format: "0x%02X", usage))
+        default: return tr("Tecla de código %@", TextFormat.format("0x%02X", [usage]))
         }
     }
 

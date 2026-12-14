@@ -1,3 +1,4 @@
+#if canImport(IOKit)
 import IOKit.hidsystem
 
 /// The Input Monitoring permission (TCC "ListenEvent"), which opening the receiver needs
@@ -19,3 +20,4 @@ public enum InputMonitoringAccess {
         IOHIDRequestAccess(kIOHIDRequestTypeListenEvent)
     }
 }
+#endif

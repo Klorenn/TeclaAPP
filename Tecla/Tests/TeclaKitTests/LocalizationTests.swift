@@ -79,6 +79,21 @@ private let fakeTables: [AppLanguage: [String: String]] = [
 
 private let translated: [AppLanguage] = [.en, .pt, .zhHans, .ja]
 
+/// The desktop app's texts are in every language and in `Strings.tables`, and none is also a
+/// key of the main tables (that would stop the app when the tables are built).
+@Test func desktopTextsAreMergedIntoTheTables() throws {
+    #expect(Set(Strings.desktop.keys) == Set(translated))
+    let main: [AppLanguage: [String: String]] = [.en: Strings.en, .pt: Strings.pt, .zhHans: Strings.zhHans, .ja: Strings.ja]
+    for language in translated {
+        let desktop = try #require(Strings.desktop[language])
+        let table = try #require(Strings.tables[language])
+        let base = try #require(main[language])
+        #expect(Set(desktop.keys).isDisjoint(with: base.keys), "\(language)")
+        #expect(table.count == base.count + desktop.count, "\(language)")
+        for (key, value) in desktop { #expect(table[key] == value, "\(language): «\(key)»") }
+    }
+}
+
 @Test func everyTableHasTheSameKeys() throws {
     #expect(!Strings.allKeys.isEmpty)
     for language in translated {
@@ -115,11 +130,13 @@ private let notUIText: [String: Set<String>] = [
     "TeclaApp/BackupsView.swift": ["receptor"],
     // Files under ~/Library/Application Support/Tecla.
     "TeclaApp/StatusFile.swift": ["estado.txt"],
-    "TeclaKit/Battery/BatteryHistory.swift": ["Library/Application Support/Tecla/bateria.json"],
+    "TeclaKit/Battery/BatteryHistory.swift": ["bateria.json"],
     // Tells one connection from the next (`.task(id:)`), never shown.
     "TeclaApp/AppModel.swift": [#"receptor \(receiverSaveConnections)"#],
     // Legends of the Spanish ISO keyboard, printed on the keys.
     "TeclaKit/Presentation/KeyboardLayout.swift": ["¡", "Ñ"],
+    // The Spanish list joiner, for systems without `ListFormatter`.
+    "TeclaKit/Localization/Localization.swift": [" y "],
     // Each language in its own name.
     "TeclaKit/Localization/AppLanguage.swift": ["Español"],
     // Product names of other brands, as printed («SE» is an edition, not the Spanish word).
@@ -133,6 +150,7 @@ private let notUIText: [String: Set<String>] = [
 private let notUIFiles: Set<String> = [
     "TeclaKit/Localization/Strings+en.swift", "TeclaKit/Localization/Strings+pt.swift",
     "TeclaKit/Localization/Strings+zhHans.swift", "TeclaKit/Localization/Strings+ja.swift",
+    "TeclaKit/Localization/Strings+Desktop.swift",
     "TeclaKit/Catalog/AulaDevices.generated.swift",
 ]
 
@@ -163,7 +181,7 @@ private let notUIFiles: Set<String> = [
 /// The test above would see any text of the tables left out of `tr(`: every key English
 /// translates looks Spanish, and the names, files and codes around them do not.
 @Test func spanishLooksSpanish() {
-    for key in Strings.allKeys where Strings.en[key] != key && !keyWithoutWords.contains(key) {
+    for key in Strings.allKeys where Strings.tables[.en]?[key] != key && !keyWithoutWords.contains(key) {
         #expect(looksSpanish(key), "«\(key)»")
     }
     for text in ["Brillo", "Guardar", "receptor", "Sin copias", "unos  min", " de ", "Abrir ajustes…", "Conecta el cable"] {
@@ -333,7 +351,7 @@ private let sameAsSpanish: [AppLanguage: Set<String>] = [
     }
     #expect(Localization.lookup("Sin permiso de Monitorización de entrada", in: .pt)
             == "Sem permissão de Monitoração de Entrada")
-    #expect(!Strings.pt.values.contains { $0.contains("Monitoramento") })
+    #expect(!(Strings.tables[.pt] ?? [:]).values.contains { $0.contains("Monitoramento") })
 }
 
 @Test func receiverSaveTextsFollowTheLanguage() {
@@ -423,7 +441,7 @@ private let spanishLittleWords: Set<String> = [
 /// in no English translation.
 private let spanishVocabulary: Set<String> = {
     let keys = Strings.allKeys.reduce(into: Set<String>()) { $0.formUnion(foldedWords($1)) }
-    let english = Strings.en.values.reduce(into: Set<String>()) { $0.formUnion(foldedWords($1)) }
+    let english = (Strings.tables[.en] ?? [:]).values.reduce(into: Set<String>()) { $0.formUnion(foldedWords($1)) }
     return keys.subtracting(english)
 }()
 
@@ -657,7 +675,7 @@ private func unescape(_ literal: String) throws -> String {
 
 /// The format specifiers by argument position (`%@` and `%ld` take the next one, `%2$@` the
 /// second): what `String(format:)` reads from the arguments. `%%` takes none.
-private func placeholders(_ format: String) throws -> [Int: String] {
+func placeholders(_ format: String) throws -> [Int: String] {
     let pattern = try NSRegularExpression(pattern: #"%(?:(\d+)\$)?[-+#0]*\d*(?:\.\d+)?(hh|h|ll|l|q|z|t|j)?([@dDiuUxXoOeEfFgGcCsSpaA%])"#)
     let ns = format as NSString
     var result: [Int: String] = [:]

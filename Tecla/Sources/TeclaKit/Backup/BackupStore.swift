@@ -80,8 +80,7 @@ public struct BackupStore: Sendable {
     }
 
     public static var defaultRoot: URL {
-        FileManager.default.homeDirectoryForCurrentUser
-            .appendingPathComponent("Library/Application Support/Tecla/Backups", isDirectory: true)
+        AppDirectories.data.appendingPathComponent("Backups", isDirectory: true)
     }
 
     private struct Settings: Codable {

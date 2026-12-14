@@ -1,86 +1,8 @@
+#if canImport(IOKit)
 import Foundation
 import IOKit.hid
 
-/// One matched HID interface of the receiver or of the keyboard's cable.
-/// `usagePage`/`usage` are the pair that matched (not necessarily the primary one).
-public struct DeviceInfo: Sendable, Equatable {
-    public let kind: ConnectionKind
-    public let vendorID: Int
-    public let productID: Int
-    public let usagePage: Int
-    public let usage: Int
-    public let product: String
-    public let registryID: UInt64
-
-    public init(kind: ConnectionKind, vendorID: Int, productID: Int, usagePage: Int, usage: Int,
-                product: String, registryID: UInt64) {
-        self.kind = kind
-        self.vendorID = vendorID
-        self.productID = productID
-        self.usagePage = usagePage
-        self.usage = usage
-        self.product = product
-        self.registryID = registryID
-    }
-}
-
-extension DeviceInfo: CustomStringConvertible {
-    /// e.g. `receiver 3554:FA09 page FF02 usage 02 "2.4G Wireless Receiver"`.
-    public var description: String {
-        func hex(_ value: Int, _ width: Int) -> String {
-            let digits = String(value, radix: 16, uppercase: true)
-            return String(repeating: "0", count: max(0, width - digits.count)) + digits
-        }
-        let label = kind == .receiver ? "receiver" : "cable"
-        return "\(label) \(hex(vendorID, 4)):\(hex(productID, 4)) page \(hex(usagePage, 4)) usage \(hex(usage, 2)) \"\(product)\""
-    }
-}
-
-/// The open link that comes with a connected interface.
-public enum DeviceTransport: Sendable {
-    /// The receiver's vendor interface: output and input report 0x13.
-    case receiver(any HIDTransport)
-    /// The keyboard's cable interface (page 0xFF00, usage 1): feature report 0x06.
-    case cable(any CableTransport)
-}
-
-public enum DeviceEvent: Sendable {
-    /// A matched interface appeared. The receiver comes with its open transport. The cable
-    /// comes with its open transport only when the monitor was made with `openCable` and the
-    /// interface matched on page 0xFF00 usage 1; otherwise it is only detected (`nil`).
-    case connected(DeviceInfo, DeviceTransport?)
-    /// An interface appeared but could not be opened (`IOKitError.notPermitted` without the
-    /// Input Monitoring permission). Its removal is still reported.
-    case openFailed(DeviceInfo, IOKitError)
-    case disconnected(DeviceInfo)
-}
-
-/// What the monitor looks for. Matching uses `DeviceUsagePage`/`DeviceUsage`, which IOKit
-/// compares against every top-level collection of the interface (`DeviceUsagePairs`): the
-/// cable's 0xFF00 collection is not its primary usage, and the primary keys would miss it.
-enum DeviceMatching {
-    struct Criterion: Equatable {
-        let kind: ConnectionKind
-        let vendorID: Int
-        let productID: Int
-        let usagePage: Int
-        /// `nil`: any usage on that page.
-        let usage: Int?
-    }
-
-    /// In order of preference: an interface with several matching pairs reports the first.
-    static let criteria: [Criterion] = [
-        Criterion(kind: .receiver, vendorID: 0x3554, productID: 0xFA09, usagePage: 0xFF02, usage: 0x02),
-        Criterion(kind: .receiver, vendorID: 0x3554, productID: 0xFA09, usagePage: 0xFF00, usage: 0x01),
-        Criterion(kind: .cable, vendorID: 0x258A, productID: 0x010C, usagePage: 0xFF00, usage: nil),
-    ]
-
-    /// The cable interface Tecla may open: 258A:010C matched on page 0xFF00, usage 1.
-    static func isCableControl(_ info: DeviceInfo) -> Bool {
-        info.kind == .cable && info.vendorID == 0x258A && info.productID == 0x010C
-            && info.usagePage == 0xFF00 && info.usage == 0x01
-    }
-
+extension DeviceMatching {
     /// Dictionaries for `IOHIDManagerSetDeviceMatchingMultiple`.
     static var dictionaries: [[String: Int]] {
         criteria.map { criterion in
@@ -92,17 +14,6 @@ enum DeviceMatching {
             if let usage = criterion.usage { dictionary[kIOHIDDeviceUsageKey] = usage }
             return dictionary
         }
-    }
-
-    /// The first criterion an interface meets and the usage pair that met it.
-    static func classify(vendorID: Int, productID: Int, usagePairs: [(page: Int, usage: Int)])
-        -> (kind: ConnectionKind, usagePage: Int, usage: Int)? {
-        for criterion in criteria where criterion.vendorID == vendorID && criterion.productID == productID {
-            for pair in usagePairs where pair.page == criterion.usagePage && (criterion.usage ?? pair.usage) == pair.usage {
-                return (criterion.kind, pair.page, pair.usage)
-            }
-        }
-        return nil
     }
 }
 
@@ -274,3 +185,4 @@ private final class HIDWatch: @unchecked Sendable {
         sink.yield(.disconnected(entry.info))
     }
 }
+#endif

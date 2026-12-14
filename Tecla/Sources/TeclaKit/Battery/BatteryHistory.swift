@@ -40,10 +40,9 @@ public struct BatteryHistory: Sendable {
     /// …and a rise of at least this many percent.
     public static let minLearnRise = 3
 
-    /// `~/Library/Application Support/Tecla/bateria.json`.
+    /// `bateria.json` in `AppDirectories.data` (`~/Library/Application Support/Tecla` on macOS).
     public static var defaultURL: URL {
-        FileManager.default.homeDirectoryForCurrentUser
-            .appendingPathComponent("Library/Application Support/Tecla/bateria.json")
+        AppDirectories.data.appendingPathComponent("bateria.json")
     }
 
     /// The key of a keyboard's readings: its identity bytes («03 00 00 00 01 58», the same by

@@ -286,7 +286,10 @@ func change(_ index: Int, _ action: KeyAction, on block: KeymapBlock) -> KeymapC
 }
 
 @Test func keymapReferenceDefaultRoot() {
+    #expect(KeymapReference.defaultRoot.path == AppDirectories.data.appendingPathComponent("Referencias").path)
+    #if canImport(Darwin)
     #expect(KeymapReference.defaultRoot.path.hasSuffix("Library/Application Support/Tecla/Referencias"))
+    #endif
 }
 
 // MARK: - Texts

@@ -103,7 +103,11 @@ private func sample(_ offset: TimeInterval, _ percent: Int, charging: Bool = fal
 }
 
 @Test func historyLivesNextToTheBackups() {
+    #expect(BatteryHistory.defaultURL.path == AppDirectories.data.appendingPathComponent("bateria.json").path)
+    #expect(BackupStore.defaultRoot.path == AppDirectories.data.appendingPathComponent("Backups").path)
+    #if canImport(Darwin)
     #expect(BatteryHistory.defaultURL.path.hasSuffix("Library/Application Support/Tecla/bateria.json"))
+    #endif
 }
 
 @Test func sampleFromABatteryReading() {

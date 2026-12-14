@@ -12,7 +12,7 @@ let package = Package(
     targets: [
         .target(
             name: "TeclaKit",
-            linkerSettings: [.linkedFramework("IOKit")]
+            linkerSettings: [.linkedFramework("IOKit", .when(platforms: [.macOS]))]
         ),
         .executableTarget(name: "tecla", dependencies: ["TeclaKit"]),
         .executableTarget(name: "TeclaApp", dependencies: ["TeclaKit"]),
@@ -21,3 +21,10 @@ let package = Package(
         .testTarget(name: "TeclaAppTests", dependencies: ["TeclaApp", "TeclaKit"]),
     ]
 )
+
+#if !os(macOS)
+// Temporary, until the CLI and the app build off macOS (Windows and Linux plan, Task 5): there,
+// only TeclaKit and its tests, so `swift build` and `swift test` work. The Mac is unaffected.
+package.products.removeAll { $0.name != "TeclaKit" }
+package.targets.removeAll { !["TeclaKit", "TeclaKitTests"].contains($0.name) }
+#endif

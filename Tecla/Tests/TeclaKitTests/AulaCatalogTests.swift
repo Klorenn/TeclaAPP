@@ -143,6 +143,7 @@ private func hex<T: FixedWidthInteger>(_ value: Any?) -> T? {
     #expect(RecognizedKeyboard.unique([]) == [])
 }
 
+#if canImport(IOKit)
 @Test func presenceWatcherMatchesByIDsAndNeverOpens() throws {
     let matching = IOKitPresenceWatcher.matching
     // Keyboard and mouse collections, AULA's 74 pairs and the 113 of `KnownKeyboards`.
@@ -162,3 +163,4 @@ private func hex<T: FixedWidthInteger>(_ value: Any?) -> T? {
         #expect(!text.contains(call), "\(call) in IOKitPresenceWatcher")
     }
 }
+#endif

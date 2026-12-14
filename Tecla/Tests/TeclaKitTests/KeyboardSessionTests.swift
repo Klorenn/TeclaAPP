@@ -160,7 +160,9 @@ private func waitUntil(_ condition: () async -> Bool) async throws {
     fake.unplug()
     await #expect(throws: SessionError.disconnected) { try await inFlight.value }
     await #expect(throws: SessionError.disconnected) { try await queued.value }
-    #expect(ContinuousClock.now - unpluggedAt < .milliseconds(100))
+    // Well under the 500 ms reply timeout of `.fast`, so neither waited for it. 250 ms, not
+    // 100: under load (Docker on the Mac, a busy machine) waking both tasks took over 100 ms.
+    #expect(ContinuousClock.now - unpluggedAt < .milliseconds(250))
     await #expect(throws: SessionError.disconnected) { try await session.readBattery() }
     #expect(fake.sent.count == 2)
 }

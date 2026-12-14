@@ -128,7 +128,7 @@ public struct KeyIndexMap: Equatable, Sendable {
         let notes = groups.keys.sorted { $0.lexicographicallyPrecedes($1) }.map { all -> String in
             let entries = groups[all]!
             let listed = Localization.list(all.map(String.init))
-            let code = String(format: "0x%02X", entries[0].1.keyCode)
+            let code = TextFormat.format("0x%02X", [entries[0].1.keyCode])
             let kept = Set(entries.map(\.1.kept))
             // One entry per physical layout, so one or two.
             let painted = if kept.count == 1 && entries.count == maps.count {

@@ -1,47 +1,6 @@
+#if canImport(IOKit)
 import Foundation
 import IOKit.hid
-
-/// An IOKit call failed. `code` is its `IOReturn`, e.g. `0xE00002E2` when the app lacks the
-/// Input Monitoring permission.
-public struct IOKitError: Error, Equatable, Sendable {
-    public let code: Int32
-
-    public init(code: Int32) {
-        self.code = code
-    }
-
-    /// `kIOReturnNotPermitted`: opening the receiver needs the Input Monitoring permission.
-    public static let notPermitted = IOKitError(code: Int32(bitPattern: 0xE000_02E2))
-    /// `kIOReturnNoDevice`.
-    static let noDevice = IOKitError(code: Int32(bitPattern: 0xE000_02C0))
-    /// `kIOReturnBadArgument`.
-    static let badArgument = IOKitError(code: Int32(bitPattern: 0xE000_02C2))
-    /// `kIOReturnNotOpen`.
-    public static let notOpen = IOKitError(code: Int32(bitPattern: 0xE000_02CD))
-
-    /// `code` as 8 uppercase hex digits, e.g. `"0xE00002E2"`.
-    public var hex: String {
-        let digits = String(UInt32(bitPattern: code), radix: 16, uppercase: true)
-        return "0x" + String(repeating: "0", count: max(0, 8 - digits.count)) + digits
-    }
-}
-
-/// Input reports as `KeyboardSession` expects them.
-enum InputReport {
-    /// Size of the buffer IOKit copies each input report into (reports here are at most 20 bytes).
-    static let bufferSize = 64
-
-    /// A 0x13 report as 20 bytes starting with 0x13: 20 bytes pass as they are, 19 bytes (no
-    /// report ID) get 0x13 in front, anything else is dropped. Bytes are copied only once the
-    /// shape is right.
-    static func normalized(_ raw: UnsafeBufferPointer<UInt8>) -> [UInt8]? {
-        switch raw.count {
-        case 20: return raw[0] == ReceiverFrame.reportID ? Array(raw) : nil
-        case 19: return [ReceiverFrame.reportID] + raw
-        default: return nil
-        }
-    }
-}
 
 /// Non-exclusive link to the receiver's vendor interface: output report 0x13 out, input
 /// report 0x13 in. Every other input report on the interface (keystrokes, consumer, system,
@@ -145,3 +104,4 @@ final class IOKitTransport: HIDTransport, @unchecked Sendable {
         buffer.deallocate()
     }
 }
+#endif

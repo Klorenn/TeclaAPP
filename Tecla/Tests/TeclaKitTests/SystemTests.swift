@@ -19,6 +19,7 @@ private func normalized(_ bytes: [UInt8]) -> [UInt8]? {
     #expect(normalized([UInt8](repeating: 0x13, count: 64)) == nil)
 }
 
+#if canImport(IOKit)
 @Test func matchingDictionaries() {
     #expect(DeviceMatching.dictionaries == [
         ["VendorID": 0x3554, "ProductID": 0xFA09, "DeviceUsagePage": 0xFF02, "DeviceUsage": 0x02],
@@ -26,6 +27,7 @@ private func normalized(_ bytes: [UInt8]) -> [UInt8]? {
         ["VendorID": 0x258A, "ProductID": 0x010C, "DeviceUsagePage": 0xFF00],
     ])
 }
+#endif
 
 @Test func classifiesInterfaces() {
     // Receiver interface 1: vendor collection next to keyboard, consumer, system and mouse.
@@ -162,6 +164,7 @@ private func normalized(_ bytes: [UInt8]) -> [UInt8]? {
     #expect(!DeviceMatching.isCableControl(info(.receiver, 0x258A, 0x010C, 0xFF00, 0x01)))
 }
 
+#if canImport(CoreGraphics)
 /// Caps Lock's key state is the lock itself: it must never count as a key held.
 @Test func capsLockIsNotAKeyHeld() {
     #expect(SystemKeyIdle.ignoredKeyCodes.contains(0x39))
@@ -189,6 +192,7 @@ private func normalized(_ bytes: [UInt8]) -> [UInt8]? {
     }
     #expect(SystemKeyIdle.staleAfter == 30)
 }
+#endif
 
 /// «Eco del teclado» for the diagnostics and `estado.txt`: per block written, how many of the
 /// chunks sent came back, and whether the keyboard answered any with an error.
