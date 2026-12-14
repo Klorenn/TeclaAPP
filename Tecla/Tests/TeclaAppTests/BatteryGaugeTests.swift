@@ -1,3 +1,4 @@
+#if canImport(SwiftUI)  // Views and their snapshots: the Mac's interface only.
 import Testing
 @testable import TeclaApp
 
@@ -13,3 +14,4 @@ import Testing
     #expect(BatteryGauge.tone(percent: 41, charging: false, full: false) == .primary)
     #expect(BatteryGauge.tone(percent: 88, charging: false, full: false) == .primary)
 }
+#endif

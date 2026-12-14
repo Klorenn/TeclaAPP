@@ -1,3 +1,4 @@
+#if canImport(SwiftUI)  // The Mac's menu and windows; on Linux and Windows the desktop window (desktop/) draws them.
 import AppKit
 import SwiftUI
 import TeclaKit
@@ -81,3 +82,4 @@ struct DiagnosticsView: View {
         NSPasteboard.general.setString(text.joined(separator: "\n") + "\n", forType: .string)
     }
 }
+#endif

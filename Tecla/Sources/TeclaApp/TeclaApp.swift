@@ -1,3 +1,4 @@
+#if canImport(SwiftUI)  // The Mac's menu and windows; on Linux and Windows the desktop window (desktop/) draws them.
 import SwiftUI
 import TeclaKit
 
@@ -78,7 +79,7 @@ private struct MenuLabel: View {
     }
 }
 
-@main
+/// Started by `Entry`.
 struct TeclaApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     @State private var model: AppModel
@@ -141,3 +142,4 @@ struct TeclaApp: App {
         .restorationBehavior(.disabled)
     }
 }
+#endif

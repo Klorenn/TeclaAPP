@@ -1,3 +1,4 @@
+#if os(macOS)  // SMAppService; the Mac's menu and «General» only.
 import Observation
 import ServiceManagement
 
@@ -37,3 +38,4 @@ final class LoginItem {
         SMAppService.openSystemSettingsLoginItems()
     }
 }
+#endif

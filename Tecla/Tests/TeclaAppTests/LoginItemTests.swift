@@ -1,3 +1,4 @@
+#if os(macOS)  // SMAppService: the Mac's login item.
 import ServiceManagement
 import Testing
 @testable import TeclaApp
@@ -11,3 +12,4 @@ import Testing
     #expect(!LoginItem.isOn(for: .notRegistered) && !LoginItem.awaitsApproval(for: .notRegistered))
     #expect(!LoginItem.isOn(for: .notFound) && !LoginItem.awaitsApproval(for: .notFound))
 }
+#endif

@@ -121,6 +121,8 @@ private func key(_ label: String, row: Int, in keys: [KeyCap]) throws -> KeyCap 
     #expect(LightingDraft(saved: saved).isCustom && !LightingDraft(saved: wave).isCustom)
 }
 
+// The drawing of the keyboard is the Mac's window (`KeyboardCanvas`).
+#if canImport(SwiftUI)
 /// A drag paints every key it crosses, even when the pointer jumps several keys between two
 /// samples; outside the keys it paints nothing.
 @Test func dragCrossesEveryKeyOnItsWay() throws {
@@ -140,3 +142,4 @@ private func key(_ label: String, row: Int, in keys: [KeyCap]) throws -> KeyCap 
     #expect(single.map { keys[$0].label } == ["Esc"])
     #expect(geometry.keyIndices(from: .zero, to: CGPoint(x: 1, y: 1), in: keys).isEmpty)
 }
+#endif

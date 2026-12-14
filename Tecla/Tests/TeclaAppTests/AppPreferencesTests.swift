@@ -3,6 +3,10 @@ import Testing
 @testable import TeclaApp
 import TeclaKit
 
+// The Mac's store, `UserDefaults` (and its `AppleLanguages`), and the Mac's appearance and
+// sidebar. Linux and Windows keep the same values in `ajustes.json`: `PreferencesFileTests`.
+#if os(macOS)
+
 // `AppPreferences` gets its own `setCurrent`: the real one sets `Localization.current` for the
 // whole process, and other tests expect Spanish.
 
@@ -92,3 +96,4 @@ import TeclaKit
     #expect(SettingsSection.allCases.first == .general)
     #expect(SettingsSection.general.title == "General" && SettingsSection.general.symbol == "gearshape")
 }
+#endif

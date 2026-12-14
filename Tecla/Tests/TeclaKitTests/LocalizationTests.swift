@@ -122,13 +122,14 @@ private let translated: [AppLanguage] = [.en, .pt, .zhHans, .ja]
 /// Spanish that is not text for the user, so it stays outside `tr(`: by file under `Sources/`,
 /// each literal as written. Comments are never read.
 private let notUIText: [String: Set<String>] = [
-    // `UserDefaults` keys.
+    // `UserDefaults` keys (`ajustes.json` off the Mac).
     "TeclaApp/AppPreferences.swift": ["idioma", "apariencia"],
+    "TeclaApp/Platform/PreferenceStorage.swift": ["ajustes.json"],
     // A backup's folder name ends in its channel, also its manifest's `channel`; and a model
     // Tecla does not know.
     "TeclaKit/Backup/BackupStore.swift": ["receptor", "desconocido"],
     "TeclaApp/BackupsView.swift": ["receptor"],
-    // Files under ~/Library/Application Support/Tecla.
+    // Files in `AppDirectories.data` (~/Library/Application Support/Tecla on the Mac).
     "TeclaApp/StatusFile.swift": ["estado.txt"],
     "TeclaKit/Battery/BatteryHistory.swift": ["bateria.json"],
     // Tells one connection from the next (`.task(id:)`), never shown.

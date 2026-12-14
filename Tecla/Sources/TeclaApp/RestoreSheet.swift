@@ -1,3 +1,4 @@
+#if canImport(SwiftUI)  // The Mac's menu and windows; on Linux and Windows the desktop window (desktop/) draws them.
 import SwiftUI
 import TeclaKit
 
@@ -239,3 +240,4 @@ struct RestoreSheet: View {
         context.start(choice.source, choice.restoresKeys, choice.restoresMacros(macrosNow: context.macroPage))
     }
 }
+#endif

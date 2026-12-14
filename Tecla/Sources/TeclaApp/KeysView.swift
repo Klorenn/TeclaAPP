@@ -1,3 +1,4 @@
+#if canImport(SwiftUI)  // The Mac's menu and windows; on Linux and Windows the desktop window (desktop/) draws them.
 import SwiftUI
 import TeclaKit
 
@@ -487,3 +488,4 @@ struct KeysView: View {
         save.apply(draft.changes)
     }
 }
+#endif

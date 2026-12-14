@@ -1,3 +1,4 @@
+#if os(macOS)  // The legends of the Mac's input source, for the Mac's drawing (Carbon).
 import AppKit
 import Carbon.HIToolbox
 import Observation
@@ -143,3 +144,4 @@ final class KeyLabels {
         return upper.count == text.count ? upper : text  // e.g. «ß» would become «SS»
     }
 }
+#endif

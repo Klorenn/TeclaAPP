@@ -33,9 +33,9 @@ let package = Package(
 )
 
 #if !os(macOS)
-// Temporary, until the CLI and the app build off macOS (Windows and Linux plan, Task 5): there,
-// only TeclaKit (with CHidapi) and its tests, so `swift build` and `swift test` work. The Mac is
-// unaffected.
-package.products.removeAll { $0.name != "TeclaKit" }
-package.targets.removeAll { !["TeclaKit", "CHidapi", "TeclaKitTests"].contains($0.name) }
+// The `tecla` command-line tool is for the Mac only (it talks to IOKit directly): on Linux and
+// Windows the package builds TeclaKit, TeclaApp (the core the desktop window starts) and the
+// tests.
+package.products.removeAll { $0.name == "tecla" }
+package.targets.removeAll { $0.name == "tecla" }
 #endif
