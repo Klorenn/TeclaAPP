@@ -219,8 +219,15 @@ private final class PollWatch: @unchecked Sendable {
     /// `interfaceKey`s of opened paths whose transport is still closing: not opened again until
     /// it has closed (a different device can take over the same hidraw path).
     private var closingPaths: [String: Int] = [:]
-    /// The last `backend.presence()` an enumeration followed; `nil` before the first one.
+    /// The last `backend.presence()` an enumeration followed; `nil` before the first one, and
+    /// whenever the watch still owes an open (a transport died and its device may be reopened, a
+    /// path still closing, an open put off), so the next poll enumerates even if presence did
+    /// not change.
     private var lastPresence: [String]?
+    /// Polls in a row whose enumeration was put off because a cable call was in flight.
+    private var busySkips = 0
+    /// After this many, enumerate anyway (a call that never returns must not stop the watch).
+    static let maxBusySkips = 5
     private var stopped = false
     /// Closes started by `stop(then:)` that have not finished yet.
     private let closing = DispatchGroup()
@@ -271,13 +278,18 @@ private final class PollWatch: @unchecked Sendable {
 
     /// Enumerates and compares. Where the backend has a presence snapshot that sends nothing to
     /// the devices (Windows: `hid_enumerate` talks to every matching device), enumerates only
-    /// when it changed, and not while a cable call is in flight (retried at the next poll).
+    /// when it changed or an open is owed, and not while a cable call is in flight (retried at
+    /// the next poll, at most `maxBusySkips` times in a row).
     private func scan() {
         let presence = backend.presence()
         if let presence {
             guard presence != lastPresence else { return }
-            guard !devices.contains(where: { $0.transport?.isBusy == true }) else { return }
+            if devices.contains(where: { $0.transport?.isBusy == true }), busySkips < Self.maxBusySkips {
+                busySkips += 1
+                return
+            }
         }
+        busySkips = 0
         guard let entries = try? backend.enumerate() else { return }  // no change; retried next poll
         lastPresence = presence
         update(HidapiDeviceMonitor.interfaces(in: entries))
@@ -330,7 +342,10 @@ private final class PollWatch: @unchecked Sendable {
         // Never two open transports on one interface.
         let key = HidapiDeviceMonitor.interfaceKey(path: interface.path)
         guard !devices.contains(where: { $0.transport != nil && HidapiDeviceMonitor.interfaceKey(path: $0.path) == key })
-        else { return }
+        else {
+            lastPresence = nil  // still owed: try again at the next poll
+            return
+        }
         let handle: any HidHandle
         do {
             handle = try backend.open(path: interface.path)
@@ -369,6 +384,7 @@ private final class PollWatch: @unchecked Sendable {
             parked.insert(device.key)
         } else {
             diedOnce.insert(device.key)
+            lastPresence = nil  // the reopen is owed even if presence does not change (Windows)
         }
     }
 }

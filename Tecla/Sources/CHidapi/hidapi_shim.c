@@ -53,6 +53,30 @@ void tecla_hid_free(void *pointer)
 {
 	free(pointer);
 }
+
+/* Tecla's addition: call before hid_close after a failed hid_write. hid_write gives up after
+   write_timeout_ms with WriteFile still pending on dev->write_ol, and hid_close's CancelIo only
+   cancels I/O started by the calling thread (hid_write may have run on another thread), then
+   frees dev, which holds write_ol. Here:
+   - BOOL CancelIoEx(HANDLE hFile, LPOVERLAPPED lpOverlapped) cancels that request from any
+     thread; FALSE with GetLastError() == ERROR_NOT_FOUND: nothing was pending.
+   - DWORD WaitForSingleObject(HANDLE hHandle, DWORD dwMilliseconds) on write_ol.hEvent (the
+     event hid_write waits on; auto-reset and not consumed after a timeout), at most 2 s.
+   - BOOL GetOverlappedResult(HANDLE, LPOVERLAPPED, LPDWORD, BOOL bWait = FALSE) collects it.
+   Returns 1 when nothing is pending any more (hid_close is then safe), 0 when the request is
+   still pending after 2 s: the caller must then never call hid_close (leak the device), since
+   the request may still write into dev->write_ol and read the write buffer. */
+int tecla_hid_cancel_write(hid_device *dev)
+{
+	DWORD transferred = 0;
+
+	if (!CancelIoEx(dev->device_handle, &dev->write_ol) && GetLastError() == ERROR_NOT_FOUND)
+		return 1;
+	if (WaitForSingleObject(dev->write_ol.hEvent, 2000) != WAIT_OBJECT_0)
+		return 0;
+	GetOverlappedResult(dev->device_handle, &dev->write_ol, &transferred, FALSE);
+	return 1;
+}
 #elif defined(__linux__)
 #include "upstream/linux/hid.c"
 #endif
