@@ -7,26 +7,37 @@ import WinSDK
 ///
 /// - A key held: `GetAsyncKeyState` over the virtual keys 0x08…0xFE (never 0x01…0x06, the mouse
 ///   buttons), high bit only: the low bit is "toggled", so Caps Lock on is not a key held.
-/// - The last key event: a Raw Input listener for keyboards (`keyIdleListener`). If it cannot
-///   start, `GetLastInputInfo`, which counts the mouse too (`includesPointer` then says so).
+/// - The last key event: a Raw Input listener for keyboards (`WindowsKeyListener`). Until it has
+///   delivered its first event, or if it cannot start, `GetLastInputInfo`, which counts the mouse
+///   too (`includesPointer` then says so).
 /// - The Tecla window's own keys (`windowKeyActivity(down:)`), and the same 30 s staleness rule
-///   as the Mac (`KeyIdleLayers`).
+///   as the Mac, per source (`KeyIdleLayers`). Windows sees every key in the background, so the
+///   window's focus is not needed (`needsWindowFocus` false).
 ///
 /// No global hook and nothing that needs administrator rights.
 public struct SystemKeyIdle: KeyIdleProvider {
-    private let layers = KeyIdleLayers(keyHeld: { WindowsKeyListener.anyKeyHeld() },
-                                       systemSeconds: { WindowsKeyListener.secondsSinceLastEvent() },
+    private let layers = KeyIdleLayers(system: SystemKeySource(keyHeld: { WindowsKeyListener.anyKeyHeld() },
+                                                               secondsSinceLastEvent: { WindowsKeyListener.secondsSinceLastEvent() }),
                                        window: .shared)
 
     public init() {
         WindowsKeyListener.startOnce()
     }
 
-    /// The source in use counts the mouse too (`GetLastInputInfo`, when Raw Input is not available).
+    /// The source in use counts the mouse too (`GetLastInputInfo`, while Raw Input has not answered).
     public static var includesPointer: Bool { WindowsKeyListener.usesLastInputInfo }
 
+    /// Windows sees every key in the background.
+    public static var needsWindowFocus: Bool { false }
+
     /// The Tecla window's own keys, from the bridge; any thread.
-    public static func windowKeyActivity(down: Bool) { WindowKeyActivity.shared.record(down: down) }
+    public static func windowKeyActivity(down: Bool) { WindowSignals.shared.keyActivity(down: down) }
+
+    /// Nothing to do on Windows (the bridge may still send it).
+    public static func windowFocus(_ focused: Bool) {}
+
+    /// Windows never waits for the window.
+    public static var waitingForWindowFocus: Bool { false }
 
     public func anyKeyDown() -> Bool { layers.anyKeyDown() }
 
@@ -53,10 +64,23 @@ enum WindowsKeyListener {
     private static let inputSink: DWORD = 0x0000_0100
     private static let className = "TeclaKeyIdleListener"
 
+    /// `GetLastInputInfo` answers (as `secondsSinceLastEvent` decides): the listener is not
+    /// started or starting, could not start, or has not delivered any keyboard event yet.
     static var usesLastInputInfo: Bool {
+        mode.load(ordering: .acquiring) != Mode.rawInput.rawValue || !receivedRawInput
+    }
+
+    /// The listener has delivered at least one keyboard event.
+    static var receivedRawInput: Bool { lastKeyTick.load(ordering: .acquiring) != 0 }
+
+    /// For the CI test's output.
+    static var modeDescription: String {
         switch Mode(rawValue: mode.load(ordering: .acquiring)) {
-        case .starting, .lastInputInfo: true
-        case .notStarted, .rawInput, nil: false
+        case .notStarted: "notStarted"
+        case .starting: "starting"
+        case .rawInput: receivedRawInput ? "rawInput" : "rawInput (no event yet)"
+        case .lastInputInfo: "lastInputInfo"
+        case nil: "unknown"
         }
     }
 
@@ -74,16 +98,15 @@ enum WindowsKeyListener {
     }
 
     /// Seconds since the last keyboard event (Raw Input), or since the last input of any kind
-    /// while Raw Input is starting or not available (`GetLastInputInfo`).
+    /// while Raw Input is starting, not available or silent so far (`GetLastInputInfo`).
     static func secondsSinceLastEvent() -> Double? {
-        guard mode.load(ordering: .acquiring) == Mode.rawInput.rawValue else { return secondsSinceLastInput() }
         let last = lastKeyTick.load(ordering: .acquiring)
-        guard last != 0 else { return nil }
+        guard mode.load(ordering: .acquiring) == Mode.rawInput.rawValue, last != 0 else { return secondsSinceLastInput() }
         let now = GetTickCount64()
         return now > last ? Double(now - last) / 1000 : 0
     }
 
-    private static func secondsSinceLastInput() -> Double? {
+    static func secondsSinceLastInput() -> Double? {
         var info = LASTINPUTINFO()
         info.cbSize = UINT(MemoryLayout<LASTINPUTINFO>.size)
         guard GetLastInputInfo(&info) else { return nil }
@@ -127,6 +150,9 @@ enum WindowsKeyListener {
         }
         mode.store(Mode.rawInput.rawValue, ordering: .releasing)
         var message = MSG()
+        // Swift imports `BOOL` as `Bool`, so GetMessageW's -1 (error) cannot be told from a
+        // message here. Its documented causes are an invalid window or `MSG` pointer; with no
+        // window filter (`nil`) and a local `MSG`, neither can happen.
         while GetMessageW(&message, nil, 0, 0) {
             DispatchMessageW(&message)
         }
