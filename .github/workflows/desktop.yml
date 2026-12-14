@@ -111,7 +111,7 @@ jobs:
           sudo apt-get install -y --no-install-recommends \
             libwebkit2gtk-4.1-dev build-essential curl wget file libxdo-dev libssl-dev \
             libayatana-appindicator3-dev librsvg2-dev \
-            xvfb imagemagick x11-utils dbus
+            xvfb imagemagick x11-utils dbus rpm
       - name: Rust (pinned)
         run: |
           rustup toolchain install "$RUST_VERSION" --profile minimal --component clippy
@@ -170,8 +170,29 @@ jobs:
             echo "$out" | grep -q "70-tecla.rules" || { echo "::error::udevadm did not read 70-tecla.rules"; exit 1; }
           fi
           test -x /usr/bin/tecla-core
+          # The maintainer scripts are in the package, and never fail where udev is missing.
+          dpkg-query --control-show tecla postinst
+          dpkg-query --control-show tecla postrm >/dev/null
+          env PATH=/nonexistent /bin/sh linux/postinst.sh configure
+          env PATH=/nonexistent /bin/sh linux/postrm.sh remove
+      - name: Check the .rpm and the AppImage
+        run: |
+          rpm=$(ls src-tauri/target/release/bundle/rpm/*.rpm)
+          rpm -qp --scripts "$rpm"
+          rpm -qlp "$rpm" | tee /dev/stderr | grep -qx /usr/lib/udev/rules.d/70-tecla.rules
+          rpm -qlp "$rpm" | grep -qx /usr/bin/tecla-core
+          appimage=$(realpath src-tauri/target/release/bundle/appimage/*.AppImage)
+          cd "$RUNNER_TEMP"
+          "$appimage" --appimage-extract >/dev/null
+          test -x squashfs-root/usr/bin/tecla
+          test -x squashfs-root/usr/bin/tecla-core
+          rm -rf squashfs-root
       - name: Start the installed app and take a screenshot
         run: bash scripts/ci-screenshot-linux.sh /usr/bin/tecla "$RUNNER_TEMP/tecla-linux.png" "$RUNNER_TEMP/tecla-linux.log"
+      - name: Remove the .deb (the udev rule goes with it)
+        run: |
+          sudo apt-get remove -y tecla
+          test ! -e /usr/lib/udev/rules.d/70-tecla.rules
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
