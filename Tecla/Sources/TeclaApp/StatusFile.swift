@@ -1,7 +1,7 @@
 import Foundation
 import TeclaKit
 
-/// Writes the app's current state to `~/Library/Application Support/Tecla/estado.txt`, so it can
+/// Writes the app's current state to `estado.txt` in `AppDirectories.data`, so it can
 /// be checked without seeing the menu bar (on a Mac with a notch the icon may be hidden).
 /// Only vendor frames (0x13) ever reach `diagnostics`; keystrokes are dropped long before.
 @MainActor

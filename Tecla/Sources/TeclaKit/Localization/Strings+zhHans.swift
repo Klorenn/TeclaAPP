@@ -15,7 +15,7 @@ extension Strings {
         "Modelo": "型号",
         "Desconocido": "未知",
         "Canal": "连接方式",
-        "Se guardan en ~/Library/Application Support/Tecla/Backups y nunca se borran.": "备份存储在~/Library/Application Support/Tecla/Backups中，永远不会被删除。",
+        "Se guardan en %@ y nunca se borran.": "备份存储在%@中，永远不会被删除。",
         "Receptor 2.4G": "2.4G接收器",
         "Cable": "线缆",
         "Copia guardada: %@": "已存储备份：%@",

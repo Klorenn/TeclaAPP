@@ -1,3 +1,4 @@
+#if canImport(SwiftUI)  // Views and their snapshots: the Mac's interface only.
 import AppKit
 import Foundation
 import SwiftUI
@@ -286,3 +287,4 @@ private struct BatteryCapture: View {
             .background(Color(nsColor: .windowBackgroundColor))
     }
 }
+#endif

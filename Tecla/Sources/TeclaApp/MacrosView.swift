@@ -1,3 +1,4 @@
+#if canImport(SwiftUI)  // The Mac's menu and windows; on Linux and Windows the desktop window (desktop/) draws them.
 import AppKit
 import SwiftUI
 import TeclaKit
@@ -315,7 +316,7 @@ struct MacrosView: View {
                 .frame(width: 22, alignment: .trailing)
             Image(systemName: event.down ? "arrow.down.circle" : "arrow.up.circle")
                 .foregroundStyle(.secondary)
-            Text(Self.label(event))
+            Text(MacroText.label(event))
                 .lineLimit(1)
             Spacer(minLength: 8)
             // Text, so every keystroke reaches the draft: «Aplicar» never sends a wait other
@@ -366,34 +367,13 @@ struct MacrosView: View {
         .padding(.vertical, 4)
     }
 
-    /// «Pulsar ⇧ Mayús», «Soltar A».
-    nonisolated static func label(_ event: MacroEvent) -> String {
-        let name = keyName(event.kind, code: event.code)
-        return event.down ? tr("Pulsar %@", name) : tr("Soltar %@", name)
-    }
-
-    /// The key's name as «Teclas» writes it (`KeyActionText`). Modifier codes are the library's
-    /// (`MacroEvent.modifierCodes`, HID order: E0 ⌃ … E3 ⌘, E4…E6 the right ones), each the
-    /// keymap's modifier bit of the same place.
-    nonisolated static func keyName(_ kind: MacroEvent.Kind, code: UInt8) -> String {
-        switch kind {
-        case .key: KeyActionText.label(.key(usage: code))
-        case .modifier:
-            if let bit = MacroEvent.modifierCodes.firstIndex(of: code) {
-                KeyActionText.label(.modifier(bits: 1 << UInt8(bit)))
-            } else {
-                KeyActionText.label(.key(usage: code))
-            }
-        }
-    }
-
     /// «Añadir tecla»: the keys a macro can press, grouped as in «Teclas».
     private func addKeyMenu(_ macro: Int) -> some View {
         Menu {
-            ForEach(Self.addableGroups, id: \.title) { group in
+            ForEach(MacroText.addableGroups, id: \.title) { group in
                 Section(group.title) {
                     ForEach(group.keys, id: \.code) { key in
-                        Button(Self.keyName(key.kind, code: key.code)) {
+                        Button(MacroText.keyName(key.kind, code: key.code)) {
                             draft?.addPress(key.kind, code: key.code, to: macro)
                         }
                     }
@@ -406,27 +386,6 @@ struct MacrosView: View {
         .help(tr("Añade una pulsación y su suelta al final"))
     }
 
-    struct AddableKey {
-        let kind: MacroEvent.Kind
-        let code: UInt8
-    }
-
-    /// `KeyActionText.groups` narrowed to the keys and modifiers the library writes in a macro.
-    nonisolated static var addableGroups: [(title: String, keys: [AddableKey])] {
-        KeyActionText.groups.compactMap { entry in
-            let keys: [AddableKey] = entry.actions.compactMap { action in
-                switch action {
-                case .key(let usage) where MacroEvent.keyCodes.contains(usage):
-                    AddableKey(kind: .key, code: usage)
-                case .modifier(let bits) where bits.nonzeroBitCount == 1:
-                    MacroEvent.modifierCodes.indices.contains(bits.trailingZeroBitCount)
-                        ? AddableKey(kind: .modifier, code: MacroEvent.modifierCodes[bits.trailingZeroBitCount]) : nil
-                default: nil
-                }
-            }
-            return keys.isEmpty ? nil : (entry.group.title, keys)
-        }
-    }
 
     // MARK: Recording
 
@@ -704,3 +663,4 @@ final class MacroRecording {
         events = recorder.events(endingAt: ProcessInfo.processInfo.systemUptime)
     }
 }
+#endif

@@ -1,8 +1,9 @@
-import AppKit
+import Foundation
 import Observation
 import TeclaKit
 
-/// Thin glue between the IOKit monitor, one `KeyboardSession` (and its `ReceiverConnection`)
+/// Thin glue between the device monitor (`PlatformDeviceMonitor`: IOKit on the Mac, hidapi on
+/// Linux and Windows), one `KeyboardSession` (and its `ReceiverConnection`)
 /// per receiver connection, one `CableConnection` per cable connection and the menu. Decisions
 /// live in TeclaKit (`CableConnection`, `ReceiverConnection`, `KeyboardState.combined`,
 /// `BackupSchedule`, `AsleepRetry`, `DiagnosticsLog`, `BatteryAlertPolicy`, `BatteryHistory`,
@@ -53,7 +54,7 @@ final class AppModel {
     private(set) var restoreConfirmed = false
     /// Which links the user has confirmed the first save of this run over (each asks on its own).
     private var saveConfirmations = SaveConfirmations()
-    /// Keyboards Tecla recognises but cannot configure, AULA's first (`IOKitPresenceWatcher`, never opened).
+    /// Keyboards Tecla recognises but cannot configure, AULA's first (`RecognizedKeyboardsFeed`, never opened).
     private(set) var recognizedKeyboards: [RecognizedKeyboard] = []
     /// Their battery, when the system or Logitech's HID++ gives one (`RecognizedKeyboardsFeed`).
     /// Only shown: not in the battery history, the estimate or the alerts.
@@ -62,7 +63,7 @@ final class AppModel {
     /// reading and every minute, so «cargando desde hace…» and the countdown keep up.
     private(set) var batteryClock = Date()
 
-    @ObservationIgnored private let monitor = IOKitDeviceMonitor(openCable: true)
+    @ObservationIgnored private let monitor = PlatformDeviceMonitor(openCable: true)
     @ObservationIgnored private var monitorTask: Task<Void, Never>?
     @ObservationIgnored private var sessionTasks: [Task<Void, Never>] = []
     @ObservationIgnored private var started = false
@@ -81,10 +82,10 @@ final class AppModel {
     @ObservationIgnored private var wakeRetryScheduled = false
     @ObservationIgnored private var alertPolicy = BatteryAlertPolicy()
     @ObservationIgnored private var diagnosticsLog = DiagnosticsLog()
-    /// The experimental Logitech HID++ battery read, read once at launch; off unless set with
-    /// `defaults write local.tecla.Tecla bateriaLogitechExperimental -bool YES` (no UI).
+    /// The experimental Logitech HID++ battery read, read once at launch
+    /// (`AppPlatform.logitechBatteryExperimental`).
     @ObservationIgnored private let recognizedFeed = RecognizedKeyboardsFeed(
-        hidppBattery: UserDefaults.standard.bool(forKey: "bateriaLogitechExperimental"))
+        hidppBattery: AppPlatform.logitechBatteryExperimental)
     @ObservationIgnored private var presenceTask: Task<Void, Never>?
     @ObservationIgnored private var batteryHistory = BatteryHistory(url: BatteryHistory.defaultURL)
     @ObservationIgnored private var chargePolicy = ChargeCompletePolicy()
@@ -471,10 +472,7 @@ final class AppModel {
         // After the watch starts (it begins from «no receiver»): with no device at all, nothing
         // else would say that the permission is missing.
         if !granted { receiverState = .noPermission }
-        activeObserver = NotificationCenter.default.addObserver(
-            forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated { self?.recheckPermission() }
-        }
+        activeObserver = AppPlatform.whenActive { [weak self] in self?.recheckPermission() }
         let keyboards = recognizedFeed.keyboards()
         presenceTask = Task { [weak self] in
             for await list in keyboards {
@@ -555,6 +553,7 @@ final class AppModel {
             guard info.kind == .receiver else {
                 cableInterfaces.insert(info.registryID)
                 cablePermissionDenied = error == .notPermitted
+                // TODO(merge): ErrorText.openFailureMessage
                 cableOpenMessage = ErrorText.message(for: error == .notPermitted ? error : CableError.transport(code: error.code))
                 return
             }
@@ -564,6 +563,7 @@ final class AppModel {
                 receiverState = .noPermission
             } else {
                 receiverState = .noReceiver
+                // TODO(merge): ErrorText.openFailureMessage
                 receiverMessage.set(ErrorText.message(for: error))
             }
         case .disconnected(let info):

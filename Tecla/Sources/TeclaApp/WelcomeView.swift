@@ -1,3 +1,4 @@
+#if canImport(SwiftUI)  // The Mac's menu and windows; on Linux and Windows the desktop window (desktop/) draws them.
 import AppKit
 import SwiftUI
 import TeclaKit
@@ -199,3 +200,4 @@ enum AppLogo {
         Bundle.main.image(forResource: "AppIcon") ?? NSApp?.applicationIconImage ?? NSImage()
     }
 }
+#endif

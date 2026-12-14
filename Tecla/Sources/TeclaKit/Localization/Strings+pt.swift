@@ -15,7 +15,7 @@ extension Strings {
         "Modelo": "Modelo",
         "Desconocido": "Desconhecido",
         "Canal": "Conexão",
-        "Se guardan en ~/Library/Application Support/Tecla/Backups y nunca se borran.": "Os backups ficam em ~/Library/Application Support/Tecla/Backups e nunca são apagados.",
+        "Se guardan en %@ y nunca se borran.": "Os backups ficam em %@ e nunca são apagados.",
         "Receptor 2.4G": "Receptor 2.4G",
         "Cable": "Cabo",
         "Copia guardada: %@": "Backup salvo: %@",

@@ -1,3 +1,4 @@
+#if canImport(SwiftUI)  // The Mac's menu and windows; on Linux and Windows the desktop window (desktop/) draws them.
 import AppKit
 import SwiftUI
 import TeclaKit
@@ -50,3 +51,4 @@ struct MenuView: View {
         Button(tr("Salir")) { NSApplication.shared.terminate(nil) }
     }
 }
+#endif

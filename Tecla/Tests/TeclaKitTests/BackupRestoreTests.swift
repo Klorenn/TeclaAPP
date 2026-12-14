@@ -435,6 +435,7 @@ private let emptyPage = [UInt8](repeating: 0, count: 512)
 /// halfway never does.
 @Test func macroAndRestoreErrorTexts() {
     let backup = URL(fileURLWithPath: "/copias/2026-12-13_100000-f99Pro-cable")
+    let path = shownPath("/copias/2026-12-13_100000-f99Pro-cable", of: backup)
     let texts: [(any Error, String)] = [
         (MacroError.badName, "El nombre de una macro lleva de 1 a 8 caracteres sin acentos y no se repite en otra macro. No se ha escrito nada."),
         (MacroError.tooManyMacros, "Caben 4 macros como mucho. No se ha escrito nada."),
@@ -446,11 +447,11 @@ private let emptyPage = [UInt8](repeating: 0, count: 512)
         (MacroError.notLast, "Solo se puede borrar la última macro. No se ha escrito nada."),
         (RestoreError.otherKeyboard, "La copia es de otro teclado. No se ha escrito nada."),
         (RestoreError.notCompleted(backup: backup, macros: .restored, keys: .notConfirmed),
-         "La restauración no se completó. Las macros se restauraron y se comprobaron. Las teclas se enviaron, pero no se pudieron comprobar. No se ha reintentado. La copia de lo que tenía antes de restaurar está en «/copias/2026-12-13_100000-f99Pro-cable»."),
+         "La restauración no se completó. Las macros se restauraron y se comprobaron. Las teclas se enviaron, pero no se pudieron comprobar. No se ha reintentado. La copia de lo que tenía antes de restaurar está en «\(path)»."),
         (RestoreError.notCompleted(backup: backup, macros: .notConfirmed, keys: .notSent),
-         "La restauración no se completó. Las macros se enviaron, pero no se pudieron comprobar. Las teclas no se enviaron. No se ha reintentado. La copia de lo que tenía antes de restaurar está en «/copias/2026-12-13_100000-f99Pro-cable»."),
+         "La restauración no se completó. Las macros se enviaron, pero no se pudieron comprobar. Las teclas no se enviaron. No se ha reintentado. La copia de lo que tenía antes de restaurar está en «\(path)»."),
         (RestoreError.notCompleted(backup: backup, macros: .unchanged, keys: .notConfirmed),
-         "La restauración no se completó. Las teclas se enviaron, pero no se pudieron comprobar. No se ha reintentado. La copia de lo que tenía antes de restaurar está en «/copias/2026-12-13_100000-f99Pro-cable»."),
+         "La restauración no se completó. Las teclas se enviaron, pero no se pudieron comprobar. No se ha reintentado. La copia de lo que tenía antes de restaurar está en «\(path)»."),
     ]
     for (error, text) in texts { #expect(ErrorText.message(for: error) == text) }
     #expect(CableSaveAvailability.macrosUnreadable.note(via: .cable) == "Este teclado tiene macros que Tecla no sabe leer. No las tocará.")

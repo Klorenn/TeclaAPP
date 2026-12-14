@@ -163,16 +163,16 @@ private func modifier(_ code: UInt8, _ down: Bool, _ delay: UInt32) -> MacroEven
 @Test func modifierStepsAreNamedFromTheLibrarysTable() {
     #expect(MacroEvent.modifierCodes == [0xE0, 0xE1, 0xE2, 0xE3, 0xE4, 0xE5, 0xE6])
     for (bit, code) in MacroEvent.modifierCodes.enumerated() {
-        #expect(MacrosView.keyName(.modifier, code: code) == KeyActionText.label(.modifier(bits: 1 << UInt8(bit))))
+        #expect(MacroText.keyName(.modifier, code: code) == KeyActionText.label(.modifier(bits: 1 << UInt8(bit))))
     }
-    #expect(MacrosView.keyName(.modifier, code: 0xE1) == KeyActionText.label(.modifier(bits: 0x02)))
-    #expect(MacrosView.keyName(.modifier, code: 0xE3) == KeyActionText.label(.modifier(bits: 0x08)))
-    #expect(MacrosView.label(MacroEvent(kind: .key, down: true, code: 0x04, delay: 10)) == "Pulsar A")
+    #expect(MacroText.keyName(.modifier, code: 0xE1) == KeyActionText.label(.modifier(bits: 0x02)))
+    #expect(MacroText.keyName(.modifier, code: 0xE3) == KeyActionText.label(.modifier(bits: 0x08)))
+    #expect(MacroText.label(MacroEvent(kind: .key, down: true, code: 0x04, delay: 10)) == "Pulsar A")
 }
 
 /// «Añadir tecla» offers only what the library writes in a macro, each once.
 @Test func addableKeysAreAllAcceptedByTheLibrary() {
-    let offered = MacrosView.addableGroups.flatMap(\.keys)
+    let offered = MacroText.addableGroups.flatMap(\.keys)
     for key in offered {
         switch key.kind {
         case .key: #expect(MacroEvent.keyCodes.contains(key.code), "\(key.code)")

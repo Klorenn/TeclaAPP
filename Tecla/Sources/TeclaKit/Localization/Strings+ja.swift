@@ -15,7 +15,7 @@ extension Strings {
         "Modelo": "モデル",
         "Desconocido": "不明",
         "Canal": "接続方法",
-        "Se guardan en ~/Library/Application Support/Tecla/Backups y nunca se borran.": "バックアップは ~/Library/Application Support/Tecla/Backups に保存され、削除されることはありません。",
+        "Se guardan en %@ y nunca se borran.": "バックアップは %@ に保存され、削除されることはありません。",
         "Receptor 2.4G": "2.4Gレシーバー",
         "Cable": "ケーブル",
         "Copia guardada: %@": "バックアップを保存しました：%@",

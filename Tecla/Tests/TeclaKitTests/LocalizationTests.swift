@@ -124,13 +124,14 @@ private let translated: [AppLanguage] = [.en, .pt, .zhHans, .ja]
 /// Spanish that is not text for the user, so it stays outside `tr(`: by file under `Sources/`,
 /// each literal as written. Comments are never read.
 private let notUIText: [String: Set<String>] = [
-    // `UserDefaults` keys.
+    // `UserDefaults` keys (`ajustes.json` off the Mac).
     "TeclaApp/AppPreferences.swift": ["idioma", "apariencia"],
+    "TeclaApp/Platform/PreferenceStorage.swift": ["ajustes.json"],
     // A backup's folder name ends in its channel, also its manifest's `channel`; and a model
     // Tecla does not know.
     "TeclaKit/Backup/BackupStore.swift": ["receptor", "desconocido"],
     "TeclaApp/BackupsView.swift": ["receptor"],
-    // Files under ~/Library/Application Support/Tecla.
+    // Files in `AppDirectories.data` (~/Library/Application Support/Tecla on the Mac).
     "TeclaApp/StatusFile.swift": ["estado.txt"],
     "TeclaKit/Battery/BatteryHistory.swift": ["bateria.json"],
     // Tells one connection from the next (`.task(id:)`), never shown.
@@ -360,7 +361,7 @@ private let sameAsSpanish: [AppLanguage: Set<String>] = [
 @Test func receiverSaveTextsFollowTheLanguage() {
     let backup = FileManager.default.homeDirectoryForCurrentUser
         .appendingPathComponent("Library/Application Support/Tecla/Backups/2026-12-12_180000-f99Pro-receptor")
-    let path = "~/Library/Application Support/Tecla/Backups/2026-12-12_180000-f99Pro-receptor"
+    let path = shownPath("~/Library/Application Support/Tecla/Backups/2026-12-12_180000-f99Pro-receptor", of: backup)
     let interrupted = ReceiverSaveError.writeNotConfirmed(backup: backup, reason: .interrupted, reread: nil, echoes: [])
     let echoes = [ReceiverBlockEcho(command: 0x04, sent: 10, echoed: 10, deviceError: false),
                   ReceiverBlockEcho(command: 0x09, sent: 37, echoed: 36, deviceError: true)]
