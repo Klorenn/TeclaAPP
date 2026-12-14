@@ -92,7 +92,8 @@ private func normalized(_ bytes: [UInt8]) -> [UInt8]? {
 @Test func spanishReceiverSaveErrorTexts() {
     let backup = FileManager.default.homeDirectoryForCurrentUser
         .appendingPathComponent("Library/Application Support/Tecla/Backups/2026-12-12_180000-f99Pro-receptor")
-    let tail = " No se ha reintentado ni restaurado nada. La copia de lo que tenía antes está en «~/Library/Application Support/Tecla/Backups/2026-12-12_180000-f99Pro-receptor»."
+    let path = shownPath("~/Library/Application Support/Tecla/Backups/2026-12-12_180000-f99Pro-receptor", of: backup)
+    let tail = " No se ha reintentado ni restaurado nada. La copia de lo que tenía antes está en «\(path)»."
     // Nothing is ever sent again over the radio, so «no se ha reintentado» is always true; the
     // echoes do not change the text (they go to the diagnostics).
     let echoes = [ReceiverBlockEcho(command: 0x04, sent: 10, echoed: 0, deviceError: true)]
@@ -138,9 +139,10 @@ private func normalized(_ bytes: [UInt8]) -> [UInt8]? {
     let backup = FileManager.default.homeDirectoryForCurrentUser
         .appendingPathComponent("Library/Application Support/Tecla/Backups/2026-12-12_180000-f99Pro-cable")
     #expect(ErrorText.message(for: CableError.writeNotConfirmed(backup: backup, mismatch: true))
-            == "Al volver a leerlo, el teclado no tiene exactamente lo que se envió. No se ha reintentado. La copia de lo que tenía antes está en «~/Library/Application Support/Tecla/Backups/2026-12-12_180000-f99Pro-cable».")
-    #expect(ErrorText.message(for: CableError.writeNotConfirmed(backup: URL(fileURLWithPath: "/tmp/copia"), mismatch: false))
-            == "El guardado se interrumpió y no se pudo comprobar. No se ha reintentado. La copia de lo que tenía antes está en «/tmp/copia».")
+            == "Al volver a leerlo, el teclado no tiene exactamente lo que se envió. No se ha reintentado. La copia de lo que tenía antes está en «\(shownPath("~/Library/Application Support/Tecla/Backups/2026-12-12_180000-f99Pro-cable", of: backup))».")
+    let other = URL(fileURLWithPath: "/tmp/copia")
+    #expect(ErrorText.message(for: CableError.writeNotConfirmed(backup: other, mismatch: false))
+            == "El guardado se interrumpió y no se pudo comprobar. No se ha reintentado. La copia de lo que tenía antes está en «\(shownPath("/tmp/copia", of: other))».")
     #expect(ErrorText.message(for: CableError.badBlock)
             == "El bloque de iluminación leído no tiene la forma esperada. No se ha escrito nada.")
     #expect(ErrorText.message(for: CableError.notSavedWhileTyping)

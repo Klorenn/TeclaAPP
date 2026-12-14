@@ -358,7 +358,7 @@ private let sameAsSpanish: [AppLanguage: Set<String>] = [
 @Test func receiverSaveTextsFollowTheLanguage() {
     let backup = FileManager.default.homeDirectoryForCurrentUser
         .appendingPathComponent("Library/Application Support/Tecla/Backups/2026-12-12_180000-f99Pro-receptor")
-    let path = "~/Library/Application Support/Tecla/Backups/2026-12-12_180000-f99Pro-receptor"
+    let path = shownPath("~/Library/Application Support/Tecla/Backups/2026-12-12_180000-f99Pro-receptor", of: backup)
     let interrupted = ReceiverSaveError.writeNotConfirmed(backup: backup, reason: .interrupted, reread: nil, echoes: [])
     let echoes = [ReceiverBlockEcho(command: 0x04, sent: 10, echoed: 10, deviceError: false),
                   ReceiverBlockEcho(command: 0x09, sent: 37, echoed: 36, deviceError: true)]
