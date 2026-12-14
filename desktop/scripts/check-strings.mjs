@@ -6,8 +6,10 @@
 //
 // Saca de `desktop/src` cada literal de `t("…")` y de `data-t="…"` (también `data-t-label` y
 // `data-t-title`). Cada uno tiene que estar en las claves de `Strings+en.swift` (textos que ya
-// usa la app del Mac) o en `desktop/textos-ventana.json` (textos nuevos de la ventana, con en, pt,
-// zhHans y ja). Además: el JSON no repite claves del Mac, no tiene claves que nadie usa, y
+// usa la app del Mac) o en `Strings+Desktop.swift` (textos propios de la ventana, con en, pt,
+// zhHans y ja; es la única fuente: el núcleo los manda a la ventana). Además: la tabla de la
+// ventana no repite claves del Mac, no tiene claves que nadie usa (ni la ventana ni el código de
+// Swift bajo `Tecla/Sources`: un texto que solo muestra el núcleo cuenta como usado) y
 // `src/mock-textos.js` (la tabla que usa la maqueta del navegador) está al día.
 // Sin dependencias: Node 18 o más nuevo.
 
@@ -19,7 +21,8 @@ const desktop = join(dirname(fileURLToPath(import.meta.url)), "..");
 const raiz = join(desktop, "..");
 const src = join(desktop, "src");
 const localization = join(raiz, "Tecla/Sources/TeclaKit/Localization");
-const jsonPath = join(desktop, "textos-ventana.json");
+const desktopSwift = join(localization, "Strings+Desktop.swift");
+const fuentesSwift = join(raiz, "Tecla/Sources");
 const maquetaPath = join(src, "mock-textos.js");
 const LENGUAS = ["en", "pt", "zhHans", "ja"];
 // Id de idioma del núcleo (`AppLanguage`) → tabla de Swift / campo del JSON.
@@ -42,6 +45,34 @@ function leerTablaSwift(lengua) {
   while ((m = re.exec(texto))) tabla.set(desescaparSwift(m[1]), desescaparSwift(m[2]));
   if (tabla.size < 100) throw new Error(`Strings+${lengua}.swift: solo se leyeron ${tabla.size} claves`);
   return tabla;
+}
+
+// `Strings.desktop`: `.en: [ "clave": "texto", … ], .pt: [ … ], …` → { en: {clave: texto}, … }.
+function leerTablaDesktop() {
+  const texto = readFileSync(desktopSwift, "utf8");
+  const cabezas = [...texto.matchAll(/^\s*\.(\w+):\s*\[\s*$/gm)];
+  const res = {};
+  cabezas.forEach((c, i) => {
+    const cuerpo = texto.slice(c.index + c[0].length, cabezas[i + 1]?.index ?? texto.length);
+    const fin = cuerpo.search(/^\s*\],?\s*$/m);
+    const tabla = {};
+    const re = /^\s*"((?:[^"\\]|\\.)*)"\s*:\s*"((?:[^"\\]|\\.)*)",?\s*$/gm;
+    let m;
+    while ((m = re.exec(fin < 0 ? cuerpo : cuerpo.slice(0, fin)))) tabla[desescaparSwift(m[1])] = desescaparSwift(m[2]);
+    res[c[1]] = tabla;
+  });
+  return res;
+}
+
+// Texto de todos los .swift bajo Tecla/Sources, salvo la propia tabla de la ventana.
+function textoSwift(dir = fuentesSwift) {
+  let out = "";
+  for (const nombre of readdirSync(dir)) {
+    const ruta = join(dir, nombre);
+    if (statSync(ruta).isDirectory()) out += textoSwift(ruta);
+    else if (nombre.endsWith(".swift") && ruta !== desktopSwift) out += readFileSync(ruta, "utf8") + "\n";
+  }
+  return out;
 }
 
 // ---- Literales de la ventana ----
@@ -85,7 +116,20 @@ function literales(re, grupo = 1) {
 const fallos = [];
 const swift = Object.fromEntries(LENGUAS.map((l) => [l, leerTablaSwift(l)]));
 const clavesMac = swift.en;
-const json = JSON.parse(readFileSync(jsonPath, "utf8"));
+const desktopTablas = leerTablaDesktop();
+// Las claves en el orden de `.en`; las demás lenguas tienen que tener las mismas.
+const json = {};
+for (const [k, v] of Object.entries(desktopTablas.en ?? {})) json[k] = { en: v };
+for (const l of LENGUAS) {
+  const tabla = desktopTablas[l];
+  if (!tabla) { fallos.push(`Strings+Desktop.swift no tiene la lengua «${l}»`); continue; }
+  for (const [k, v] of Object.entries(tabla)) {
+    if (!(k in json)) fallos.push(`Strings+Desktop.swift: «${k}» está en «${l}» pero no en «en»`);
+    else json[k][l] = v;
+  }
+}
+const swiftFuentes = textoSwift();
+const enSwift = (clave) => swiftFuentes.includes(`"${clave.replace(/\\/g, "\\\\").replace(/"/g, '\\"').replace(/\n/g, "\\n")}"`);
 
 const ventana = literales(/(?<![\w.$])t\(\s*"((?:[^"\\]|\\.)*)"/g);
 for (const [k, v] of literales(/data-t(?:-label|-title)?="([^"]*)"/g)) {
@@ -99,8 +143,8 @@ for (const [clave, donde] of ventana) {
 }
 
 for (const [clave, trad] of Object.entries(json)) {
-  if (clavesMac.has(clave)) fallos.push(`El JSON repite un texto que ya tiene la app del Mac: «${clave}»`);
-  if (!ventana.has(clave)) fallos.push(`El JSON tiene un texto que la ventana no usa: «${clave}»`);
+  if (clavesMac.has(clave)) fallos.push(`La tabla de la ventana repite un texto que ya tiene la app del Mac: «${clave}»`);
+  if (!ventana.has(clave) && !enSwift(clave)) fallos.push(`Strings+Desktop.swift tiene un texto que nadie usa (ni la ventana ni Swift): «${clave}»`);
   for (const l of LENGUAS) {
     if (typeof trad?.[l] !== "string" || !trad[l].trim()) fallos.push(`Falta «${l}» para «${clave}»`);
   }
@@ -156,4 +200,4 @@ if (fallos.length) {
   console.error(`\n${fallos.length} problema(s). Textos de la ventana: ${ventana.size} (${nuevos} propios).`);
   process.exit(1);
 }
-console.log(`✓ ${ventana.size} textos de la ventana: ${ventana.size - nuevos} de la app del Mac, ${nuevos} propios en textos-ventana.json, con en, pt, zhHans y ja.`);
+console.log(`✓ ${ventana.size} textos de la ventana: ${ventana.size - nuevos} de la app del Mac, ${nuevos} propios en Strings+Desktop.swift, con en, pt, zhHans y ja.`);

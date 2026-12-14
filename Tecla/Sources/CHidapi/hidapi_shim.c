@@ -7,6 +7,52 @@
 
 #if defined(_WIN32)
 #include "upstream/windows/hid.c"
+
+/* Tecla's addition (not hidapi's): the HID device interfaces present now, from the
+   configuration manager only, as hid_enumerate's first step does (windows/hid.c, hid_enumerate)
+   but without opening any device or asking it for its strings. It uses the functions hidapi
+   resolved from hid.dll and cfgmgr32.dll in hid_init, in this same translation unit:
+   - HidD_GetHidGuid(LPGUID): the HID interface class GUID {4D1E55B2-F16F-11CF-88CB-001111000030};
+   - CONFIGRET CM_Get_Device_Interface_List_SizeW(PULONG pulLen, LPGUID InterfaceClassGuid,
+     DEVINSTID_W pDeviceID, ULONG ulFlags);
+   - CONFIGRET CM_Get_Device_Interface_ListW(LPGUID InterfaceClassGuid, DEVINSTID_W pDeviceID,
+     PZZWSTR Buffer, ULONG BufferLen, ULONG ulFlags);
+   with CM_GET_DEVICE_INTERFACE_LIST_PRESENT. Returns a double-NUL-terminated list of
+   NUL-terminated UTF-16 paths to free with tecla_hid_free, or NULL (hidapi not started, a
+   failure, or the list changed twice in a row: CR_BUFFER_SMALL is retried once). */
+wchar_t *tecla_hid_interface_list(void)
+{
+	GUID interface_class_guid;
+	int attempt;
+
+	if (!hidapi_initialized)
+		return NULL;
+	HidD_GetHidGuid(&interface_class_guid);
+	for (attempt = 0; attempt < 2; attempt++) {
+		ULONG len = 0;
+		wchar_t *list;
+		CONFIGRET cr = CM_Get_Device_Interface_List_SizeW(&len, &interface_class_guid, NULL,
+		                                                  CM_GET_DEVICE_INTERFACE_LIST_PRESENT);
+		if (cr != CR_SUCCESS || len == 0)
+			return NULL;
+		list = (wchar_t *)calloc(len, sizeof(wchar_t));
+		if (list == NULL)
+			return NULL;
+		cr = CM_Get_Device_Interface_ListW(&interface_class_guid, NULL, list, len,
+		                                   CM_GET_DEVICE_INTERFACE_LIST_PRESENT);
+		if (cr == CR_SUCCESS)
+			return list;
+		free(list);
+		if (cr != CR_BUFFER_SMALL)
+			return NULL;
+	}
+	return NULL;
+}
+
+void tecla_hid_free(void *pointer)
+{
+	free(pointer);
+}
 #elif defined(__linux__)
 #include "upstream/linux/hid.c"
 #endif

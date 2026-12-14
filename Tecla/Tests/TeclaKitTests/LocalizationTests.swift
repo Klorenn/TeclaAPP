@@ -105,8 +105,9 @@ private let translated: [AppLanguage] = [.en, .pt, .zhHans, .ja]
     }
 }
 
-/// Every `tr("…")` in `Sources/` has its key in every table, every key is used, and `tr` only
-/// ever gets a string literal.
+/// Every `tr("…")` in `Sources/` has its key in every table, every key is used (except the desktop
+/// window's: it names them with `t("…")` in `desktop/src`, which `DesktopStringsTests` and
+/// `check-strings.mjs` read), and `tr` only ever gets a string literal.
 @Test func everyCallIsTranslated() throws {
     let calls = try sourceCalls()
     #expect(calls.keys.count > 200)
@@ -115,7 +116,8 @@ private let translated: [AppLanguage] = [.en, .pt, .zhHans, .ja]
             #expect(Strings.tables[language]?[key] != nil, "\(language) lacks «\(key)» (\(files.sorted()))")
         }
     }
-    let unused = Strings.allKeys.subtracting(calls.keys).sorted()
+    let windowOnly = Set(Strings.desktop[.en]?.keys ?? [:].keys)
+    let unused = Strings.allKeys.subtracting(calls.keys).subtracting(windowOnly).sorted()
     #expect(unused.isEmpty, "keys no `tr` uses: \(unused)")
 }
 
@@ -142,7 +144,7 @@ private let notUIText: [String: Set<String>] = [
     // Product names of other brands, as printed («SE» is an edition, not the Spanish word).
     "TeclaKit/Catalog/KnownKeyboards+Entries.swift": ["K70 RGB MK.2 SE", "K95 RGB PLATINUM SE"],
     // Words looked for in a device's own product name, to tell a mouse from a keyboard.
-    "TeclaKit/Catalog/KnownKeyboards.swift": ["ratón", "teclado"],
+    "TeclaKit/Catalog/KnownKeyboards.swift": ["ratón", "raton", "teclado"],
 ]
 
 /// Whole files: the tables, keyed by the Spanish text, and the HUB's catalog («Bytech mecánico»
@@ -212,7 +214,7 @@ private let keyWithoutWords: Set<String> = ["%ld %%", "Cable USB"]
 private let sameAsSpanish: [AppLanguage: Set<String>] = [
     .en: ["Tab", "Fn", "General", "Macros", "Macros: %@", "Color", "Multicolor", "Firmware", "Cable", "Cable: %@",
           "%@ · firmware %@", "Firmware: %@", "Error: %@", "%ld min", "%ld h %ld min", "Bluetooth", "USB",
-          "%@ (experimental)", "Original", "Macro %ld ×%ld"],
+          "%@ (experimental)", "Original", "Macro %ld ×%ld", "Beta"],
     .pt: ["Tab", "Fn", "Macros", "Macros: %@", "Teclas", "Teclado", "Diagnóstico", "Aplicar", "Cancelar", "Continuar",
           "Personalizado", "Estático", "Verde", "Turquesa", "Azul", "Sistema", "Idioma", "Modelo",
           "Código", "Firmware", "Modelo: %@", "Mapa de teclas: %@", "Código: %@", "Firmware: %@",
@@ -222,7 +224,8 @@ private let sameAsSpanish: [AppLanguage: Set<String>] = [
           "Pintar", "%ld min", "%ld h %ld min", "menos de 1 h", "menos de 1 hora", "Teclado %@", "Teclado %@ (%@)",
           "Teclado (%@:%@)", "Receptor %@", "Bluetooth", "USB", "%@ (experimental)", "Original", "Macro %ld ×%ld",
           "Restaurar esta tecla", "Restaurar todas", "Buscar", "Modificadores", "Teclado numérico", "Tecla de código %@",
-          "Silenciar", "Calculadora", "Restaurar", "Restaurar…", "Restaurando…", "Soltar %@"],
+          "Silenciar", "Calculadora", "Restaurar", "Restaurar…", "Restaurando…", "Soltar %@",
+          "Beta", "Apagar", "apagada", "Abrir", "Diagnóstico copiado", "Comando copiado"],
     .zhHans: ["Tab", "Fn", "USB"],
     .ja: ["Tab", "Fn", "Bluetooth", "USB"],
 ]
