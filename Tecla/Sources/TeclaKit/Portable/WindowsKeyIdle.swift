@@ -36,6 +36,9 @@ public struct SystemKeyIdle: KeyIdleProvider {
     /// Nothing to do on Windows (the bridge may still send it).
     public static func windowFocus(_ focused: Bool) {}
 
+    /// Windows never waits for the window.
+    public static var waitingForWindowFocus: Bool { false }
+
     public func anyKeyDown() -> Bool { layers.anyKeyDown() }
 
     public func secondsSinceLastKeyEvent() -> Double { layers.secondsSinceLastKeyEvent() }
@@ -61,14 +64,10 @@ enum WindowsKeyListener {
     private static let inputSink: DWORD = 0x0000_0100
     private static let className = "TeclaKeyIdleListener"
 
-    /// `GetLastInputInfo` answers: the listener is starting, could not start, or has not
-    /// delivered any keyboard event yet.
+    /// `GetLastInputInfo` answers (as `secondsSinceLastEvent` decides): the listener is not
+    /// started or starting, could not start, or has not delivered any keyboard event yet.
     static var usesLastInputInfo: Bool {
-        switch Mode(rawValue: mode.load(ordering: .acquiring)) {
-        case .starting, .lastInputInfo: true
-        case .rawInput: !receivedRawInput
-        case .notStarted, nil: false
-        }
+        mode.load(ordering: .acquiring) != Mode.rawInput.rawValue || !receivedRawInput
     }
 
     /// The listener has delivered at least one keyboard event.
@@ -151,6 +150,9 @@ enum WindowsKeyListener {
         }
         mode.store(Mode.rawInput.rawValue, ordering: .releasing)
         var message = MSG()
+        // Swift imports `BOOL` as `Bool`, so GetMessageW's -1 (error) cannot be told from a
+        // message here. Its documented causes are an invalid window or `MSG` pointer; with no
+        // window filter (`nil`) and a local `MSG`, neither can happen.
         while GetMessageW(&message, nil, 0, 0) {
             DispatchMessageW(&message)
         }

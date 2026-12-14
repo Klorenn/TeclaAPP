@@ -116,9 +116,9 @@ pulsada ni antes de 400 ms desde la última tecla. Donde eso no se puede saber, 
 - **Windows:** teclas pulsadas con `GetAsyncKeyState` y tiempo desde la última tecla con Raw Input
   (solo teclado, sin leer qué tecla es; si no se puede registrar, `GetLastInputInfo`, que también
   cuenta el ratón).
-- **Linux con X11** (hay `DISPLAY` y no hay `WAYLAND_DISPLAY`): teclas pulsadas con `XQueryKeymap` y
-  tiempo sin actividad con XScreenSaver (cuenta también el ratón). Las dos bibliotecas se cargan con
-  `dlopen`.
+- **Linux con X11** (hay `DISPLAY`, no hay `WAYLAND_DISPLAY` y `XDG_SESSION_TYPE` no es `wayland`):
+  teclas pulsadas con `XQueryKeymap` y tiempo sin actividad con XScreenSaver (cuenta también el
+  ratón). Las dos bibliotecas se cargan con `dlopen`.
 - **Linux con Wayland, o sin nada de lo anterior:** el sistema no deja saber si se escribe en otra
   aplicación. Tecla solo le habla al teclado mientras su ventana está delante (`windowFocus`), que es
   cuando ve ella misma cada tecla (`keyActivity`). Con la ventana detrás u oculta no se envía nada:

@@ -21,7 +21,12 @@ private let monotonicOrigin = ContinuousClock.now
 /// - Focus: `focused(true)` arrives when the window comes to the front and is repeated every 2 s
 ///   while it stays there; `focused(false)` when it goes behind. Focus counts only while a `true`
 ///   is less than `focusExpiresAfter` old, so a lost blur or a dead window fails closed. Gaining
-///   focus is stamped: keys already held then are unknown, so the 400 ms quiet rule starts there.
+///   focus is stamped as a key event, so the 400 ms quiet rule starts there: that only covers a
+///   key released just before. A key pressed before the window came to the front and still held
+///   is invisible to the window (no auto-repeat reaches it, and modifiers never repeat). The
+///   window reports a modifier it sees held on pointer and focus events as `keyActivity(down:
+///   true)`, which covers Shift, Ctrl, Alt and the like; any other key held across the change
+///   is not seen.
 final class WindowSignals: Sendable {
     /// What `SystemKeyIdle.windowKeyActivity(down:)` and `windowFocus(_:)` feed.
     static let shared = WindowSignals()
@@ -105,8 +110,9 @@ struct SystemKeySource: Sendable {
 /// A `KeyIdleProvider` from layered sources.
 ///
 /// With a system source (Windows; Linux on X11):
-/// - The time since the last key event is the smallest of the system's and the window's; with
-///   neither known it is `noSource`, large and finite: sends go ahead.
+/// - The time since the last key event is the smallest of the system's and the window's. If the
+///   system cannot answer (a failed read), it is 0, whatever the window says: where Tecla cannot
+///   know, it does not send.
 /// - A key is down if a source says one is held and that same source had an event in the last
 ///   `staleAfter` seconds. As on the Mac: a held state with no event for that long is a key-up
 ///   lost (sleep, a re-plug, a window reloaded), a latch or a remapper's virtual key, and would
@@ -121,9 +127,6 @@ struct SystemKeySource: Sendable {
 struct KeyIdleLayers: KeyIdleProvider {
     /// Seconds without an event after which a source's held state is stale (the Mac's limit).
     static let staleAfter: Double = 30
-    /// The time since the last key event when no source knows it: a year.
-    static let noSource: Double = 365 * 86_400
-
     let system: SystemKeySource?
     let window: WindowSignals
 
@@ -132,7 +135,8 @@ struct KeyIdleLayers: KeyIdleProvider {
             guard let focusGained = window.secondsSinceFocusGained() else { return 0 }
             return min(focusGained, window.secondsSinceKeyEvent() ?? focusGained)
         }
-        return [system.secondsSinceLastEvent(), window.secondsSinceKeyEvent()].compactMap { $0 }.min() ?? Self.noSource
+        guard let seconds = system.secondsSinceLastEvent() else { return 0 }
+        return min(seconds, window.secondsSinceKeyEvent() ?? seconds)
     }
 
     func anyKeyDown() -> Bool {
@@ -156,11 +160,21 @@ enum LinuxKeyIdleMode: Equatable, Sendable {
     /// Tecla sends only while its window is in front.
     var needsWindowFocus: Bool { self == .windowFocus }
 
-    /// X11 only with `DISPLAY` set and `WAYLAND_DISPLAY` unset or empty (on Wayland the X server
-    /// only sees X programs), and only then are the X libraries tried (`x11Available`).
+    /// Window-focus mode and the window not in front (never was, went behind, or no news for
+    /// `focusExpiresAfter`): nothing can be sent until it is, so there is no point waiting.
+    func waitingForWindowFocus(_ window: WindowSignals) -> Bool {
+        needsWindowFocus && !window.isFocused()
+    }
+
+    /// X11 only with `DISPLAY` set, `WAYLAND_DISPLAY` unset or empty and `XDG_SESSION_TYPE` not
+    /// `wayland` (on Wayland the X server, XWayland, only sees input sent to X programs; a sandbox
+    /// or launcher may hide `WAYLAND_DISPLAY` but not the session type). Unset, empty, `x11`,
+    /// `tty` (a plain `startx`) or anything else allow X11. Only then are the X libraries tried
+    /// (`x11Available`).
     static func choose(environment: (String) -> String?, x11Available: () -> Bool) -> LinuxKeyIdleMode {
         func isSet(_ name: String) -> Bool { environment(name).map { !$0.isEmpty } == true }
-        guard isSet("DISPLAY"), !isSet("WAYLAND_DISPLAY"), x11Available() else { return .windowFocus }
+        let session = environment("XDG_SESSION_TYPE")?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard isSet("DISPLAY"), !isSet("WAYLAND_DISPLAY"), session != "wayland", x11Available() else { return .windowFocus }
         return .x11
     }
 }
@@ -205,5 +219,8 @@ extension SystemKeyIdle {
 
     /// Nothing to do on the Mac.
     public static func windowFocus(_ focused: Bool) {}
+
+    /// The Mac never waits for the window.
+    public static var waitingForWindowFocus: Bool { false }
 }
 #endif

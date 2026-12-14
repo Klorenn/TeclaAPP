@@ -29,12 +29,24 @@ private func focusOnly(_ window: WindowSignals) -> KeyIdleLayers {
 
 // MARK: - Layering with a system source (Windows, Linux on X11)
 
-/// No system answer and no key in the window yet: sends go ahead (a large finite number, no key).
-@Test func noSourceLetsSendsGo() {
-    let idle = layers(window: WindowSignals(now: ManualClock().read))
-    #expect(!idle.anyKeyDown())
-    #expect(idle.secondsSinceLastKeyEvent().isFinite)
-    #expect(idle.secondsSinceLastKeyEvent() >= 3_600)
+/// The system cannot answer (a failed read, e.g. XScreenSaver): busy, whatever the window says.
+/// Where Tecla cannot know, it does not send.
+@Test func systemWithoutAnAnswerIsBusy() {
+    let clock = ManualClock()
+    let window = WindowSignals(now: clock.read)
+    #expect(layers(window: window).secondsSinceLastKeyEvent() == 0)
+    window.keyActivity(down: false)
+    clock.advance(60)
+    #expect(layers(window: window).secondsSinceLastKeyEvent() == 0)
+    #expect(layers(system: 5, window: window).secondsSinceLastKeyEvent() == 5)
+    // A read that fails between two that work: busy for that read only.
+    let answers = Mutex<[Double?]>([2, nil, 3])
+    let flaky = KeyIdleLayers(system: SystemKeySource(keyHeld: { false },
+                                                      secondsSinceLastEvent: { answers.withLock { $0.removeFirst() } }),
+                              window: window)
+    #expect(flaky.secondsSinceLastKeyEvent() == 2)
+    #expect(flaky.secondsSinceLastKeyEvent() == 0)
+    #expect(flaky.secondsSinceLastKeyEvent() == 3)
 }
 
 /// The time since the last key event is the smallest any source has.
@@ -46,7 +58,6 @@ private func focusOnly(_ window: WindowSignals) -> KeyIdleLayers {
     clock.advance(2)
     #expect(layers(system: 7, window: window).secondsSinceLastKeyEvent() == 2)
     #expect(layers(system: 0.5, window: window).secondsSinceLastKeyEvent() == 0.5)
-    #expect(layers(window: window).secondsSinceLastKeyEvent() == 2)
 }
 
 /// A key held in the window counts until the window says none is, and every call is a key event.
@@ -55,7 +66,7 @@ private func focusOnly(_ window: WindowSignals) -> KeyIdleLayers {
     let window = WindowSignals(now: clock.read)
     window.keyActivity(down: true)
     clock.advance(0.25)
-    let idle = layers(window: window)
+    let idle = layers(system: 100, window: window)
     #expect(idle.anyKeyDown())
     #expect(idle.secondsSinceLastKeyEvent() == 0.25)
     window.keyActivity(down: false)
@@ -112,6 +123,7 @@ private func focusOnly(_ window: WindowSignals) -> KeyIdleLayers {
     SystemKeyIdle.windowFocus(false)
     #if canImport(CoreGraphics) || os(Windows)
     #expect(!SystemKeyIdle.needsWindowFocus)
+    #expect(!SystemKeyIdle.waitingForWindowFocus)
     #endif
     #if canImport(CoreGraphics)
     #expect(!SystemKeyIdle.includesPointer)
@@ -232,6 +244,38 @@ private func focusOnly(_ window: WindowSignals) -> KeyIdleLayers {
     #expect(mode(["WAYLAND_DISPLAY": "wayland-0"]) == (.windowFocus, false))
     #expect(mode([:]) == (.windowFocus, false))
     #expect(mode(["DISPLAY": ""]) == (.windowFocus, false))
+    // The session type: `wayland` (any case, any spaces) means XWayland, even without
+    // WAYLAND_DISPLAY in Tecla's environment; X is not even tried.
+    for wayland in ["wayland", "Wayland", " WAYLAND\n"] {
+        #expect(mode(["DISPLAY": ":0", "XDG_SESSION_TYPE": wayland]) == (.windowFocus, false), "\(wayland)")
+    }
+    for other in ["x11", "tty", "", "mir"] {
+        #expect(mode(["DISPLAY": ":0", "XDG_SESSION_TYPE": other]) == (.x11, true), "\(other)")
+    }
+    #expect(mode(["DISPLAY": ":0", "XDG_SESSION_TYPE": "x11"], x11: false) == (.windowFocus, true))
+}
+
+/// Window-focus mode with the window not in front: sends would only wait and give up.
+@Test func waitingForWindowFocusFollowsFocus() {
+    let clock = ManualClock()
+    let window = WindowSignals(now: clock.read)
+    let mode = LinuxKeyIdleMode.windowFocus
+    #expect(mode.waitingForWindowFocus(window))           // never focused
+    window.focus(true)
+    #expect(!mode.waitingForWindowFocus(window))
+    clock.advance(5)
+    #expect(!mode.waitingForWindowFocus(window))
+    clock.advance(0.01)
+    #expect(mode.waitingForWindowFocus(window))           // 5 s without news
+    window.focus(true)
+    #expect(!mode.waitingForWindowFocus(window))
+    window.focus(false)
+    #expect(mode.waitingForWindowFocus(window))           // said false
+    // X11 never waits for the window.
+    let fresh = WindowSignals(now: clock.read)
+    #expect(!LinuxKeyIdleMode.x11.waitingForWindowFocus(fresh))
+    fresh.focus(true)
+    #expect(!LinuxKeyIdleMode.x11.waitingForWindowFocus(fresh))
 }
 
 // MARK: - Reusing a reading
@@ -363,9 +407,10 @@ private let offMacCodes: [IOKitError] = [.notPermitted, .notOpen, .hidOpenFailed
 }
 
 #if os(Linux)
-/// In a container (no display) Linux is in window-focus mode: with the window not in front
-/// nothing is sent, and nothing crashes or waits.
-@Test func linuxSystemKeyIdleWithoutADesktop() {
+/// The real object, in whatever environment the tests run: nothing crashes or waits, and it
+/// tells the mode it chose. In a container (no display) that is window-focus mode: with the window
+/// not in front nothing is sent. With a display (Xvfb and libXss on a CI) it may be X11.
+@Test func linuxSystemKeyIdleInThisEnvironment() {
     let start = ContinuousClock.now
     let idle = SystemKeyIdle()
     for _ in 0..<5 {
@@ -373,10 +418,16 @@ private let offMacCodes: [IOKitError] = [.notPermitted, .notOpen, .hidOpenFailed
         _ = idle.secondsSinceLastKeyEvent()
     }
     #expect(ContinuousClock.now - start < .seconds(1))
-    #expect(SystemKeyIdle.needsWindowFocus)
-    #expect(!SystemKeyIdle.includesPointer)
-    #expect(idle.secondsSinceLastKeyEvent() == 0)
-    #expect(!idle.anyKeyDown())
+    let mode = LinuxIdleTime.mode
+    #expect(SystemKeyIdle.needsWindowFocus == mode.needsWindowFocus)
+    #expect(SystemKeyIdle.includesPointer == mode.includesPointer)
+    if mode == .windowFocus {
+        #expect(SystemKeyIdle.waitingForWindowFocus)
+        #expect(idle.secondsSinceLastKeyEvent() == 0)
+        #expect(!idle.anyKeyDown())
+    } else {
+        #expect(!SystemKeyIdle.waitingForWindowFocus)
+    }
 }
 #endif
 
@@ -417,6 +468,10 @@ private let offMacCodes: [IOKitError] = [.notPermitted, .notOpen, .hidOpenFailed
     if WindowsKeyListener.receivedRawInput {
         #expect(!WindowsKeyListener.usesLastInputInfo && !SystemKeyIdle.includesPointer)
     } else {
+        // Acceptable only with the listener registered and simply silent: a failed
+        // registration (mode `lastInputInfo`) fails the test.
+        #expect(WindowsKeyListener.modeDescription == "rawInput (no event yet)",
+                "Raw Input no se pudo registrar: \(WindowsKeyListener.modeDescription)")
         print("Esta sesión no entregó Raw Input al proceso: responde GetLastInputInfo.")
         #expect(WindowsKeyListener.usesLastInputInfo && SystemKeyIdle.includesPointer)
         #expect(abs(seconds - (WindowsKeyListener.secondsSinceLastInput() ?? -100)) < 0.1)

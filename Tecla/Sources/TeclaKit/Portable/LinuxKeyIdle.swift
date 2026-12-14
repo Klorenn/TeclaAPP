@@ -6,20 +6,28 @@ import Synchronization
 /// Keyboard activity on Linux. Where Tecla cannot know whether someone is typing, it does not
 /// send. Two modes, chosen once at first use (`LinuxKeyIdleMode`):
 ///
-/// - **X11** (`DISPLAY` set, `WAYLAND_DISPLAY` unset or empty, libX11 and libXss present, the
-///   XScreenSaver extension on the server): a key held from `XQueryKeymap` (every keyboard), the
-///   time since the last event from XScreenSaver's idle time, which counts the mouse as well
-///   (`includesPointer`). A held key keeps sending auto-repeat events, so it stays fresh; one with
-///   no input for 30 s is stale and ignored. The window's own keys are added on top.
-///   Limit: a modifier held alone (Shift, Ctrl…) does not auto-repeat, so after 30 s untouched it
-///   counts as stale. If XScreenSaver cannot be read, the keyboard counts as busy.
+/// - **X11** (`DISPLAY` set, `WAYLAND_DISPLAY` unset or empty, `XDG_SESSION_TYPE` not `wayland`,
+///   libX11 and libXss present, the XScreenSaver extension on the server): a key held from
+///   `XQueryKeymap` (every keyboard), the time since the last event from XScreenSaver's idle
+///   time, which counts the mouse as well (`includesPointer`). A held key keeps sending
+///   auto-repeat events, so it stays fresh; one with no input for 30 s is stale and ignored. The
+///   window's own keys are added on top. If XScreenSaver cannot be read, the keyboard counts as
+///   busy.
+///   Limits: a key that does not auto-repeat goes stale after 30 s with no other input, and is
+///   then not seen: a modifier held alone (Shift, Ctrl…), and any key with auto-repeat off
+///   (`xset r off`, or turned off for that key).
 /// - **Window focus** (Wayland, no display, or the X libraries missing): the system does not let a
 ///   program know about keys typed in other programs. Tecla then talks to the keyboard only while
 ///   its own window is in front (`windowFocus(_:)`, repeated every 2 s, expiring after 5 s), where
-///   the window sees every key (`windowKeyActivity(down:)`); coming to the front counts as a key
-///   event, so the 400 ms quiet rule starts there. With the window behind, hidden or closed,
-///   nothing is sent: the battery is not refreshed in the background and no low-battery notice
-///   can fire until the window is in front again. `needsWindowFocus` is true.
+///   the window sees the keys typed in it (`windowKeyActivity(down:)`). With the window behind,
+///   hidden or closed, nothing is sent: the battery is not refreshed in the background and no
+///   low-battery notice can fire until the window is in front again. `needsWindowFocus` is true,
+///   and `waitingForWindowFocus` while the window is not in front.
+///   Limit: a key pressed before the window came to the front and still held is invisible (no
+///   auto-repeat reaches the window for it). Coming to the front counts as a key event, so the
+///   400 ms quiet rule starts there, but that only covers a key released just before. The window
+///   reports a modifier it sees held on pointer and focus events as a key held, which covers
+///   Shift, Ctrl, Alt and the like; any other key held across the change is not seen.
 ///
 /// Nothing is linked: libX11 and libXss are loaded with `dlopen`, and a missing library or symbol
 /// only means window-focus mode. Opening a display that is set but unreachable may block the first
@@ -35,6 +43,9 @@ public struct SystemKeyIdle: KeyIdleProvider {
 
     /// Window-focus mode: Tecla sends only while its window is in front.
     public static var needsWindowFocus: Bool { LinuxIdleTime.mode.needsWindowFocus }
+
+    /// Window-focus mode and the window not in front now: a send would only wait and give up.
+    public static var waitingForWindowFocus: Bool { LinuxIdleTime.mode.waitingForWindowFocus(.shared) }
 
     /// The Tecla window's own keys, from the bridge; any thread.
     public static func windowKeyActivity(down: Bool) { WindowSignals.shared.keyActivity(down: down) }
@@ -52,8 +63,9 @@ enum LinuxIdleTime {
     static let mode = LinuxKeyIdleMode.choose(environment: { ProcessInfo.processInfo.environment[$0] },
                                               x11Available: { X11Idle.shared.open() })
 
-    /// Two calls per poll, one query: idle seconds reused for 20 ms. A failed read is 0 (busy).
-    private static let idleSeconds = ShortReuse { X11Idle.shared.idleMilliseconds().map { $0 / 1000 } ?? 0 }
+    /// Two calls per poll, one query: idle seconds reused for 20 ms. A failed read is `nil`, which
+    /// `KeyIdleLayers` takes as busy.
+    private static let idleSeconds = ShortReuse { X11Idle.shared.idleMilliseconds().map { $0 / 1000 } }
 
     static let x11Source = SystemKeySource(keyHeld: { X11Idle.shared.anyKeyDown() },
                                            secondsSinceLastEvent: { idleSeconds.value() })
