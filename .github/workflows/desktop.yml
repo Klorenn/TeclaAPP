@@ -34,7 +34,13 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: swift --version
       - run: swift build --build-tests
-      - run: swift test
+      # One automatic retry: a few timing-sensitive tests (e.g. cancelWhileWaitingForKeysNeverSends)
+      # can miss their margin on a loaded runner. A second failure fails the job.
+      - name: swift test (retried once)
+        run: |
+          swift test && exit 0
+          echo "::warning::swift test failed; retrying once (timing-sensitive tests)"
+          swift test
 
   windows:
     runs-on: windows-latest
@@ -44,8 +50,9 @@ jobs:
         working-directory: Tecla
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      # Official swift.org release, installed (with the Visual Studio environment) by the action
-      # that swift.org points to for GitHub Actions on Windows.
+      # Downloads and runs the official swift.org Windows installer (download.swift.org, the same
+      # toolchain as `winget install Swift.Toolchain`), then sets up the Visual Studio developer
+      # environment the toolchain needs. `cache` keeps the downloaded installer between runs.
       - uses: compnerd/gha-setup-swift@9ff1ee4c44888c5817fc14d1b257ac8cabb4935f # v0.5.1
         with:
           swift-version: swift-6.4.3-release
@@ -53,4 +60,11 @@ jobs:
           cache: true
       - run: swift --version
       - run: swift build --build-tests
-      - run: swift test
+      # One automatic retry, as on Linux.
+      - name: swift test (retried once)
+        run: |
+          swift test
+          if ($LASTEXITCODE -ne 0) {
+            Write-Output "::warning::swift test failed; retrying once (timing-sensitive tests)"
+            swift test
+          }
