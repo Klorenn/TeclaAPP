@@ -38,14 +38,14 @@ jobs:
         run: apt-get update && apt-get install -y --no-install-recommends libudev-dev
       - run: swift --version
       - run: swift build --build-tests
-      # One automatic retry, without running tests in parallel: a few timing-sensitive tests
+      # One automatic retry of the same command: a few timing-sensitive tests
       # (e.g. cancelWhileWaitingForKeysNeverSends) can miss their margin on a loaded runner.
       # A second failure fails the job.
       - name: swift test (retried once)
         run: |
           swift test && exit 0
-          echo "::warning::swift test failed; retrying once, not in parallel (timing-sensitive tests)"
-          swift test --no-parallel
+          echo "::warning::swift test failed; retrying once (timing-sensitive tests)"
+          swift test
 
   windows:
     runs-on: windows-latest
@@ -73,11 +73,14 @@ jobs:
           (Get-Command swift).Source
           where.exe swiftCore.dll
       - run: swift build --build-tests
-      # Not in parallel here: in parallel, six timing-sensitive tests (blockingCallTimesOut,
+      # On Windows the test cases run one at a time: run at once, this runner is too slow for the
+      # wall-clock margins of six timing-sensitive tests (blockingCallTimesOut,
       # unplugFailsPendingFast, cancelWhileWaitingForKeysNeverSends, cancellingBurstWaitFreesQueue,
-      # noEchoIsNotWaitedForAndNothingIsResent, silentBlockReadIsNoResponseWithoutRetry) missed
-      # their margins on every run on this runner; one by one they all pass. Then one automatic
-      # retry, as on Linux.
+      # noEchoIsNotWaitedForAndNothingIsResent, silentBlockReadIsNoResponseWithoutRetry), which
+      # missed them by 1.3x to 11x on every parallel run; one at a time they all pass. What is given
+      # up here: cross-test parallel coverage on Windows. Each test still exercises the code's own
+      # concurrency; running tests at once is covered by the Linux job and on the Mac.
+      # Then one automatic retry of the same command, as on Linux.
       - name: swift test (not in parallel, retried once)
         run: |
           swift test --no-parallel
