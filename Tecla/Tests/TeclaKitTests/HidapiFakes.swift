@@ -28,6 +28,7 @@ final class FakeHidHandle: HidHandle, Sendable {
         var getFeatureCalls: [(reportID: UInt8, length: Int)] = []
         var featureReplies: [[UInt8]] = []
         var featureError: IOKitError?
+        var writeError: IOKitError?
         var sendFeatureDelay: Duration = .zero
         var reads: [ReadStep] = []
         var readCalls = 0
@@ -94,7 +95,10 @@ final class FakeHidHandle: HidHandle, Sendable {
     func write(_ bytes: [UInt8]) throws {
         enter(write: true)
         defer { leave(write: true) }
-        state.withLock { $0.writes.append(bytes) }
+        try state.withLock { state in
+            state.writes.append(bytes)
+            if let error = state.writeError { throw error }
+        }
     }
 
     func read(timeoutMs: Int) throws -> [UInt8]? {
@@ -138,6 +142,9 @@ final class FakeHidBackend: HidBackend, Sendable {
         /// Every successful open, with its path.
         var openedHandles: [(path: String, handle: FakeHidHandle)] = []
         var enumerations = 0
+        /// What `presence()` returns (`nil`: not available, as on Linux).
+        var presence: [String]?
+        var presenceCalls = 0
         /// An open of a path whose previous handle is still open.
         var violations: [String] = []
     }
@@ -161,6 +168,13 @@ final class FakeHidBackend: HidBackend, Sendable {
             state.enumerations += 1
             if state.enumerateFails { throw IOKitError.hidIOFailed }
             return state.entries
+        }
+    }
+
+    func presence() -> [String]? {
+        state.withLock { state in
+            state.presenceCalls += 1
+            return state.presence
         }
     }
 
