@@ -133,6 +133,9 @@ async fn open_path(app: AppHandle, path: String, shell: State<'_, Shell>) -> Res
         .ok_or("Aún no se conoce la carpeta de copias.")?;
     let real = core::path_inside(Path::new(&path), Path::new(&folder))
         .ok_or("Solo se pueden abrir la carpeta de copias y lo que hay dentro.")?;
+    if !real.is_dir() {
+        return Err("Solo se abren carpetas.".into());
+    }
     app.opener()
         .open_path(core::path_for_opening(&real), None::<&str>)
         .map_err(|e| e.to_string())

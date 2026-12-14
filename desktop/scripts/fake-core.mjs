@@ -2,6 +2,8 @@
 // Núcleo falso para desarrollar y probar la carcasa sin teclado (sigue desktop/PUENTE.md lo justo).
 // Nunca abre ningún dispositivo. Variables:
 //   FAKE_CORE_CRASH=1    sale de golpe (código 3) a los 2 s (FAKE_CORE_CRASH_MS cambia la espera)
+//   FAKE_CORE_NO_READ=1  nunca lee su entrada (núcleo colgado): manda strings y state al arrancar
+//                        y sigue vivo aunque se le cierre la entrada
 //   FAKE_CORE_IGNORE_QUIT=1  contesta a `quit` pero no sale (para probar la espera de 20 s)
 //   FAKE_CORE_GARBAGE=1  tras el estado escribe una línea que no es JSON
 //   FAKE_CORE_BIG=1      el estado lleva un diagnóstico de unos 100 KB (líneas largas)
@@ -44,6 +46,15 @@ function state() {
 log(`arrancó (demo=${demo})`);
 if (env.FAKE_CORE_CRASH === "1") setTimeout(() => { log("se cae a propósito"); process.exit(3); }, Number(env.FAKE_CORE_CRASH_MS || 2000));
 
+if (env.FAKE_CORE_NO_READ === "1") {
+  out({ type: "strings", language: "es", table: {} });
+  out({ type: "state", state: state() });
+  setInterval(() => {}, 1000);
+} else {
+  serve();
+}
+
+function serve() {
 const rl = createInterface({ input: process.stdin, crlfDelay: Infinity });
 rl.on("line", (line) => {
   let msg;
@@ -76,3 +87,4 @@ rl.on("close", () => {
   process.exit(0);
 });
 if (env.FAKE_CORE_IGNORE_QUIT === "1") setInterval(() => {}, 1000);
+}

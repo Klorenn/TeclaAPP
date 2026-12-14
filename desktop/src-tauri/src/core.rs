@@ -8,6 +8,7 @@ use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, ExitStatus, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{self, Receiver, SyncSender, TrySendError};
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -193,8 +194,9 @@ pub fn url_allowed(url: &str) -> bool {
 }
 
 /// Comprueba una línea de la ventana antes de mandarla al núcleo: un objeto JSON en una sola
-/// línea, con `id` entero de 1 a 999.999.999, y que no sea `quit`.
-pub fn check_window_line(line: &str) -> Result<(), String> {
+/// línea, con `id` entero de 1 a 999.999.999, y que no sea `quit`. Devuelve el valor comprobado
+/// vuelto a escribir: es lo que se manda (así una clave repetida no cuela otro `cmd` u `id`).
+pub fn check_window_line(line: &str) -> Result<String, String> {
     if line.contains(['\n', '\r']) {
         return Err("la línea no puede llevar saltos de línea".into());
     }
@@ -211,17 +213,20 @@ pub fn check_window_line(line: &str) -> Result<(), String> {
     if obj.get("cmd").and_then(Value::as_str) == Some("quit") {
         return Err("salir lo hace la carcasa".into());
     }
-    Ok(())
+    Ok(value.to_string())
 }
+
+/// Cuántas líneas pueden esperar a un núcleo que no lee antes de que `send` conteste con error.
+pub const WRITE_QUEUE: usize = 256;
 
 struct Running {
     generation: u64,
     child: Child,
-    /// Tubería propia de la carcasa (no la hereda nadie más). `None` cuando ya se cerró.
-    stdin: Stdin,
+    /// Cola hacia el hilo escritor, que es el único dueño de la entrada del núcleo (una tubería
+    /// propia de la carcasa que no hereda nadie más). Soltarla cierra esa entrada en cuanto el
+    /// escritor termina lo que tenga entre manos; matar el núcleo desbloquea al escritor.
+    tx: Option<SyncSender<String>>,
 }
-
-type Stdin = Arc<Mutex<Option<ChildStdin>>>;
 
 #[derive(Default)]
 struct Inner {
@@ -294,12 +299,14 @@ impl Supervisor {
                 let stdin = child.stdin.take().expect("stdin con tubería");
                 let stdout = child.stdout.take().expect("stdout con tubería");
                 let stderr = child.stderr.take().expect("stderr con tubería");
+                let (tx, rx) = mpsc::sync_channel(WRITE_QUEUE);
                 inner.running = Some(Running {
                     generation,
                     child,
-                    stdin: Arc::new(Mutex::new(Some(stdin))),
+                    tx: Some(tx),
                 });
                 drop(inner);
+                spawn_named("núcleo-stdin", move || write_lines(stdin, rx));
                 spawn_named("núcleo-stderr", move || forward_stderr(stderr));
                 let me = Arc::clone(self);
                 spawn_named("núcleo-stdout", move || me.read_stdout(generation, stdout));
@@ -482,28 +489,29 @@ impl Supervisor {
     }
 
     /// Manda una línea de la ventana (comprobada antes).
+    /// Nunca espera a la tubería: si el núcleo no lee y la cola está llena, contesta con error.
     pub fn send(&self, line: &str) -> Result<(), String> {
-        check_window_line(line)?;
-        let stdin = self.stdin_of(&self.lock())?;
-        write_line(&stdin, line)
+        let line = check_window_line(line)?;
+        let tx = self.sender_of(&self.lock())?;
+        enqueue(&tx, line)
     }
 
     /// Manda un pedido propio de la carcasa (`hello`, `quit`) con un `id` que no choca con los de
     /// la ventana.
     fn send_cmd(&self, cmd: &str) -> Result<(), String> {
-        let (stdin, id) = {
+        let (tx, id) = {
             let mut inner = self.lock();
             let id = inner.next_id;
             inner.next_id += 1;
-            (self.stdin_of(&inner)?, id)
+            (self.sender_of(&inner)?, id)
         };
         log::info!("carcasa → {cmd} (id {id})");
-        write_line(&stdin, &json!({ "id": id, "cmd": cmd }).to_string())
+        enqueue(&tx, json!({ "id": id, "cmd": cmd }).to_string())
     }
 
-    fn stdin_of(&self, inner: &Inner) -> Result<Stdin, String> {
+    fn sender_of(&self, inner: &Inner) -> Result<SyncSender<String>, String> {
         match &inner.running {
-            Some(r) if !inner.quitting => Ok(Arc::clone(&r.stdin)),
+            Some(Running { tx: Some(tx), .. }) if !inner.quitting => Ok(tx.clone()),
             _ => Err("El núcleo no está en marcha.".into()),
         }
     }
@@ -534,7 +542,9 @@ impl Supervisor {
     /// vivo y termina la app. Si el núcleo ya no está, termina enseguida. Una segunda llamada
     /// durante la espera fuerza la salida.
     pub fn quit(self: &Arc<Self>) {
-        let stdin = {
+        // El plazo cuenta desde ya, pase lo que pase con la escritura de `quit`.
+        let deadline = Instant::now() + self.cfg.quit_timeout;
+        let (tx, id) = {
             let mut inner = self.lock();
             if inner.quitting {
                 log::info!("segunda petición de salir: se fuerza");
@@ -543,25 +553,26 @@ impl Supervisor {
                 return self.finish();
             }
             inner.quitting = true;
-            inner.running.as_ref().map(|r| Arc::clone(&r.stdin))
-        };
-        let Some(stdin) = stdin else {
-            return self.finish();
-        };
-
-        let id = {
-            let mut inner = self.lock();
+            let tx = match &inner.running {
+                Some(r) => r.tx.clone(),
+                None => {
+                    drop(inner);
+                    return self.finish();
+                }
+            };
             let id = inner.next_id;
             inner.next_id += 1;
-            id
+            (tx, id)
         };
         log::info!("carcasa → quit (id {id})");
-        let me = Arc::clone(self);
-        spawn_named("núcleo-salida", move || {
-            if let Err(e) = write_line(&stdin, &json!({ "id": id, "cmd": "quit" }).to_string()) {
+        if let Some(tx) = tx {
+            // Se encola y nada más: si el núcleo no lee, la espera de abajo lo mata a su hora.
+            if let Err(e) = enqueue(&tx, json!({ "id": id, "cmd": "quit" }).to_string()) {
                 log::warn!("no se pudo mandar quit: {e}");
             }
-            let deadline = Instant::now() + me.cfg.quit_timeout;
+        }
+        let me = Arc::clone(self);
+        spawn_named("núcleo-salida", move || {
             loop {
                 {
                     let mut inner = me.lock();
@@ -593,7 +604,9 @@ impl Supervisor {
         };
         let Some(mut r) = running else { return };
         log::info!("la app termina sin «Salir»: se cierra la entrada del núcleo");
-        r.stdin.lock().unwrap_or_else(|e| e.into_inner()).take();
+        // Soltar la cola no espera a nada: el escritor cierra la tubería cuando quede libre (o
+        // cuando el núcleo muera, si estaba bloqueado escribiendo).
+        r.tx = None;
         let deadline = Instant::now() + grace;
         while Instant::now() < deadline {
             if matches!(r.child.try_wait(), Ok(Some(_))) {
@@ -622,18 +635,24 @@ fn kill(inner: &mut Inner) {
     }
 }
 
-fn write_line(stdin: &Mutex<Option<ChildStdin>>, line: &str) -> Result<(), String> {
-    let mut guard = stdin.lock().unwrap_or_else(|e| e.into_inner());
-    let Some(stdin) = guard.as_mut() else {
-        return Err("La entrada del núcleo ya está cerrada.".into());
-    };
-    let mut data = Vec::with_capacity(line.len() + 1);
-    data.extend_from_slice(line.as_bytes());
-    data.push(b'\n');
-    stdin
-        .write_all(&data)
-        .and_then(|_| stdin.flush())
-        .map_err(|e| format!("No se pudo escribir al núcleo: {e}"))
+fn enqueue(tx: &SyncSender<String>, line: String) -> Result<(), String> {
+    tx.try_send(line).map_err(|e| match e {
+        TrySendError::Full(_) => "El núcleo no está leyendo lo que se le manda.".to_string(),
+        TrySendError::Disconnected(_) => "La entrada del núcleo ya está cerrada.".to_string(),
+    })
+}
+
+/// El hilo escritor: el único que toca la entrada del núcleo. Termina (y la cierra) cuando se
+/// suelta la cola o cuando una escritura falla (núcleo muerto).
+fn write_lines(mut stdin: ChildStdin, rx: Receiver<String>) {
+    for line in rx {
+        let mut data = line.into_bytes();
+        data.push(b'\n');
+        if let Err(e) = stdin.write_all(&data).and_then(|_| stdin.flush()) {
+            log::warn!("no se pudo escribir al núcleo: {e}");
+            return;
+        }
+    }
 }
 
 /// La salida de error del núcleo es registro para personas: va al registro de la carcasa.

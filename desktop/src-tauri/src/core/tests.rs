@@ -448,3 +448,123 @@ fn al_terminar_sin_salir_un_nucleo_que_no_sale_se_mata() {
     }
     let _ = pid;
 }
+
+// --- Núcleo que deja de leer su entrada (FAKE_CORE_NO_READ) ---
+
+/// Manda más de 64 KB de líneas a un núcleo que no lee. Ninguna llamada puede quedarse esperando.
+/// Devuelve (aceptadas, rechazadas).
+fn flood(sup: &Supervisor) -> (usize, usize) {
+    let pad = "x".repeat(300);
+    let (mut ok, mut err) = (0, 0);
+    let t0 = Instant::now();
+    for id in 1..=1000u64 {
+        let line = format!(r#"{{"id":{id},"cmd":"lighting.paint","pad":"{pad}"}}"#);
+        let t = Instant::now();
+        match sup.send(&line) {
+            Ok(()) => ok += 1,
+            Err(_) => err += 1,
+        }
+        assert!(
+            t.elapsed() < Duration::from_millis(200),
+            "send tardó {:?}",
+            t.elapsed()
+        );
+    }
+    assert!(t0.elapsed() < Duration::from_secs(3), "{:?}", t0.elapsed());
+    eprintln!(
+        "flood: {ok} aceptadas, {err} rechazadas en {:?}",
+        t0.elapsed()
+    );
+    assert!(ok * 300 > 64 * 1024, "solo {ok} aceptadas");
+    (ok, err)
+}
+
+fn stuck_core(quit_timeout: Duration) -> (Arc<Supervisor>, Arc<TestHost>, u32) {
+    let mut cfg = config(&[("FAKE_CORE_NO_READ", "1")]);
+    cfg.quit_timeout = quit_timeout;
+    let (sup, host) = start_with(cfg);
+    host.wait_for("state", T, |l| count(l, "state") == 1);
+    let pid = sup.lock().running.as_ref().unwrap().child.id();
+    (sup, host, pid)
+}
+
+#[cfg(unix)]
+fn alive(pid: u32) -> bool {
+    Command::new("kill")
+        .args(["-0", &pid.to_string()])
+        .stderr(Stdio::null())
+        .status()
+        .unwrap()
+        .success()
+}
+#[cfg(not(unix))]
+fn alive(_pid: u32) -> bool {
+    false
+}
+
+#[test]
+fn con_un_nucleo_que_no_lee_send_no_se_bloquea() {
+    let (sup, _host, pid) = stuck_core(Duration::from_secs(1));
+    let (_, err) = flood(&sup);
+    assert!(err > 0, "la cola llena tiene que contestar con error");
+    sup.shutdown(Duration::ZERO);
+    assert!(!alive(pid));
+}
+
+#[test]
+fn con_un_nucleo_que_no_lee_salir_respeta_el_plazo() {
+    let (sup, host, pid) = stuck_core(Duration::from_secs(1));
+    flood(&sup);
+    let t0 = Instant::now();
+    sup.quit();
+    assert!(t0.elapsed() < Duration::from_millis(200), "quit() bloqueó");
+    host.wait_for("salida", T, |l| l.exits == 1);
+    let took = t0.elapsed();
+    assert!(
+        took >= Duration::from_millis(900) && took < Duration::from_secs(2),
+        "{took:?}"
+    );
+    assert!(sup.lock().running.is_none());
+    assert!(!alive(pid), "el núcleo {pid} sigue vivo");
+}
+
+#[test]
+fn con_un_nucleo_que_no_lee_terminar_respeta_la_gracia() {
+    let (sup, _host, pid) = stuck_core(Duration::from_secs(20));
+    flood(&sup);
+    let t0 = Instant::now();
+    sup.shutdown(Duration::from_millis(500));
+    let took = t0.elapsed();
+    assert!(took < Duration::from_millis(1500), "{took:?}");
+    assert!(sup.lock().running.is_none());
+    assert!(!alive(pid), "el núcleo {pid} sigue vivo");
+}
+
+#[test]
+fn con_un_nucleo_que_no_lee_un_segundo_salir_fuerza() {
+    let (sup, host, pid) = stuck_core(Duration::from_secs(20));
+    flood(&sup);
+    sup.quit();
+    thread::sleep(Duration::from_millis(100));
+    assert_eq!(host.log.lock().unwrap().exits, 0);
+    let t0 = Instant::now();
+    sup.quit();
+    assert!(
+        t0.elapsed() < Duration::from_millis(500),
+        "{:?}",
+        t0.elapsed()
+    );
+    assert_eq!(host.log.lock().unwrap().exits, 1);
+    assert!(!alive(pid), "el núcleo {pid} sigue vivo");
+}
+
+#[test]
+fn se_manda_el_valor_comprobado_no_el_texto_de_la_ventana() {
+    // Con claves repetidas, el núcleo podría leer la primera; se manda lo que se comprobó.
+    let line = check_window_line(r#"{"id":5,"cmd":"quit","cmd":"recheck"}"#).unwrap();
+    let v: Value = serde_json::from_str(&line).unwrap();
+    assert_eq!(v, json!({"id":5,"cmd":"recheck"}));
+    assert_eq!(line.matches("cmd").count(), 1);
+    assert!(check_window_line(r#"{"id":5,"cmd":"recheck","cmd":"quit"}"#).is_err());
+    assert!(check_window_line(r#"{"id":5,"id":2000000000,"cmd":"recheck"}"#).is_err());
+}
