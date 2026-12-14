@@ -18,14 +18,19 @@ public final class HidapiDeviceMonitor: Sendable {
     private let openCable: Bool
     private let backend: any HidBackend
     private let interval: Duration
+    private let healthyAfter: Duration
     /// The watch of the latest `events()` stream.
     private let current = Mutex<PollWatch?>(nil)
 
-    /// `openCable: false` (the CLI) only detects the cable.
-    public init(openCable: Bool = false, backend: any HidBackend, interval: Duration = .seconds(2)) {
+    /// `openCable: false` (the CLI) only detects the cable. `healthyAfter`: how long a reopened
+    /// receiver must keep reading before a later read failure counts as a new first one (see
+    /// `PollWatch`).
+    public init(openCable: Bool = false, backend: any HidBackend, interval: Duration = .seconds(2),
+                healthyAfter: Duration = .seconds(10)) {
         self.openCable = openCable
         self.backend = backend
         self.interval = interval
+        self.healthyAfter = healthyAfter
     }
 
     /// Devices already present are reported at once, then arrivals and removals. Ending the
@@ -37,7 +42,8 @@ public final class HidapiDeviceMonitor: Sendable {
     /// closed, and only then does the new watch enumerate and open again.
     public func events() -> AsyncStream<DeviceEvent> {
         let (stream, sink) = AsyncStream.makeStream(of: DeviceEvent.self)
-        let watch = PollWatch(backend: backend, sink: sink, openCable: openCable, interval: interval)
+        let watch = PollWatch(backend: backend, sink: sink, openCable: openCable, interval: interval,
+                              healthyAfter: healthyAfter)
         sink.onTermination = { _ in watch.stop() }
         let previous = current.withLock { current in
             defer { current = watch }
@@ -159,9 +165,11 @@ private final class RunOnce: Sendable {
 ///
 /// A receiver whose read fails while it is still listed (sleep and wake, a USB reset: it can
 /// come back under the same path between two polls) is reported `disconnected` at once and,
-/// if still listed at the next poll, opened again as a new arrival, once. If it dies again
-/// before it has disappeared from the list, it is reported `disconnected` and left alone until
-/// it disappears and comes back, or a new `events()` stream starts.
+/// if still listed at the next poll, opened again as a new arrival, once. If the reopened
+/// receiver dies again within `healthyAfter` of opening, without having disappeared from the
+/// list, it is reported `disconnected` and left alone until it disappears and comes back, or a
+/// new `events()` stream starts (no reopen loop). If it dies after `healthyAfter` (it proved
+/// healthy, e.g. a later sleep and wake), that counts as a first death again.
 ///
 /// `@unchecked Sendable`: everything mutable is only touched on `queue`, where every poll,
 /// every read-failure notice and `stop(then:)` run.
@@ -179,6 +187,7 @@ private final class PollWatch: @unchecked Sendable {
         let transport: OpenedHidapiTransport?
         /// Tells this device's read-failure notice from a later one of the same interface.
         let token: Int
+        let openedAt: ContinuousClock.Instant
     }
 
     private let queue = DispatchQueue(label: "local.tecla.hidapi-monitor")
@@ -186,22 +195,26 @@ private final class PollWatch: @unchecked Sendable {
     private let sink: AsyncStream<DeviceEvent>.Continuation
     private let openCable: Bool
     private let interval: Duration
+    private let healthyAfter: Duration
     /// Known interfaces, in arrival order.
     private var devices: [Device] = []
     /// Interfaces whose receiver died while listed and have not disappeared since.
     private var diedOnce: Set<String> = []
-    /// Interfaces that died twice that way: not opened again until they disappear.
+    /// Interfaces whose reopened receiver died again within `healthyAfter`: not opened again
+    /// until they disappear.
     private var parked: Set<String> = []
     private var nextToken = 0
     private var stopped = false
     /// Closes started by `stop(then:)` that have not finished yet.
     private let closing = DispatchGroup()
 
-    init(backend: any HidBackend, sink: AsyncStream<DeviceEvent>.Continuation, openCable: Bool, interval: Duration) {
+    init(backend: any HidBackend, sink: AsyncStream<DeviceEvent>.Continuation, openCable: Bool, interval: Duration,
+         healthyAfter: Duration) {
         self.backend = backend
         self.sink = sink
         self.openCable = openCable
         self.interval = interval
+        self.healthyAfter = healthyAfter
     }
 
     func start() {
@@ -262,7 +275,8 @@ private final class PollWatch: @unchecked Sendable {
         nextToken += 1
         let token = nextToken
         func add(_ transport: OpenedHidapiTransport?) {
-            devices.append(Device(key: interface.key, info: info, path: interface.path, transport: transport, token: token))
+            devices.append(Device(key: interface.key, info: info, path: interface.path, transport: transport,
+                                  token: token, openedAt: .now))
         }
         let opens = info.kind == .receiver || (openCable && DeviceMatching.isCableControl(info))
         guard opens else {
@@ -302,7 +316,9 @@ private final class PollWatch: @unchecked Sendable {
         guard !stopped, let index = devices.firstIndex(where: { $0.token == token }) else { return }
         let device = devices.remove(at: index)
         sink.yield(.disconnected(device.info))
-        if diedOnce.contains(device.key) {
+        // A reopen that died before proving healthy: no further reopen. Otherwise this is a
+        // first death (again): one reopen at the next poll.
+        if diedOnce.contains(device.key), ContinuousClock.now - device.openedAt < healthyAfter {
             parked.insert(device.key)
         } else {
             diedOnce.insert(device.key)

@@ -42,8 +42,9 @@ private final class EventLog: Sendable {
     func stop() { task.cancel() }
 }
 
-private func monitor(_ backend: FakeHidBackend, openCable: Bool = false) -> HidapiDeviceMonitor {
-    HidapiDeviceMonitor(openCable: openCable, backend: backend, interval: .milliseconds(20))
+private func monitor(_ backend: FakeHidBackend, openCable: Bool = false,
+                     healthyAfter: Duration = .seconds(10)) -> HidapiDeviceMonitor {
+    HidapiDeviceMonitor(openCable: openCable, backend: backend, interval: .milliseconds(20), healthyAfter: healthyAfter)
 }
 
 @Test func hidapiMonitorReportsArrivalOpeningOnlyTheMatchedInterface() async throws {
@@ -369,5 +370,47 @@ private let receiverFrame = frame([0x13, 0x0A, 0x01, 0x00, 0x03, 0x00, 0x57, 0x0
     #expect(log.labels[3] == "gone receiver FF02/2")
     guard case .disconnected(let gone) = log.all[3] else { return }
     #expect(gone.registryID == b.registryID)
+    expectOneOpenPerInterface(backend)
+}
+
+// MARK: - Follow-up 2: a reopen that proved healthy gets its reopen back
+
+/// The receiver dies `deaths` times, each time once the monitor has it open; returns the labels.
+private func receiverDeaths(_ deaths: Int, healthyAfter: Duration) async throws -> (FakeHidBackend, [String]) {
+    let backend = FakeHidBackend()
+    backend.set(HidDeviceEntry.linuxReceiver())
+    let log = EventLog(monitor(backend, healthyAfter: healthyAfter).events())
+    defer { log.stop() }
+    try await hidWaitUntil { log.all.count == 1 }
+    for death in 0..<deaths {
+        guard backend.handles.count > death else { break }  // not reopened: no handle to kill
+        backend.handles[death].script([.fail(after: .zero)])
+        try await hidWaitUntil { log.labels.filter { $0.hasPrefix("gone") }.count == death + 1 }
+        // Give the monitor polls to reopen (or not).
+        let polls = backend.enumerations
+        try await hidWaitUntil { backend.enumerations > polls + 3 }
+    }
+    return (backend, log.labels)
+}
+
+@Test func hidapiMonitorReopenThatDiesTooSoonIsNotReopened() async throws {
+    // healthyAfter far away: the reopened receiver dies "at once".
+    let (backend, labels) = try await receiverDeaths(2, healthyAfter: .seconds(60))
+    #expect(labels == ["connected receiver FF02/2 open", "gone receiver FF02/2",
+                       "connected receiver FF02/2 open", "gone receiver FF02/2"])
+    #expect(backend.opened.count == 2)
+    expectOneOpenPerInterface(backend)
+}
+
+@Test func hidapiMonitorReopenThatProvedHealthyIsReopenedAgain() async throws {
+    // healthyAfter zero: every reopened receiver has already proved healthy when it dies
+    // (a laptop that sleeps and wakes several times a day).
+    let (backend, labels) = try await receiverDeaths(3, healthyAfter: .zero)
+    #expect(labels == ["connected receiver FF02/2 open", "gone receiver FF02/2",
+                       "connected receiver FF02/2 open", "gone receiver FF02/2",
+                       "connected receiver FF02/2 open", "gone receiver FF02/2",
+                       "connected receiver FF02/2 open"])
+    #expect(backend.opened.count == 4)
+    #expect(backend.handles.prefix(3).allSatisfy { $0.closeCount == 1 && $0.violations.isEmpty })
     expectOneOpenPerInterface(backend)
 }
