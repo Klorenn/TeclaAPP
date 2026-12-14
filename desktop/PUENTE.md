@@ -109,6 +109,10 @@ Un aviso del sistema que la carcasa debe mostrar (batería baja, carga completa)
 Cada pedido lleva `id` (entero, creciente) y `cmd`. Siempre recibe un `reply`. Un `cmd`
 desconocido o con datos mal formados recibe `ok:false` y no hace nada.
 
+Los `id` de la ventana van de 1 a 999.999.999. La carcasa también hace pedidos propios (`hello`
+al arrancar el núcleo, `quit` al salir) con `id` desde 1.000.000.000; sus `reply` no se reenvían a
+la ventana. La ventana ignora cualquier `reply` cuyo `id` no esté esperando.
+
 | `cmd` | Datos | Qué hace |
 |---|---|---|
 | `hello` | — | Contesta `{"version":"1.2.0","protocol":1}`; luego manda `strings` y `state`. |
@@ -123,12 +127,20 @@ desconocido o con datos mal formados recibe `ok:false` y no hace nada.
 | `backup.now` | — | Hace una copia ahora. |
 | `recheck` | — | Vuelve a buscar teclados (tras arreglar un permiso). |
 | `keyActivity` | `down`: bool | La ventana tiene (o ya no tiene) una tecla pulsada. Solo se usa para no enviar nada mientras se escribe. |
-| `quit` | — | Termina lo que esté guardando (hasta 15 s) y sale. El `reply` llega justo antes de salir. |
+| `quit` | — | Solo lo manda la carcasa (a la ventana se le rechaza). Termina lo que esté guardando (hasta 15 s) y sale. El `reply` llega justo antes de salir. |
+
+Si la entrada estándar del núcleo se cierra (la carcasa murió o la sesión termina), el núcleo hace
+lo mismo que con `quit`: termina lo que esté guardando y sale. Nunca queda vivo sin carcasa.
 
 ## Lo que hace la carcasa sola (sin el núcleo)
 
 Abrir una carpeta (`backups.folder`), abrir un enlace, arrancar con la sesión, mostrar u ocultar la
 ventana, salir. Al salir manda `quit` y espera a que el núcleo termine.
+
+La carcasa guarda la última línea `strings` y la última `state` y se las da a la ventana cuando esta
+se abre o se recarga. Si el núcleo murió y ya no se va a relanzar, le da además
+`{"type":"core-error","text":"…"}`, que es también lo que manda en el momento en que ocurre. Tras un
+`core-error` la ventana muestra el error y deja de aceptar cambios hasta que llegue un `state` nuevo.
 
 ## Arranque del núcleo
 
