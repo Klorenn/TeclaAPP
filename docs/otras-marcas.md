@@ -7,9 +7,9 @@ Qué hace Tecla hoy con los teclados que no son AULA, qué encontró la investig
 
 ## Razer integrado en Windows y Linux
 
-La beta de escritorio separa los [siete modelos de 2020](../README.es.md#windows-y-linux-beta)
-del listado de teclados reconocidos. Solo se abre la interfaz USB 2 de control cuando coincide
-con la página 1 y uso 2 y es única. Se puede cambiar la iluminación. No se controlan el logo,
+La beta de escritorio separa los [Blade del catálogo](../README.es.md#windows-y-linux-beta)
+del listado de teclados reconocidos. Solo se abre la interfaz de control (página 1, uso 2, una
+sola). Se puede cambiar la iluminación. No se controlan el logo,
 la carga, los ventiladores ni la energía. Falta comprobarlo con equipos físicos.
 El [diseño](superpowers/specs/2026-12-15-tecla-razer-blade-design.md) detalla el protocolo y los límites.
 

@@ -27,13 +27,19 @@ public final class BuiltInKeyboardMonitor: Sendable {
         self.interval = interval
     }
 
+    /// The lighting interface: USB, generic-desktop mouse usage (page 1, usage 2). That is the
+    /// control interface OpenRazer binds (`bInterfaceProtocol == MOUSE`), and it is not the
+    /// typing interface (usage 6). The interface number is not fixed: 2020 Blades use 2, later
+    /// ones do not. Several mouse usages are ambiguous unless exactly one of them is interface 2.
     public static func controlEntry(in entries: [HidDeviceEntry]) -> HidDeviceEntry? {
         let controls = entries.filter {
             $0.vendorID == BladeCatalog.vendorID && BladeCatalog.productIDs.contains($0.productID)
-                && $0.bus == .usb && $0.interfaceNumber == 2 && $0.usagePage == 1 && $0.usage == 2
+                && $0.bus == .usb && $0.usagePage == 1 && $0.usage == 2
                 && !$0.path.isEmpty
         }
-        return controls.count == 1 ? controls.first : nil
+        if controls.count == 1 { return controls[0] }
+        let numbered = controls.filter { $0.interfaceNumber == 2 }
+        return numbered.count == 1 ? numbered[0] : nil
     }
 
     public func recheck() { active.withLock { $0?.requests }?.yield(.retry) }

@@ -2,8 +2,9 @@
 
 `70-tecla.rules` deja que la persona sentada ante el equipo (`TAG+="uaccess"`) abra los nodos
 hidraw de 258a:010c (el teclado por cable) y 3554:fa09 (el receptor 2.4G).
-Para los siete Razer de 2020 del catálogo (1532), la tercera línea identifica el dispositivo
-USB y la cuarta comprueba la interfaz. Solo se concede acceso a la interfaz 2 de control.
+Para cada Razer Blade del catálogo (1532), la tercera línea identifica el dispositivo USB y la
+cuarta comprueba la interfaz. Solo se concede acceso a la interfaz de control (protocolo ratón,
+`bInterfaceProtocol` 02), nunca a la interfaz con la que se escribe.
 No se usa
 `MODE="0666"` ni se necesitan grupos. Lleva el prefijo `70-` porque las reglas con `uaccess` tienen que ir antes
 de `73-seat-late.rules`.

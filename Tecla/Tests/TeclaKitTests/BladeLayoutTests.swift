@@ -7,12 +7,15 @@ private func key(_ label: String, in keys: [BladeKey]) -> BladeKey? { keys.first
 
 @Test func catalogueHasTheSevenModelsOfTheSpec() throws {
     #expect(BladeCatalog.vendorID == 0x1532)
-    #expect(BladeCatalog.models.count == 7)
-    #expect(BladeCatalog.productIDs == [0x0253, 0x0256, 0x0255, 0x0268, 0x0252, 0x0259, 0x026A])
+    #expect(BladeCatalog.models.count == 49)
+    #expect(BladeCatalog.productIDs.isSuperset(of: [0x0253, 0x0256, 0x0255, 0x0268, 0x0252, 0x0259, 0x026A]))
     #expect(Set(BladeCatalog.models.map(\.productID)) == BladeCatalog.productIDs)
-    #expect(BladeCatalog.models.filter(\.perKey).map(\.productID).sorted() == [0x0253, 0x0256])
+    #expect(BladeCatalog.model(productID: 0x0253)?.perKey == true)
+    #expect(BladeCatalog.model(productID: 0x0256)?.perKey == true)
+    #expect(BladeCatalog.model(productID: 0x029F)?.perKey == true)
     #expect(BladeCatalog.model(productID: 0x0268)?.perKey == false)
     #expect(BladeCatalog.model(productID: 0x026A)?.perKey == false)
+    #expect(BladeCatalog.model(productID: 0x027A)?.perKey == false)
     #expect(BladeCatalog.model(productID: 0x0254) == nil)
     #expect(BladeCatalog.model(productID: 0x0F00) == nil)
 
@@ -40,12 +43,20 @@ private func key(_ label: String, in keys: [BladeKey]) -> BladeKey? { keys.first
         0x026A: "Razer Book 13 (2020)",
     ]
     for model in BladeCatalog.models {
-        #expect(Localization.withLanguage(.es) { model.displayName } == spanish[model.productID])
-        #expect(Localization.withLanguage(.en) { model.displayName } == english[model.productID])
-        for language in [AppLanguage.pt, .zhHans, .ja] {
-            let name = Localization.withLanguage(language) { model.displayName }
-            #expect(name.hasPrefix("Razer "), "\(language) \(name)")
-            if spanish[model.productID]?.contains("de 2020") == true { #expect(name != spanish[model.productID], "\(language)") }
+        let name = Localization.withLanguage(.es) { model.displayName }
+        #expect(name.hasPrefix("Razer "))
+        if let expected = spanish[model.productID] {
+            #expect(name == expected)
+            #expect(Localization.withLanguage(.en) { model.displayName } == english[model.productID])
+            for language in [AppLanguage.pt, .zhHans, .ja] {
+                let translated = Localization.withLanguage(language) { model.displayName }
+                #expect(translated.hasPrefix("Razer "), "\(language) \(translated)")
+                if expected.contains("de 2020") { #expect(translated != expected, "\(language)") }
+            }
+        } else {
+            for language in [AppLanguage.en, .pt, .zhHans, .ja] {
+                #expect(Localization.withLanguage(language) { model.displayName } == name)
+            }
         }
     }
 }

@@ -4,9 +4,9 @@ import Testing
 
 @Suite(.timeLimit(.minutes(1)))
 struct BuiltInKeyboardMonitorTests {
-    private func entry(_ interface: Int, pid: Int = 0x0253, bus: HidBus = .usb) -> HidDeviceEntry {
+    private func entry(_ interface: Int, pid: Int = 0x0253, bus: HidBus = .usb, usage: Int? = nil) -> HidDeviceEntry {
         HidDeviceEntry(path: "hid\(interface)", vendorID: 0x1532, productID: pid,
-                       usagePage: 1, usage: interface == 2 ? 2 : 6, product: "Keyboard",
+                       usagePage: 1, usage: usage ?? (interface == 2 ? 2 : 6), product: "Keyboard",
                        interfaceNumber: interface, bus: bus)
     }
 
@@ -27,6 +27,19 @@ struct BuiltInKeyboardMonitorTests {
         guard case .gone = await iter.next() else { Issue.record("expected removal"); return }
         #expect(backend.handles.first?.closeCount == 1)
         #expect(backend.violations.isEmpty)
+    }
+
+    @Test func laterBladeUsesTheMouseInterfaceWhateverItsNumber() async {
+        let backend = FakeHidBackend()
+        backend.set([
+            entry(0, pid: 0x029F),
+            entry(1, pid: 0x029F),
+            entry(3, pid: 0x029F, usage: 2),
+        ])
+        var iter = BuiltInKeyboardMonitor(backend: backend).events().makeAsyncIterator()
+        guard case .found(let model, _) = await iter.next() else { Issue.record("missing Blade 16"); return }
+        #expect(model.productID == 0x029F)
+        #expect(backend.opened == ["hid3"])
     }
 
     @Test func missingAmbiguousOrNonUSB() async {
@@ -80,6 +93,8 @@ struct BuiltInKeyboardMonitorTests {
         let rule = try String(contentsOf: url, encoding: .utf8)
         #expect(rule == LinuxUdevRule.text)
         #expect(rule.contains("0252|0253|0255|0256|0259|0268|026a"))
-        #expect(rule.contains(#"ATTRS{bInterfaceNumber}=="02", TAG+="uaccess""#))
+        #expect(rule.contains("0205|") && rule.contains("|029f|") && rule.contains("|02e1"))
+        #expect(rule.contains(#"ATTRS{bInterfaceProtocol}=="02", TAG+="uaccess""#))
+        #expect(!rule.contains("bInterfaceNumber"))
     }
 }

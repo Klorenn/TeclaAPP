@@ -39,9 +39,12 @@ La versión de escritorio admite batería, luces, colores por tecla y copias del
 Faltan la reasignación de teclas, las macros y la restauración de copias. **Aún no se ha probado
 con teclados físicos en estos sistemas.** El resto de esta guía describe la app de Mac.
 
-En estos modelos de 2020, Tecla detecta el teclado integrado y te permite elegir entre él y el
-AULA. **Solo se pueden configurar las luces.** Cierra Synapse antes de empezar. Tecla puede leer
-el brillo, pero el teclado no permite copiar el efecto y los colores anteriores.
+En Linux y Windows, Tecla detecta el teclado integrado de los portátiles Razer Blade que OpenRazer
+ya trata como teclado del equipo (de 2016 a 2026, no solo los de 2020) y te permite elegirlo junto
+al AULA. **Solo se pueden configurar las luces.** La interfaz que se abre es la de control, nunca
+la de escritura. Cierra Synapse antes de empezar. Tecla puede leer el brillo, pero el teclado no
+permite copiar el efecto y los colores anteriores. El mapa de teclas de los modelos por tecla sigue
+siendo el aproximado de 2020.
 
 | Modelo | ID USB | Iluminación |
 |---|---|---|

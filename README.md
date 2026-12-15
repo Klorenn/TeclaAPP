@@ -39,9 +39,11 @@ The desktop beta supports battery, lighting, per-key colors and backups on the A
 Key remapping, macros and backup restoration are unavailable. **No physical keyboard has been
 tested on either platform yet.** The rest of this README describes the Mac app.
 
-On these 2020 laptops, Tecla detects the built-in keyboard and lets you choose it alongside
-an AULA. **Lighting only.** Close Synapse first. Tecla can read back brightness, but cannot
-back up the previous effect or colors.
+On Linux and Windows, Tecla detects the built-in keyboard of the Razer Blade laptops OpenRazer
+already drives (2016 through 2026, not only the 2020 ones) and lets you choose it alongside an
+AULA. **Lighting only.** It opens the control interface, never the one you type on. Close Synapse
+first. Tecla can read back brightness, but cannot back up the previous effect or colors. The
+per-key map is still the approximate 2020 layout.
 
 | Model | USB ID | Lighting |
 |---|---|---|

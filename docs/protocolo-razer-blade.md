@@ -10,7 +10,8 @@ en las fuentes de las decisiones que aún hay que comprobar.
 El [catálogo de OpenRazer](https://github.com/openrazer/openrazer/blob/master/daemon/openrazer_daemon/hardware/keyboards.py)
 y la [detección en OpenRGB](https://gitlab.com/CalcProgrammer1/OpenRGB/-/tree/master/Controllers/RazerController)
 sirven de referencia para los identificadores y la interfaz. Solo se admite el fabricante USB
-`1532`, productos `0252 0253 0255 0256 0259 0268 026A`, interfaz 2, página 1 y uso 2.
+`1532` y los productos de `BladeCatalog` (los Blade que OpenRazer trata como teclado del portátil).
+La interfaz de control es la de uso ratón (página 1, uso 2), no un número de interfaz fijo.
 No se abre ninguna interfaz de escritura de texto.
 
 El [formato de OpenRazer](https://github.com/openrazer/openrazer/blob/master/driver/razercommon.h)
