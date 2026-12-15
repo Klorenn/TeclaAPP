@@ -494,13 +494,18 @@ private func receiverDeaths(_ deaths: Int, healthyAfter: Duration) async throws 
     defer { log.stop() }
     try await hidWaitUntil { log.all.count == 1 }
     guard case .connected(_, .cable(let cable)?) = log.all[0] else { Issue.record("no cable"); return }
-    backend.handles[0].state.withLock { $0.sendFeatureDelay = .milliseconds(300) }
+    // Hold the fake write until we have actually observed four monitor polls.
+    let release = DispatchSemaphore(value: 0)
+    backend.handles[0].state.withLock { $0.sendFeatureGate = release }
     let call = Task { try await cable.setFeature(CableRequest.identity.bytes) }
-    try await hidWaitUntil { backend.handles[0].features.count == 1 }
-    backend.state.withLock { $0.presence = ["cable", "receiver"] }
-    let checks = backend.state.withLock { $0.presenceCalls }
-    try await hidWaitUntil { backend.state.withLock { $0.presenceCalls } > checks + 3 }
-    #expect(backend.enumerations == 1)                // the call is in flight: not now
+    do {
+        defer { release.signal() }
+        try await hidWaitUntil { backend.handles[0].features.count == 1 }
+        backend.state.withLock { $0.presence = ["cable", "receiver"] }
+        let checks = backend.state.withLock { $0.presenceCalls }
+        try await hidWaitUntil { backend.state.withLock { $0.presenceCalls } > checks + 3 }
+        #expect(backend.enumerations == 1)
+    }
     try await call.value
     try await hidWaitUntil { backend.enumerations == 2 }  // then once
 }

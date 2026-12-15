@@ -29,6 +29,7 @@ final class FakeHidHandle: HidHandle, Sendable {
         var featureReplies: [[UInt8]] = []
         var featureError: IOKitError?
         var writeError: IOKitError?
+        var sendFeatureGate: DispatchSemaphore?
         var sendFeatureDelay: Duration = .zero
         /// `close()` takes this long (the old handle of a path is still closing).
         var closeDelay: Duration = .zero
@@ -76,10 +77,11 @@ final class FakeHidHandle: HidHandle, Sendable {
     func sendFeature(_ bytes: [UInt8]) throws {
         enter(write: true)
         defer { leave(write: true) }
-        let (delay, error) = state.withLock { state in
+        let (delay, error, gate) = state.withLock { state in
             state.features.append(bytes)
-            return (state.sendFeatureDelay, state.featureError)
+            return (state.sendFeatureDelay, state.featureError, state.sendFeatureGate)
         }
+        if let gate, gate.wait(timeout: .now() + 5) == .timedOut { throw HidWaitTimedOut() }
         if delay > .zero { Thread.sleep(forTimeInterval: Double(delay.components.seconds) + Double(delay.components.attoseconds) / 1e18) }
         if let error { throw error }
     }

@@ -134,14 +134,17 @@ private func allZero(_ bytes: [UInt8], _ range: Range<Int>) -> Bool { bytes[rang
 /// The 3 s limit on a blocking IOKit call: the caller gets `.noResponse` and the call is left behind.
 @Test func blockingCallTimesOut() async throws {
     let queue = DispatchQueue(label: "test.blocking")
-    let start = ContinuousClock.now
+    // The timeout must return while the work is still blocked. The five-second
+    // fallback releases the queue even if the timeout mechanism breaks.
+    let release = DispatchSemaphore(value: 0)
     await #expect(throws: CableError.noResponse) {
         try await BlockingCall.run(on: queue, timeout: .milliseconds(100)) {
-            Thread.sleep(forTimeInterval: 1)
+            if release.wait(timeout: .now() + 5) == .timedOut { Issue.record("timeout did not release caller") }
             return 1
         }
     }
-    #expect(ContinuousClock.now - start < .milliseconds(900))
+    release.signal()
+    await withCheckedContinuation { done in queue.async { done.resume() } }
     let value = try await BlockingCall.run(on: DispatchQueue(label: "test.blocking.2"), timeout: .seconds(2)) { 7 }
     #expect(value == 7)
     await #expect(throws: CableError.disconnected) {
