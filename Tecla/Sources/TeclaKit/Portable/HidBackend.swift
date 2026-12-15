@@ -14,9 +14,11 @@ public struct HidDeviceEntry: Sendable, Equatable {
     public let product: String
     /// The USB interface number, or -1 when hidapi does not know it.
     public let interfaceNumber: Int
+    /// hidapi's `bus_type`.
+    public let bus: HidBus
 
     public init(path: String, vendorID: Int, productID: Int, usagePage: Int, usage: Int, product: String,
-                interfaceNumber: Int) {
+                interfaceNumber: Int, bus: HidBus = .unknown) {
         self.path = path
         self.vendorID = vendorID
         self.productID = productID
@@ -24,13 +26,26 @@ public struct HidDeviceEntry: Sendable, Equatable {
         self.usage = usage
         self.product = product
         self.interfaceNumber = interfaceNumber
+        self.bus = bus
     }
+}
+
+/// How a HID device is connected, as hidapi says (`hid_bus_type`); `unknown` when it does not
+/// know, or for a virtual device.
+public enum HidBus: Sendable, Equatable {
+    case usb, bluetooth, i2c, spi, unknown
 }
 
 /// hidapi's device list and `hid_open_path`.
 public protocol HidBackend: Sendable {
-    /// Every HID entry present now. Opens nothing.
+    /// The entries of the receiver and the cable present now (the VID:PID pairs of
+    /// `DeviceMatching.criteria`), and nothing else: what the monitor needs. Opens nothing.
     func enumerate() throws -> [HidDeviceEntry]
+    /// Every other HID entry present now (any VID:PID but those of `enumerate()`), for the
+    /// keyboards Tecla only recognises (`HidapiRecognizedKeyboardsFeed`). Never opens a device for
+    /// use; on Windows each HID interface is looked at as `hid_enumerate` does (see
+    /// `HidapiBackend.enumerateOthers`), the receiver's and the cable's only for their VID:PID.
+    func enumerateOthers() throws -> [HidDeviceEntry]
     /// Opens `path` for reading and writing, never exclusively. Fails with
     /// `IOKitError.notPermitted` when the system denies access (Linux: no udev rule).
     func open(path: String) throws -> any HidHandle

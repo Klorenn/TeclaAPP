@@ -54,6 +54,40 @@ void tecla_hid_free(void *pointer)
 	free(pointer);
 }
 
+/* Tecla's addition: what hid_enumerate(0, 0) builds for one HID interface `path` of
+   tecla_hid_interface_list (windows/hid.c, hid_enumerate's loop), one interface per call so the
+   caller can let other hidapi calls in between: open_device(path, FALSE) (no access rights,
+   shared), HidD_GetAttributes, and, unless its VID:PID is one of the `skip_count` pairs in `skip`
+   (vid, pid, vid, pid…), hid_internal_get_device_info (attributes, preparsed data, bus type from
+   the configuration manager, and the device's strings); then CloseHandle. Returns a one-entry
+   list to free with hid_free_enumeration, or NULL (skipped, gone, or failed). Does not touch
+   hidapi's global error string. */
+struct hid_device_info *tecla_hid_device_info(const wchar_t *path, const unsigned short *skip, int skip_count)
+{
+	struct hid_device_info *info = NULL;
+	HIDD_ATTRIBUTES attrib;
+	HANDLE device_handle;
+	int i;
+
+	if (!hidapi_initialized)
+		return NULL;
+	device_handle = open_device(path, FALSE);
+	if (device_handle == INVALID_HANDLE_VALUE)
+		return NULL;
+	attrib.Size = sizeof(HIDD_ATTRIBUTES);
+	if (HidD_GetAttributes(device_handle, &attrib)) {
+		int skipped = 0;
+		for (i = 0; i < skip_count; i++) {
+			if (attrib.VendorID == skip[2 * i] && attrib.ProductID == skip[2 * i + 1])
+				skipped = 1;
+		}
+		if (!skipped)
+			info = hid_internal_get_device_info(path, device_handle);
+	}
+	CloseHandle(device_handle);
+	return info;
+}
+
 /* Tecla's addition: call before hid_close after a failed hid_write. hid_write gives up after
    write_timeout_ms with WriteFile still pending on dev->write_ol, and hid_close's CancelIo only
    cancels I/O started by the calling thread (hid_write may have run on another thread), then

@@ -135,7 +135,8 @@ final class FakeHidHandle: HidHandle, Sendable {
     }
 }
 
-/// A scripted hidapi: the entries `enumerate()` returns and what `open(path:)` gives per path.
+/// A scripted hidapi: the entries `enumerate()` and `enumerateOthers()` return and what
+/// `open(path:)` gives per path.
 final class FakeHidBackend: HidBackend, Sendable {
     struct State {
         var entries: [HidDeviceEntry] = []
@@ -149,6 +150,9 @@ final class FakeHidBackend: HidBackend, Sendable {
         /// What `presence()` returns (`nil`: not available, as on Linux).
         var presence: [String]?
         var presenceCalls = 0
+        /// What `enumerateOthers()` returns, and how many times it was called.
+        var others: [HidDeviceEntry] = []
+        var otherListings = 0
         /// An open of a path whose previous handle is still open.
         var violations: [String] = []
     }
@@ -159,6 +163,8 @@ final class FakeHidBackend: HidBackend, Sendable {
     var handles: [FakeHidHandle] { state.withLock { $0.handles } }
     var enumerations: Int { state.withLock { $0.enumerations } }
     var violations: [String] { state.withLock { $0.violations } }
+    var otherListings: Int { state.withLock { $0.otherListings } }
+    var presenceCalls: Int { state.withLock { $0.presenceCalls } }
 
     /// Paths of the handles still open.
     var openPaths: [String] {
@@ -166,12 +172,20 @@ final class FakeHidBackend: HidBackend, Sendable {
     }
 
     func set(_ entries: [HidDeviceEntry]) { state.withLock { $0.entries = entries } }
+    func setOthers(_ entries: [HidDeviceEntry]) { state.withLock { $0.others = entries } }
 
     func enumerate() throws -> [HidDeviceEntry] {
         try state.withLock { state in
             state.enumerations += 1
             if state.enumerateFails { throw IOKitError.hidIOFailed }
             return state.entries
+        }
+    }
+
+    func enumerateOthers() throws -> [HidDeviceEntry] {
+        state.withLock { state in
+            state.otherListings += 1
+            return state.others
         }
     }
 
