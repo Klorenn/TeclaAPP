@@ -1,0 +1,86 @@
+name: Publicar Tecla 1.2.0-beta.2
+on:
+  push:
+    branches: ['ci/tecla-1.2.0-beta.2']
+permissions:
+  actions: read
+  contents: write
+concurrency: tecla-1-2-0-beta-2
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: Klorenn/TeclaAPP
+      TAG: v1.2.0-beta.2
+      BUILD: "49624774138"
+      TARGET: 777acf0a96fd742d49f034509b26c2aeae34fc39
+    steps:
+      - name: Comprobar el origen de los cuatro paquetes
+        shell: bash
+        run: |
+          set -euo pipefail
+          for i in {1..90}; do
+            gh api "repos/$GH_REPO/actions/runs/$BUILD" > run.json
+            if jq -e '.status == "completed"' run.json >/dev/null; then break; fi
+            sleep 20
+          done
+          jq -e --arg sha "$TARGET" '.head_sha == $sha and .conclusion == "success" and .path == ".github/workflows/desktop.yml"' run.json
+          gh api "repos/$GH_REPO/actions/runs/$BUILD/jobs" | jq -e '([.jobs[] | select(.conclusion == "success") | .name] | sort) == ["app-linux","app-windows","linux","windows"]'
+          gh run download "$BUILD" -n tecla-linux-beta -D linux
+          gh run download "$BUILD" -n tecla-windows-beta -D windows
+          mkdir dist
+          cp linux/Tecla_1.2.0_amd64.deb linux/Tecla-1.2.0-1.x86_64.rpm linux/Tecla_1.2.0_amd64.AppImage dist/
+          cp windows/*-setup.exe dist/Tecla_1.2.0_x64-setup.exe
+          cd dist
+          for f in *; do test -s "$f"; done
+          file *
+          sha256sum * | tee SHA256SUMS.txt
+      - name: Publicar la beta sin cambiar la versión estable
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat > notes.md <<'NOTES'
+          ## Tecla para Linux y Windows · 64 bits
+
+          Elige **un solo archivo** para tu sistema. Los archivos «Source code» son para desarrollo.
+
+          | Sistema | Descarga | Instalación |
+          | --- | --- | --- |
+          | Ubuntu y Debian | [Paquete DEB](https://github.com/Klorenn/TeclaAPP/releases/download/v1.2.0-beta.2/Tecla_1.2.0_amd64.deb) | Abre el archivo con el instalador de paquetes. |
+          | Fedora | [Paquete RPM](https://github.com/Klorenn/TeclaAPP/releases/download/v1.2.0-beta.2/Tecla-1.2.0-1.x86_64.rpm) | Abre el archivo con el gestor de software. |
+          | Otras distribuciones Linux | [AppImage](https://github.com/Klorenn/TeclaAPP/releases/download/v1.2.0-beta.2/Tecla_1.2.0_amd64.AppImage) | Dale permiso de ejecución y ábrelo. Para acceder al teclado, sigue la [guía de permisos](https://github.com/Klorenn/TeclaAPP/blob/v1.2.0-beta.2/desktop/linux/README.md). |
+          | Windows | [Instalador EXE](https://github.com/Klorenn/TeclaAPP/releases/download/v1.2.0-beta.2/Tecla_1.2.0_x64-setup.exe) | Ejecuta el instalador para tu usuario. |
+
+          Los paquetes son **beta sin firma**. Windows puede mostrar un aviso de SmartScreen. Puedes comprobar las descargas con [SHA256SUMS.txt](https://github.com/Klorenn/TeclaAPP/releases/download/v1.2.0-beta.2/SHA256SUMS.txt).
+
+          Quien instaló la beta.1 tiene que instalar esta: el paquete anterior solo reconocía siete Blade de 2020.
+
+          ## Qué puedes probar
+
+          - Batería, iluminación y colores por tecla en el AULA F99 Pro.
+          - Selección entre el AULA y el teclado integrado de los portátiles Razer Blade que OpenRazer ya trata como teclado del equipo, de 2016 a 2026. No hace falta que sea uno de los siete de 2020.
+          - Iluminación por tecla donde ese controlador expone una matriz. El mapa físico sigue siendo el aproximado de 2020.
+          - Interfaz en español, inglés, portugués, chino simplificado y japonés.
+
+          **Antes de guardar** ten en cuenta que el Razer permite cambiar las luces sin leer el efecto anterior. Tecla no puede hacer una copia de esas luces. Cierra Synapse si sobrescribe los cambios.
+
+          ## Alcance de las pruebas
+
+          Se comprobó la instalación del DEB en Ubuntu, del RPM en Fedora y del EXE en Windows. Se verificó el contenido del AppImage. Las pruebas de arranque y edición usaron teclados simulados. Falta validar el uso con teclados físicos en estos sistemas.
+
+          Puedes [probar la demostración sin conectar un teclado](https://github.com/Klorenn/TeclaAPP/blob/v1.2.0-beta.2/desktop/README.md#probar-sin-conectar-un-teclado). Si encuentras un problema, [abre una incidencia](https://github.com/Klorenn/TeclaAPP/issues/new) con tu versión del sistema, el modelo y los pasos para reproducirlo. Revisa el diagnóstico antes de compartirlo.
+
+          Esta beta no incluye una actualización de macOS. [Descargar la versión estable para Mac](https://github.com/Klorenn/TeclaAPP/releases/latest).
+          NOTES
+          gh release create "$TAG" --target "$TARGET" --prerelease --latest=false --title "Tecla 1.2.0-beta.2 · Linux y Windows" --notes-file notes.md dist/*
+      - name: Verificar los archivos publicados
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh release view "$TAG" --json isDraft,isPrerelease,assets,url --jq '{draft:.isDraft,beta:.isPrerelease,files:[.assets[].name],url:.url}' | tee release.json
+          jq -e '.draft == false and .beta == true and (.files | length) == 5' release.json
+          gh release download "$TAG" --dir check
+          cmp dist/SHA256SUMS.txt check/SHA256SUMS.txt
+          cd check && sha256sum --check SHA256SUMS.txt
