@@ -34,6 +34,14 @@ public protocol HidBackend: Sendable {
     /// Opens `path` for reading and writing, never exclusively. Fails with
     /// `IOKitError.notPermitted` when the system denies access (Linux: no udev rule).
     func open(path: String) throws -> any HidHandle
+    /// The paths of the receivers and cables present now, sorted, read without sending anything
+    /// to any device; `nil` where `enumerate()` itself sends nothing (Linux) or the snapshot is
+    /// not available. The monitor enumerates only when it changes.
+    func presence() -> [String]?
+}
+
+extension HidBackend {
+    public func presence() -> [String]? { nil }
 }
 
 /// One open hidapi device. Every buffer has the report ID first, in both directions.

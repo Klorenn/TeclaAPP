@@ -3,10 +3,10 @@ import Foundation
 /// Where Tecla keeps its files (backups, battery history, keymap references, status file).
 public enum AppDirectories {
     /// The systems Tecla runs on, each with its own place for app data.
-    enum Platform {
+    public enum Platform: Sendable, Equatable {
         case macOS, linux, windows
 
-        static var current: Platform {
+        public static var current: Platform {
             #if os(Windows)
             .windows
             #elseif canImport(Darwin)

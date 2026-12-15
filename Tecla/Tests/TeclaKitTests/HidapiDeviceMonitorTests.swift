@@ -225,7 +225,7 @@ private func windowsReceiver(_ instance: String) -> [HidDeviceEntry] {
     #expect(HidapiDeviceMonitor.listMatching(backend: backend).isEmpty)
 }
 
-#if canImport(CHidapi)
+#if canImport(CHidapi) && !canImport(Darwin)
 /// The real hidapi: it links and enumerates without crashing (no HID devices in CI's Docker,
 /// so the list may be empty). Opens nothing.
 @Test func hidapiBackendEnumerates() throws {
@@ -413,4 +413,169 @@ private func receiverDeaths(_ deaths: Int, healthyAfter: Duration) async throws 
     #expect(backend.opened.count == 4)
     #expect(backend.handles.prefix(3).allSatisfy { $0.closeCount == 1 && $0.violations.isEmpty })
     expectOneOpenPerInterface(backend)
+}
+
+// MARK: - Fix round 1: dead cable, a path taken over, presence gate
+
+@Test func hidapiMonitorDeadCableIsDisconnectedAndReopenedOnce() async throws {
+    let backend = FakeHidBackend()
+    backend.set(HidDeviceEntry.linuxCable())
+    let log = EventLog(monitor(backend, openCable: true).events())
+    defer { log.stop() }
+    try await hidWaitUntil { log.all.count == 1 }
+    guard case .connected(_, .cable(let cable)?) = log.all[0] else { Issue.record("no cable"); return }
+    let first = backend.handles[0]
+    first.state.withLock { $0.featureError = .hidIOFailed }
+    await #expect(throws: IOKitError.hidIOFailed) { try await cable.getFeature() }
+    let polls = backend.enumerations
+    try await hidWaitUntil { backend.enumerations > polls + 2 }
+    #expect(log.all.count == 1)                       // one failure: nothing
+    await #expect(throws: IOKitError.hidIOFailed) { try await cable.getFeature() }
+    try await hidWaitUntil { log.all.count >= 2 }
+    #expect(log.labels[1] == "gone cable FF00/1")
+    #expect(first.closeCount == 1 && first.violations.isEmpty)
+    try await hidWaitUntil { log.all.count == 3 }     // still listed: reopened once
+    #expect(log.labels[2] == "connected cable FF00/1 open")
+    #expect(backend.opened == ["/dev/hidraw5", "/dev/hidraw5"])
+    // The reopened cable dies at once: left alone (`healthyAfter`).
+    guard case .connected(_, .cable(let again)?) = log.all[2] else { Issue.record("no cable"); return }
+    backend.handles[1].state.withLock { $0.featureError = .hidIOFailed }
+    await #expect(throws: IOKitError.hidIOFailed) { try await again.getFeature() }
+    await #expect(throws: IOKitError.hidIOFailed) { try await again.getFeature() }
+    try await hidWaitUntil { log.all.count == 4 }
+    let later = backend.enumerations
+    try await hidWaitUntil { backend.enumerations > later + 3 }
+    #expect(log.labels.count == 4 && log.labels[3] == "gone cable FF00/1")
+    #expect(backend.opened.count == 2)
+    expectOneOpenPerInterface(backend)
+}
+
+@Test func hidapiMonitorAnotherDeviceTakingOverThePath() async throws {
+    let backend = FakeHidBackend()
+    backend.set(HidDeviceEntry.linuxCable("/dev/hidraw5"))
+    let log = EventLog(monitor(backend, openCable: true).events())
+    defer { log.stop() }
+    try await hidWaitUntil { log.all.count == 1 }
+    let cable = backend.handles[0]
+    // Within one poll the cable leaves and the receiver gets its hidraw node.
+    backend.set(HidDeviceEntry.linuxReceiver("/dev/hidraw5"))
+    try await hidWaitUntil { log.all.count == 3 }
+    #expect(log.labels == ["connected cable FF00/1 open", "gone cable FF00/1", "connected receiver FF02/2 open"])
+    #expect(cable.closeCount == 1)
+    #expect(backend.opened == ["/dev/hidraw5", "/dev/hidraw5"])
+    expectOneOpenPerInterface(backend)  // the cable's handle was closed before the path was opened again
+}
+
+@Test func hidapiMonitorEnumeratesOnlyWhenPresenceChanges() async throws {
+    let backend = FakeHidBackend()
+    backend.set(HidDeviceEntry.linuxReceiver())
+    backend.state.withLock { $0.presence = ["a"] }
+    let log = EventLog(monitor(backend).events())
+    defer { log.stop() }
+    try await hidWaitUntil { log.all.count == 1 }
+    #expect(backend.enumerations == 1)
+    let checks = backend.state.withLock { $0.presenceCalls }
+    try await hidWaitUntil { backend.state.withLock { $0.presenceCalls } > checks + 5 }
+    #expect(backend.enumerations == 1)                // no change: no enumeration
+    backend.set([])
+    backend.state.withLock { $0.presence = [] }
+    try await hidWaitUntil { log.all.count == 2 }
+    #expect(log.labels[1] == "gone receiver FF02/2")
+    let after = backend.state.withLock { $0.presenceCalls }
+    try await hidWaitUntil { backend.state.withLock { $0.presenceCalls } > after + 5 }
+    #expect(backend.enumerations == 2)                // one change: one enumeration
+}
+
+@Test func hidapiMonitorDoesNotEnumerateDuringACableCall() async throws {
+    let backend = FakeHidBackend()
+    backend.set(HidDeviceEntry.linuxCable())
+    backend.state.withLock { $0.presence = ["cable"] }
+    let log = EventLog(monitor(backend, openCable: true).events())
+    defer { log.stop() }
+    try await hidWaitUntil { log.all.count == 1 }
+    guard case .connected(_, .cable(let cable)?) = log.all[0] else { Issue.record("no cable"); return }
+    backend.handles[0].state.withLock { $0.sendFeatureDelay = .milliseconds(300) }
+    let call = Task { try await cable.setFeature(CableRequest.identity.bytes) }
+    try await hidWaitUntil { backend.handles[0].features.count == 1 }
+    backend.state.withLock { $0.presence = ["cable", "receiver"] }
+    let checks = backend.state.withLock { $0.presenceCalls }
+    try await hidWaitUntil { backend.state.withLock { $0.presenceCalls } > checks + 3 }
+    #expect(backend.enumerations == 1)                // the call is in flight: not now
+    try await call.value
+    try await hidWaitUntil { backend.enumerations == 2 }  // then once
+}
+
+// MARK: - Fix round 2: the presence gate never swallows an owed open
+
+@Test func hidapiPresenceGateReceiverDeathReopensOnce() async throws {
+    let backend = FakeHidBackend()
+    backend.set(HidDeviceEntry.linuxReceiver())
+    backend.state.withLock { $0.presence = ["receiver"] }  // never changes: same instance path
+    let log = EventLog(monitor(backend).events())
+    defer { log.stop() }
+    try await hidWaitUntil { log.all.count == 1 }
+    backend.handles[0].script([.fail(after: .zero)])
+    try await hidWaitUntil { log.all.count == 3 }
+    #expect(log.labels == ["connected receiver FF02/2 open", "gone receiver FF02/2", "connected receiver FF02/2 open"])
+    #expect(backend.opened.count == 2 && backend.enumerations == 2)
+    // Parked after a second early death: no enumeration on every poll.
+    backend.handles[1].script([.fail(after: .zero)])
+    try await hidWaitUntil { log.all.count == 4 }
+    let enumerations = backend.enumerations
+    let checks = backend.state.withLock { $0.presenceCalls }
+    try await hidWaitUntil { backend.state.withLock { $0.presenceCalls } > checks + 5 }
+    #expect(backend.enumerations == enumerations)
+    #expect(backend.opened.count == 2)
+}
+
+@Test func hidapiPresenceGateCableDoubleFailureReopensOnce() async throws {
+    let backend = FakeHidBackend()
+    backend.set(HidDeviceEntry.linuxCable())
+    backend.state.withLock { $0.presence = ["cable"] }
+    let log = EventLog(monitor(backend, openCable: true).events())
+    defer { log.stop() }
+    try await hidWaitUntil { log.all.count == 1 }
+    guard case .connected(_, .cable(let cable)?) = log.all[0] else { Issue.record("no cable"); return }
+    backend.handles[0].state.withLock { $0.featureError = .hidIOFailed }
+    await #expect(throws: IOKitError.hidIOFailed) { try await cable.getFeature() }
+    await #expect(throws: IOKitError.hidIOFailed) { try await cable.getFeature() }
+    try await hidWaitUntil { log.all.count == 3 }
+    #expect(log.labels == ["connected cable FF00/1 open", "gone cable FF00/1", "connected cable FF00/1 open"])
+    #expect(backend.opened.count == 2)
+}
+
+@Test func hidapiPresenceGateRetriesAPathStillClosing() async throws {
+    let backend = FakeHidBackend()
+    backend.set(HidDeviceEntry.linuxCable("/dev/hidraw5"))
+    backend.state.withLock { $0.presence = ["a"] }
+    let log = EventLog(monitor(backend, openCable: true).events())
+    defer { log.stop() }
+    try await hidWaitUntil { log.all.count == 1 }
+    backend.handles[0].state.withLock { $0.closeDelay = .milliseconds(200) }  // the old handle closes slowly
+    // The receiver takes over the node; presence changes once, then stays.
+    backend.set(HidDeviceEntry.linuxReceiver("/dev/hidraw5"))
+    backend.state.withLock { $0.presence = ["b"] }
+    try await hidWaitUntil { log.all.count == 3 }
+    #expect(log.labels == ["connected cable FF00/1 open", "gone cable FF00/1", "connected receiver FF02/2 open"])
+    #expect(backend.enumerations >= 3)  // enumerated again although presence stayed ["b"]
+    expectOneOpenPerInterface(backend)
+}
+
+@Test func hidapiPresenceGateEnumeratesAnywayAfterFiveBusyPolls() async throws {
+    let backend = FakeHidBackend()
+    backend.set(HidDeviceEntry.linuxCable())
+    backend.state.withLock { $0.presence = ["cable"] }
+    let log = EventLog(monitor(backend, openCable: true).events())
+    defer { log.stop() }
+    try await hidWaitUntil { log.all.count == 1 }
+    guard case .connected(_, .cable(let cable)?) = log.all[0] else { Issue.record("no cable"); return }
+    backend.handles[0].state.withLock { $0.sendFeatureDelay = .seconds(2) }  // a call that hangs
+    let call = Task { try? await cable.setFeature(CableRequest.identity.bytes) }
+    try await hidWaitUntil { backend.handles[0].features.count == 1 }
+    backend.state.withLock { $0.presence = ["cable", "receiver"] }
+    let checks = backend.state.withLock { $0.presenceCalls }
+    try await hidWaitUntil { backend.enumerations == 2 }
+    #expect(backend.handles[0].state.withLock { $0.activeCalls } == 1)  // the call still hangs
+    #expect(backend.state.withLock { $0.presenceCalls } >= checks + 6)  // after five skipped polls
+    _ = await call.value
 }

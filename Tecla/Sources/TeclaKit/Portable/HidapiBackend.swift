@@ -1,4 +1,4 @@
-#if canImport(CHidapi)
+#if canImport(CHidapi) && !canImport(Darwin)
 import CHidapi
 import Foundation
 import Synchronization
@@ -67,6 +67,38 @@ public final class HidapiBackend: HidBackend {
         return HidapiHandle(device)
     }
 
+    /// Windows: the paths of the receivers and cables among the HID device interfaces present,
+    /// from the configuration manager only (`tecla_hid_interface_list` in hidapi_shim.c), which
+    /// sends nothing to the devices; `hid_enumerate` there opens every HID interface and asks
+    /// the matching ones for their strings. Linux: `nil`, because `hid_enumerate` reads only
+    /// udev and sysfs (`linux/hid.c`: `udev_enumerate_scan_devices`, `parse_uevent_info` on the
+    /// sysfs `uevent`, `get_hid_report_descriptor_from_sysfs`), never the device.
+    public func presence() -> [String]? {
+        #if os(Windows)
+        guard started, let list = globalCalls.withLock({ _ in tecla_hid_interface_list() }) else { return nil }
+        defer { tecla_hid_free(list) }
+        let ids = DeviceMatching.criteria.map { criterion -> String in
+            func hex(_ value: Int) -> String {
+                let digits = String(value, radix: 16)
+                return String(repeating: "0", count: max(0, 4 - digits.count)) + digits
+            }
+            return "vid_" + hex(criterion.vendorID) + "&pid_" + hex(criterion.productID)
+        }
+        var paths: [String] = []
+        var cursor = list
+        while cursor.pointee != 0 {
+            var length = 0
+            while cursor[length] != 0 { length += 1 }
+            let path = Self.string(cursor)
+            if ids.contains(where: { path.lowercased().contains($0) }) { paths.append(path) }
+            cursor += length + 1
+        }
+        return paths.sorted()
+        #else
+        return nil
+        #endif
+    }
+
     /// A `wchar_t` string from hidapi: UTF-32 on Linux, UTF-16 on Windows (`wchar_t` is not
     /// named, so the same code reads both).
     private static func string<Unit: BinaryInteger>(_ wide: UnsafeMutablePointer<Unit>?) -> String {
@@ -104,9 +136,16 @@ extension HidapiDeviceMonitor {
 private final class HidapiHandle: HidHandle, @unchecked Sendable {
     private let device: OpaquePointer
     private let closed = Atomic(false)
+    /// The one buffer every `hid_write` uses, for the handle's whole life. On Windows `hid_write`
+    /// gives up after 1 s with `WriteFile` still pending over the buffer it was given (when the
+    /// report is not shorter than the collection's), and a Swift array would be freed on return.
+    /// Freed only once no write can be pending (see `close()`).
+    private let writeBuffer = UnsafeMutablePointer<UInt8>.allocate(capacity: 20)
+    private let writeFailed = Atomic(false)
 
     init(_ device: OpaquePointer) {
         self.device = device
+        writeBuffer.initialize(repeating: 0, count: 20)
     }
 
     func sendFeature(_ bytes: [UInt8]) throws {
@@ -129,13 +168,27 @@ private final class HidapiHandle: HidHandle, @unchecked Sendable {
     func write(_ bytes: [UInt8]) throws {
         guard !closed.load(ordering: .acquiring) else { throw IOKitError.notOpen }
         guard bytes.count == 20 else { throw IOKitError.badArgument }
-        let result = bytes.withUnsafeBufferPointer { hid_write(device, $0.baseAddress, $0.count) }
-        guard result >= 0 else { throw IOKitError.hidIOFailed }
+        guard !writeFailed.load(ordering: .acquiring) else { throw IOKitError.hidIOFailed }
+        bytes.withUnsafeBufferPointer { writeBuffer.update(from: $0.baseAddress!, count: 20) }
+        guard hid_write(device, writeBuffer, 20) >= 0 else {
+            writeFailed.store(true, ordering: .releasing)
+            throw IOKitError.hidIOFailed
+        }
     }
 
     func read(timeoutMs: Int) throws -> [UInt8]? {
         guard !closed.load(ordering: .acquiring) else { throw IOKitError.notOpen }
         var buffer = [UInt8](repeating: 0, count: InputReport.bufferSize)
+        #if os(Linux)
+        // hidapi's `poll()` is not restarted after EINTR: a signal reaching this thread would
+        // look like a dead device (spurious `disconnected`). Signals stay blocked for the call
+        // and are delivered when it returns (or to another thread).
+        var all = sigset_t()
+        var previous = sigset_t()
+        sigfillset(&all)
+        pthread_sigmask(SIG_BLOCK, &all, &previous)
+        defer { pthread_sigmask(SIG_SETMASK, &previous, nil) }
+        #endif
         let result = buffer.withUnsafeMutableBufferPointer {
             hid_read_timeout(device, $0.baseAddress, $0.count, Int32(clamping: timeoutMs))
         }
@@ -145,6 +198,16 @@ private final class HidapiHandle: HidHandle, @unchecked Sendable {
 
     func close() {
         guard !closed.exchange(true, ordering: .acquiringAndReleasing) else { return }
+        #if os(Windows)
+        // A failed `hid_write` may have left `WriteFile` pending on hidapi's own OVERLAPPED;
+        // `hid_close` would free it under the request. If it is still pending after the cancel
+        // and 2 s, the device and the buffer are leaked on purpose (never freed under it).
+        if writeFailed.load(ordering: .acquiring), tecla_hid_cancel_write(device) == 0 { return }
+        writeBuffer.deallocate()
+        #else
+        // Linux's `hid_write` is a plain write(2): nothing stays pending.
+        writeBuffer.deallocate()
+        #endif
         hid_close(device)
     }
 }

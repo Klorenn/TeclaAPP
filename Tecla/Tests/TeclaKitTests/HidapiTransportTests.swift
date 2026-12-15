@@ -164,3 +164,101 @@ private let receiverFrame = frame([0x13, 0x0A, 0x01, 0x00, 0x03, 0x00, 0x57, 0x0
     try await hidWaitUntil { handle.closeCount == 1 }
     #expect(handle.violations.isEmpty)  // writes alongside the read, never two writes at once
 }
+
+// MARK: - Fix round 1: dead handles
+
+/// Counts `onFailure` calls.
+private final class FailureCount: Sendable {
+    private let count = Mutex(0)
+    var value: Int { count.withLock { $0 } }
+    func add() { count.withLock { $0 += 1 } }
+}
+
+@Test func hidapiCableOneFailedCallIsNotADeath() async throws {
+    let handle = FakeHidHandle()
+    let failures = FailureCount()
+    let cable = HidapiCableTransport(handle: handle, onFailure: { failures.add() })
+    handle.state.withLock { $0.featureError = .hidIOFailed }
+    await #expect(throws: IOKitError.hidIOFailed) { try await cable.getFeature() }
+    handle.state.withLock { $0.featureError = nil; $0.featureReplies = [[0x06, 0x82]] }
+    #expect(try await cable.getFeature() == [0x06, 0x82])  // success resets the count
+    handle.state.withLock { $0.featureError = .hidIOFailed }
+    await #expect(throws: IOKitError.hidIOFailed) { try await cable.setFeature(CableRequest.identity.bytes) }
+    // A frame the gate refuses never reaches hidapi and never counts.
+    await #expect(throws: CableError.blocked(.malformedFrame)) { try await cable.setFeature([0x06]) }
+    try await Task.sleep(for: .milliseconds(50))
+    #expect(failures.value == 0)
+    #expect(handle.closeCount == 0)
+}
+
+@Test func hidapiCableTwoFailedCallsInARowCloseIt() async throws {
+    let handle = FakeHidHandle()
+    let failures = FailureCount()
+    let cable = HidapiCableTransport(handle: handle, onFailure: { failures.add() })
+    handle.state.withLock { $0.featureError = .hidIOFailed }
+    await #expect(throws: IOKitError.hidIOFailed) { try await cable.getFeature() }
+    await #expect(throws: IOKitError.hidIOFailed) { try await cable.getFeature() }  // still thrown to the caller
+    try await hidWaitUntil { failures.value == 1 }
+    #expect(handle.closeCount == 1 && handle.violations.isEmpty)
+    await #expect(throws: IOKitError.notOpen) { try await cable.getFeature() }
+    cable.close()
+    try await Task.sleep(for: .milliseconds(50))
+    #expect(failures.value == 1 && handle.closeCount == 1)
+}
+
+@Test func hidapiCableAbandonedCallCountsAsAFailure() async throws {
+    let handle = FakeHidHandle()
+    let failures = FailureCount()
+    // Wide margins: under load the give-up timer itself can fire late.
+    let cable = HidapiCableTransport(handle: handle, timeout: .milliseconds(100), onFailure: { failures.add() })
+    handle.state.withLock { $0.sendFeatureDelay = .seconds(1) }  // each succeeds, too late
+    await #expect(throws: CableError.noResponse) { try await cable.setFeature(CableRequest.identity.bytes) }
+    #expect(cable.isBusy)
+    try await hidWaitUntil { !cable.isBusy }
+    #expect(failures.value == 0 && handle.closeCount == 0)  // one abandoned call: nothing yet
+    await #expect(throws: CableError.noResponse) { try await cable.setFeature(CableRequest.identity.bytes) }
+    try await hidWaitUntil { failures.value == 1 }
+    #expect(handle.closeCount == 1 && handle.violations.isEmpty)  // closed after the hung call returned
+    #expect(handle.features.count == 2)
+}
+
+@Test func hidapiCableCallStillQueuedWhenAbandonedIsNeverSent() async throws {
+    let handle = FakeHidHandle()
+    let failures = FailureCount()
+    let cable = HidapiCableTransport(handle: handle, timeout: .milliseconds(100), onFailure: { failures.add() })
+    handle.state.withLock { $0.sendFeatureDelay = .seconds(1) }  // the first call hangs, then succeeds
+    let first = Task { try await cable.setFeature(CableRequest.identity.bytes) }
+    try await hidWaitUntil { handle.features.count == 1 }
+    await #expect(throws: CableError.noResponse) { try await cable.getFeature() }  // queued behind it
+    await #expect(throws: CableError.noResponse) { try await first.value }
+    try await hidWaitUntil { !cable.isBusy }
+    #expect(handle.state.withLock { $0.getFeatureCalls.isEmpty })  // never reached hidapi
+    #expect(failures.value == 0 && handle.closeCount == 0)        // one failure only: still open
+    handle.state.withLock { $0.sendFeatureDelay = .zero; $0.featureReplies = [[0x06, 0x82]] }
+    #expect(try await cable.getFeature() == [0x06, 0x82])
+}
+
+@Test func hidapiReceiverWriteFailureEndsTheTransport() async throws {
+    let handle = FakeHidHandle()
+    let failures = FailureCount()
+    let receiver = HidapiReceiverTransport.open(handle: handle, onFailure: { failures.add() })
+    handle.state.withLock { $0.writeError = .hidIOFailed }
+    await #expect(throws: IOKitError.hidIOFailed) { try await receiver.send(receiverFrame) }
+    var count = 0
+    for await _ in receiver.inputReports { count += 1 }
+    #expect(count == 0)
+    try await hidWaitUntil { failures.value == 1 }
+    #expect(handle.closeCount == 1 && handle.violations.isEmpty)
+    await #expect(throws: IOKitError.notOpen) { try await receiver.send(receiverFrame) }
+    #expect(handle.writes.count == 1)  // nothing more written on that handle
+}
+
+@Test func hidapiReceiverCloseIsNotAFailure() async throws {
+    let handle = FakeHidHandle()
+    let failures = FailureCount()
+    let receiver = HidapiReceiverTransport.open(handle: handle, onFailure: { failures.add() })
+    receiver.close()
+    try await hidWaitUntil { handle.closeCount == 1 }
+    try await Task.sleep(for: .milliseconds(50))
+    #expect(failures.value == 0)
+}

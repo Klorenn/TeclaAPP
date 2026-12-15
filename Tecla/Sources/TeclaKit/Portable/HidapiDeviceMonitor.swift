@@ -11,8 +11,9 @@ import Synchronization
 ///   unknown devices never are. Enumerating opens nothing.
 /// - An interface that failed to open stays known (no retry each poll) until it disappears;
 ///   it is tried again when it comes back, or by a new `events()` stream.
-/// - A receiver whose read fails while still listed is reported `disconnected` and reopened
-///   once at the next poll (see `PollWatch`).
+/// - A receiver or cable whose transport dies while still listed is reported `disconnected`
+///   and reopened once at the next poll (see `PollWatch`).
+/// - Where `HidBackend.presence()` is available (Windows), enumerates only when it changed.
 /// - A failed enumeration counts as "no change".
 public final class HidapiDeviceMonitor: Sendable {
     private let openCable: Bool
@@ -101,7 +102,9 @@ public final class HidapiDeviceMonitor: Sendable {
         return hash
     }
 
-    /// A matched interface: its key, what it is, and the path to open.
+    /// A matched interface: its key (`interfaceKey` of its paths, its VID:PID and what it is, so
+    /// a different device that takes over the same hidraw path within one poll is a removal plus
+    /// an arrival), what it is, and the path to open.
     struct Interface {
         let key: String
         let info: DeviceInfo
@@ -113,7 +116,7 @@ public final class HidapiDeviceMonitor: Sendable {
         var keys: [String] = []
         var groups: [String: [HidDeviceEntry]] = [:]
         for entry in entries {
-            let key = interfaceKey(path: entry.path)
+            let key = interfaceKey(path: entry.path) + "|\(entry.vendorID):\(entry.productID)"
             if groups[key] == nil { keys.append(key) }
             groups[key, default: []].append(entry)
         }
@@ -126,7 +129,7 @@ public final class HidapiDeviceMonitor: Sendable {
             let info = DeviceInfo(kind: match.kind, vendorID: entry.vendorID, productID: entry.productID,
                                   usagePage: match.usagePage, usage: match.usage, product: entry.product,
                                   registryID: registryID(path: entry.path))
-            return Interface(key: key, info: info, path: entry.path)
+            return Interface(key: key + (match.kind == .receiver ? "|receiver" : "|cable"), info: info, path: entry.path)
         }
     }
 }
@@ -140,6 +143,14 @@ private enum OpenedHidapiTransport {
         switch self {
         case .receiver(let transport): transport.close(then: then)
         case .cable(let transport): transport.close(then: then)
+        }
+    }
+
+    /// A feature call is queued or inside hidapi.
+    var isBusy: Bool {
+        switch self {
+        case .receiver: false
+        case .cable(let transport): transport.isBusy
         }
     }
 }
@@ -163,10 +174,11 @@ private final class RunOnce: Sendable {
 
 /// One polling watch, from `events()` until its stream ends or the next `events()` replaces it.
 ///
-/// A receiver whose read fails while it is still listed (sleep and wake, a USB reset: it can
-/// come back under the same path between two polls) is reported `disconnected` at once and,
-/// if still listed at the next poll, opened again as a new arrival, once. If the reopened
-/// receiver dies again within `healthyAfter` of opening, without having disappeared from the
+/// A transport that dies while its device is still listed (sleep and wake, a USB reset: it can
+/// come back under the same path between two polls; a receiver whose read or write failed, a
+/// cable with two failed calls in a row) is reported `disconnected` at once and, if still listed
+/// at the next poll, opened again as a new arrival, once. If the reopened transport dies again
+/// within `healthyAfter` of opening, without having disappeared from the
 /// list, it is reported `disconnected` and left alone until it disappears and comes back, or a
 /// new `events()` stream starts (no reopen loop). If it dies after `healthyAfter` (it proved
 /// healthy, e.g. a later sleep and wake), that counts as a first death again.
@@ -204,6 +216,18 @@ private final class PollWatch: @unchecked Sendable {
     /// until they disappear.
     private var parked: Set<String> = []
     private var nextToken = 0
+    /// `interfaceKey`s of opened paths whose transport is still closing: not opened again until
+    /// it has closed (a different device can take over the same hidraw path).
+    private var closingPaths: [String: Int] = [:]
+    /// The last `backend.presence()` an enumeration followed; `nil` before the first one, and
+    /// whenever the watch still owes an open (a transport died and its device may be reopened, a
+    /// path still closing, an open put off), so the next poll enumerates even if presence did
+    /// not change.
+    private var lastPresence: [String]?
+    /// Polls in a row whose enumeration was put off because a cable call was in flight.
+    private var busySkips = 0
+    /// After this many, enumerate anyway (a call that never returns must not stop the watch).
+    static let maxBusySkips = 5
     private var stopped = false
     /// Closes started by `stop(then:)` that have not finished yet.
     private let closing = DispatchGroup()
@@ -246,18 +270,45 @@ private final class PollWatch: @unchecked Sendable {
 
     private func poll() {
         guard !stopped else { return }
-        if let entries = try? backend.enumerate() {
-            update(HidapiDeviceMonitor.interfaces(in: entries))
-        }
+        scan()
         let (seconds, attoseconds) = interval.components
         let nanoseconds = max(0, Int(seconds) * 1_000_000_000 + Int(attoseconds / 1_000_000_000))
         queue.asyncAfter(deadline: .now() + .nanoseconds(nanoseconds)) { [self] in poll() }
     }
 
+    /// Enumerates and compares. Where the backend has a presence snapshot that sends nothing to
+    /// the devices (Windows: `hid_enumerate` talks to every matching device), enumerates only
+    /// when it changed or an open is owed, and not while a cable call is in flight (retried at
+    /// the next poll, at most `maxBusySkips` times in a row).
+    private func scan() {
+        let presence = backend.presence()
+        if let presence {
+            guard presence != lastPresence else { return }
+            if devices.contains(where: { $0.transport?.isBusy == true }), busySkips < Self.maxBusySkips {
+                busySkips += 1
+                return
+            }
+        }
+        busySkips = 0
+        guard let entries = try? backend.enumerate() else { return }  // no change; retried next poll
+        lastPresence = presence
+        update(HidapiDeviceMonitor.interfaces(in: entries))
+    }
+
     private func update(_ present: [HidapiDeviceMonitor.Interface]) {
         let keys = Set(present.map(\.key))
         for device in devices where !keys.contains(device.key) {
-            device.transport?.close()
+            if let transport = device.transport {
+                let path = HidapiDeviceMonitor.interfaceKey(path: device.path)
+                closingPaths[path, default: 0] += 1
+                transport.close(then: { [weak self] in
+                    guard let self else { return }
+                    queue.async {
+                        self.closingPaths[path, default: 1] -= 1
+                        if self.closingPaths[path] == 0 { self.closingPaths[path] = nil }
+                    }
+                })
+            }
             sink.yield(.disconnected(device.info))
         }
         devices.removeAll { !keys.contains($0.key) }
@@ -266,6 +317,10 @@ private final class PollWatch: @unchecked Sendable {
         parked.formIntersection(keys)
         for interface in present
         where !parked.contains(interface.key) && !devices.contains(where: { $0.key == interface.key }) {
+            guard closingPaths[HidapiDeviceMonitor.interfaceKey(path: interface.path)] == nil else {
+                lastPresence = nil  // enumerate again at the next poll, once it has closed
+                continue
+            }
             arrived(interface)
         }
     }
@@ -287,7 +342,10 @@ private final class PollWatch: @unchecked Sendable {
         // Never two open transports on one interface.
         let key = HidapiDeviceMonitor.interfaceKey(path: interface.path)
         guard !devices.contains(where: { $0.transport != nil && HidapiDeviceMonitor.interfaceKey(path: $0.path) == key })
-        else { return }
+        else {
+            lastPresence = nil  // still owed: try again at the next poll
+            return
+        }
         let handle: any HidHandle
         do {
             handle = try backend.open(path: interface.path)
@@ -297,22 +355,26 @@ private final class PollWatch: @unchecked Sendable {
             return
         }
         if info.kind == .receiver {
-            let transport = HidapiReceiverTransport.open(handle: handle, onReadFailure: { [weak self] in
+            let transport = HidapiReceiverTransport.open(handle: handle, onFailure: { [weak self] in
                 guard let self else { return }
-                queue.async { self.readFailed(token: token) }
+                queue.async { self.transportDied(token: token) }
             })
             add(.receiver(transport))
             sink.yield(.connected(info, .receiver(transport)))
         } else {
-            let transport = HidapiCableTransport(handle: handle)
+            let transport = HidapiCableTransport(handle: handle, onFailure: { [weak self] in
+                guard let self else { return }
+                queue.async { self.transportDied(token: token) }
+            })
             add(.cable(transport))
             sink.yield(.connected(info, .cable(transport)))
         }
     }
 
-    /// The receiver opened as `token` stopped reading because a read failed; its device is
+    /// The transport opened as `token` died while its device may still be listed (a receiver
+    /// whose read or write failed, a cable with two failed calls in a row); its device is
     /// already closed.
-    private func readFailed(token: Int) {
+    private func transportDied(token: Int) {
         guard !stopped, let index = devices.firstIndex(where: { $0.token == token }) else { return }
         let device = devices.remove(at: index)
         sink.yield(.disconnected(device.info))
@@ -322,6 +384,7 @@ private final class PollWatch: @unchecked Sendable {
             parked.insert(device.key)
         } else {
             diedOnce.insert(device.key)
+            lastPresence = nil  // the reopen is owed even if presence does not change (Windows)
         }
     }
 }

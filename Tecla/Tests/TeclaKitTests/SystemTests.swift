@@ -126,7 +126,7 @@ private func normalized(_ bytes: [UInt8]) -> [UInt8]? {
     #expect(ErrorText.message(for: CableError.userTyping)
             == "No se envió nada porque se estaba usando el teclado. Vuelve a intentarlo sin tocarlo.")
     #expect(ErrorText.message(for: CableError.disconnected) == "El cable se ha desconectado.")
-    #expect(ErrorText.message(for: CableError.transport(code: Int32(bitPattern: 0xE00002D9)))
+    #expect(ErrorText.message(for: CableError.transport(code: Int32(bitPattern: 0xE00002D9)), includesPointer: false, platform: .macOS)
             == "Error de IOKit 0xE00002D9 al hablar con el teclado por el cable.")
     #expect(ErrorText.message(for: CableError.blocked(.cableCommandNotAllowed(command: 0x11)))
             == "Bloqueado por seguridad: el comando 0x11 no está permitido por el cable.")

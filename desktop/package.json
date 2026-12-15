@@ -9,5 +9,6 @@
   },
   "devDependencies": {
     "@tauri-apps/cli": "2.13.1"
-  }
+  },
+  "packageManager": "pnpm@12.28.0"
 }

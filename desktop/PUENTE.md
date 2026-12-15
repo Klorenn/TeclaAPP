@@ -29,7 +29,7 @@ Foto completa del estado. Se manda tras `hello` y cada vez que algo cambia (como
 {"type":"state","state":{
   "app": {"version":"1.2.0","build":"4","platform":"linux","demo":false,
           "language":"es","languages":[{"id":"es","name":"Español"},{"id":"en","name":"English"}],
-          "appearance":"system"},
+          "appearance":"system","focusNote":null},
   "tray": {"tooltip":"Tecla · AULA F99 Pro · 87 %","open":"Abrir Tecla","quit":"Salir"},
   "connection": {"kind":"cable","title":"AULA F99 Pro","detail":"Cable USB","message":null,
                  "help":null},
@@ -63,6 +63,9 @@ Detalle de los campos:
 - `app.platform`: `"linux"`, `"windows"` o `"macos"`. `app.appearance`: `"system"`, `"light"`,
   `"dark"`. `app.demo`: `true` con el teclado simulado; la ventana muestra una etiqueta «Demostración».
   `app.language` y los `id` de `app.languages` son `es`, `en`, `pt-BR`, `zh-Hans` y `ja`.
+- `app.focusNote`: `null`, o un renglón que la ventana deja siempre a la vista bajo la cabecera.
+  El núcleo lo manda donde solo puede hablar con el teclado mientras la ventana de Tecla está
+  delante (Linux con Wayland; ver `windowFocus`).
 - `connection.kind`: `"connected"` (por receptor), `"cable"`, `"connecting"`, `"asleep"`,
   `"noReceiver"`, `"noPermission"`, `"unknownModel"`, `"recognized"`. `title` y `detail` son los
   dos renglones de cabecera. `message` es un aviso pasajero (o `null`).
@@ -142,7 +145,7 @@ la ventana. La ventana ignora cualquier `reply` cuyo `id` no esté esperando.
 | `confirm.accept` / `confirm.cancel` | — | Responde a `state.confirm`. |
 | `backup.now` | — | Hace una copia ahora. |
 | `recheck` | — | Vuelve a buscar teclados (tras arreglar un permiso). |
-| `keyActivity` | `down`: bool | La ventana tiene (o ya no tiene) una tecla pulsada. Solo se usa para no enviar nada mientras se escribe. |
+| `keyActivity` | `down`: bool | La ventana tiene (o ya no tiene) una tecla pulsada. Solo se usa para no enviar nada mientras se escribe. Mientras hay una tecla pulsada la ventana repite `down:true` cada 2 s, porque el núcleo olvida lo que lleva 30 s sin oír; si pasan 20 s sin ningún evento de teclado, deja de repetir y manda `down:false`. Un modificador que la ventana ve pulsado en un evento del puntero cuenta como tecla pulsada, y soltar una tecla que la ventana no vio bajar se avisa con `down:false` si no queda ninguna otra pulsada. |
 | `windowFocus` | `focused`: bool | La ventana está delante (o dejó de estarlo). La ventana lo manda al ganar y al perder el foco, cada 2 s mientras lo tiene y, como mucho una vez por segundo, cuando el puntero se mueve o hace clic dentro de ella. El núcleo lo da por caducado a los 5 s sin noticias. Solo cuenta donde el sistema no deja saber si se está escribiendo en otra aplicación (Linux con Wayland): ahí Tecla solo le habla al teclado mientras su ventana está delante. |
 | `quit` | — | Solo lo manda la carcasa (a la ventana se le rechaza). Termina lo que esté guardando (hasta 15 s) y sale. El `reply` llega justo antes de salir. |
 
