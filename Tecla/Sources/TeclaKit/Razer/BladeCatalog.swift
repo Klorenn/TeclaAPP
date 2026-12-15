@@ -23,13 +23,16 @@ public struct BladeModel: Equatable, Sendable {
     /// A per-key matrix of 6 × 16 lights. The others have one zone.
     public let perKey: Bool
     public let effects: [BladeEffect]
-    /// The Spanish source of the four 2020 names `tr` translates; every other name is a proper noun.
+    /// Shown as-is, except the four 2020 names whose `displayName` uses `tr`.
     let title: String
 
-    /// «Razer» and the model, in `Localization.current` when the title has a translation.
+    /// «Razer» and the model. The four 2020 names with «principios» or «finales» go through `tr`.
     public var displayName: String {
         switch productID {
-        case 0x0255, 0x0268, 0x0252, 0x0259: tr(title)
+        case 0x0255: tr("Razer Blade 15 Base (principios de 2020)")
+        case 0x0268: tr("Razer Blade 15 Base (finales de 2020)")
+        case 0x0252: tr("Razer Blade Stealth 13 (principios de 2020)")
+        case 0x0259: tr("Razer Blade Stealth 13 (finales de 2020)")
         default: title
         }
     }
@@ -70,12 +73,12 @@ public enum BladeCatalog {
         (0x024B, "Razer Blade 15 Advanced (Late 2019)", true),
         (0x024C, "Razer Blade Pro (Late 2019)", true),
         (0x024D, "Razer Blade 15 Studio Edition (2019)", true),
-        (0x0252, "Razer Blade Stealth 13 (principios de 2020)", false),
+        (0x0252, "Razer Blade Stealth 13 (Early 2020)", false),
         (0x0253, "Razer Blade 15 Advanced (2020)", true),
-        (0x0255, "Razer Blade 15 Base (principios de 2020)", false),
+        (0x0255, "Razer Blade 15 Base (Early 2020)", false),
         (0x0256, "Razer Blade Pro 17 (2020)", true),
-        (0x0259, "Razer Blade Stealth 13 (finales de 2020)", false),
-        (0x0268, "Razer Blade 15 Base (finales de 2020)", false),
+        (0x0259, "Razer Blade Stealth 13 (Late 2020)", false),
+        (0x0268, "Razer Blade 15 Base (Late 2020)", false),
         (0x026A, "Razer Book 13 (2020)", false),
         (0x026D, "Razer Blade 15 Advanced (Early 2021)", true),
         (0x026E, "Razer Blade 17 Pro (Early 2021)", true),
