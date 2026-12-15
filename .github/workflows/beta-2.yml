@@ -14,8 +14,8 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: Klorenn/TeclaAPP
       TAG: v1.2.0-beta.2
-      BUILD: "49624774138"
-      TARGET: 777acf0a96fd742d49f034509b26c2aeae34fc39
+      BUILD: "49625967041"
+      TARGET: bc2a40e43b9ebc5e46aaf457424994d876a53a84
     steps:
       - name: Comprobar el origen de los cuatro paquetes
         shell: bash
