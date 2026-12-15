@@ -38,14 +38,10 @@ jobs:
         run: apt-get update && apt-get install -y --no-install-recommends libudev-dev
       - run: swift --version
       - run: swift build --build-tests
-      # One automatic retry of the same command: a few timing-sensitive tests
-      # (e.g. cancelWhileWaitingForKeysNeverSends) can miss their margin on a loaded runner.
-      # A second failure fails the job.
-      - name: swift test (retried once)
-        run: |
-          swift test && exit 0
-          echo "::warning::swift test failed; retrying once (timing-sensitive tests)"
-          swift test
+      # Keep the concurrency inside each transport test, but avoid scheduler
+      # contention between hundreds of tests on a shared runner.
+      - name: swift test (serial)
+        run: swift test --no-parallel
 
   windows:
     runs-on: windows-latest
@@ -79,8 +75,8 @@ jobs:
       # noEchoIsNotWaitedForAndNothingIsResent, silentBlockReadIsNoResponseWithoutRetry), which
       # missed them by 1.3x to 11x on every parallel run; one at a time they all pass. What is given
       # up here: cross-test parallel coverage on Windows. Each test still exercises the code's own
-      # concurrency; running tests at once is covered by the Linux job and on the Mac.
-      # Then one automatic retry of the same command, as on Linux.
+      # concurrency; running tests at once is covered on the Mac.
+      # Retry once if the runner is still too slow.
       - name: swift test (not in parallel, retried once)
         run: |
           swift test --no-parallel

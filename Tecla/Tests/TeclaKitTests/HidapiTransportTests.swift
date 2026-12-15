@@ -209,14 +209,16 @@ private final class FailureCount: Sendable {
 @Test func hidapiCableAbandonedCallCountsAsAFailure() async throws {
     let handle = FakeHidHandle()
     let failures = FailureCount()
-    // Wide margins: under load the give-up timer itself can fire late.
     let cable = HidapiCableTransport(handle: handle, timeout: .milliseconds(100), onFailure: { failures.add() })
-    handle.state.withLock { $0.sendFeatureDelay = .seconds(1) }  // each succeeds, too late
+    let release = DispatchSemaphore(value: 0)
+    handle.state.withLock { $0.sendFeatureGate = release }
     await #expect(throws: CableError.noResponse) { try await cable.setFeature(CableRequest.identity.bytes) }
     #expect(cable.isBusy)
+    release.signal()
     try await hidWaitUntil { !cable.isBusy }
     #expect(failures.value == 0 && handle.closeCount == 0)  // one abandoned call: nothing yet
     await #expect(throws: CableError.noResponse) { try await cable.setFeature(CableRequest.identity.bytes) }
+    release.signal()
     try await hidWaitUntil { failures.value == 1 }
     #expect(handle.closeCount == 1 && handle.violations.isEmpty)  // closed after the hung call returned
     #expect(handle.features.count == 2)
@@ -226,15 +228,17 @@ private final class FailureCount: Sendable {
     let handle = FakeHidHandle()
     let failures = FailureCount()
     let cable = HidapiCableTransport(handle: handle, timeout: .milliseconds(100), onFailure: { failures.add() })
-    handle.state.withLock { $0.sendFeatureDelay = .seconds(1) }  // the first call hangs, then succeeds
+    let release = DispatchSemaphore(value: 0)
+    handle.state.withLock { $0.sendFeatureGate = release }
     let first = Task { try await cable.setFeature(CableRequest.identity.bytes) }
     try await hidWaitUntil { handle.features.count == 1 }
     await #expect(throws: CableError.noResponse) { try await cable.getFeature() }  // queued behind it
     await #expect(throws: CableError.noResponse) { try await first.value }
+    release.signal()
     try await hidWaitUntil { !cable.isBusy }
     #expect(handle.state.withLock { $0.getFeatureCalls.isEmpty })  // never reached hidapi
     #expect(failures.value == 0 && handle.closeCount == 0)        // one failure only: still open
-    handle.state.withLock { $0.sendFeatureDelay = .zero; $0.featureReplies = [[0x06, 0x82]] }
+    handle.state.withLock { $0.sendFeatureGate = nil; $0.featureReplies = [[0x06, 0x82]] }
     #expect(try await cable.getFeature() == [0x06, 0x82])
 }
 
