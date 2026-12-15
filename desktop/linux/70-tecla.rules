@@ -1,0 +1,4 @@
+KERNEL=="hidraw*", SUBSYSTEM=="hidraw", ATTRS{idVendor}=="258a", ATTRS{idProduct}=="010c", TAG+="uaccess"
+KERNEL=="hidraw*", SUBSYSTEM=="hidraw", ATTRS{idVendor}=="3554", ATTRS{idProduct}=="fa09", TAG+="uaccess"
+KERNEL=="hidraw*", SUBSYSTEM=="hidraw", ATTRS{idVendor}=="1532", ATTRS{idProduct}=="0252|0253|0255|0256|0259|0268|026a", ENV{TECLA_BLADE}="1"
+KERNEL=="hidraw*", SUBSYSTEM=="hidraw", ENV{TECLA_BLADE}=="1", ATTRS{bInterfaceNumber}=="02", TAG+="uaccess"

@@ -1,0 +1,5 @@
+Tecla para Windows y Linux · beta sin firmar.
+Esta compilación usa el núcleo real. Puede cambiar las luces del teclado al guardar.
+Para explorar sin acceder al teclado, inicia la app con TECLA_DEMO=ambos.
+Aún falta comprobar los teclados físicos en estos sistemas. Revisa los diagnósticos
+antes de compartirlos junto al modelo, el sistema y lo que ocurrió.

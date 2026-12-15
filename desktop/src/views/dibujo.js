@@ -26,7 +26,7 @@ function hslRgb(hue, s = 0.95, l = 0.55) {
   return [f(0), f(8), f(4)].map((v) => Math.round(v * 255));
 }
 
-export function crearDibujo(alCambiarSeleccion) {
+export function crearDibujo(alCambiarSeleccion, soloVista = false) {
   const kb = h("div", { class: "kb" });
   const nota = h("div", { class: "kb-nota", hidden: true });
   const marco = h("div", { class: "kb-marco" }, kb, nota);
@@ -199,7 +199,7 @@ export function crearDibujo(alCambiarSeleccion) {
   });
 
   // ---- Construcción ----
-  function construir(layout, modoInteractivo) {
+  function construir(layout, modoInteractivo, unaZona) {
     columnas = layout.columns || 1;
     filas = layout.rows || 1;
     interactivo = modoInteractivo;
@@ -218,7 +218,7 @@ export function crearDibujo(alCambiarSeleccion) {
     for (const k of layout.keys || []) {
       const tapa = h("span", { class: "key-tapa" }, h("span", { class: "key-leyenda" }, k.label));
       const el = h(interactivo ? "button" : "span", {
-        class: `key${k.tall ? " alta" : ""}${k.index == null ? " sin-luz" : ""}`,
+        class: `key${k.tall ? " alta" : ""}${k.index == null && !unaZona ? " sin-luz" : ""}`,
         "data-id": k.id,
       }, tapa);
       el.style.setProperty("--x", k.x);
@@ -287,12 +287,13 @@ export function crearDibujo(alCambiarSeleccion) {
       const layout = s.keyboard?.layout;
       const d = s.lighting?.draft;
       if (!layout || !d) return;
-      const editable = Boolean(d.custom && d.perKey && d.perKeyEditable);
-      const nueva = `${JSON.stringify(layout)}|${editable}|${s.app?.language}`;
+      const editable = Boolean(!soloVista && d.custom && d.perKey && d.perKeyEditable);
+      const unaZona = s.connection?.kind === "builtIn" && !d.perKey;
+      const nueva = `${JSON.stringify(layout)}|${unaZona}|${editable}|${s.app?.language}`;
       if (nueva !== firma) {
         if (!firma.startsWith(JSON.stringify(layout))) seleccion.clear();
         firma = nueva;
-        construir(layout, editable);
+        construir(layout, editable, unaZona);
         avisar();
       }
       marco.classList.toggle("editable", editable);
@@ -300,7 +301,7 @@ export function crearDibujo(alCambiarSeleccion) {
       // Nota sobre el dibujo (colores sin leer, aproximado…)
       let textoNota = "";
       if (d.custom && !d.perKey) textoNota = d.perKeyNote || t("Los colores de las teclas todavía no se han leído.");
-      else if (d.custom && !d.perKeyEditable) textoNota = d.perKeyNote || "";
+      else if (d.custom && !d.perKeyEditable && !soloVista) textoNota = d.perKeyNote || "";
       nota.hidden = !textoNota;
       setText(nota, textoNota);
       marco.classList.toggle("con-nota", Boolean(textoNota) && !d.perKey);
@@ -311,13 +312,13 @@ export function crearDibujo(alCambiarSeleccion) {
       for (const t2 of teclas) {
         const k = t2.k;
         let color = null;
-        if (k.index == null) color = null;
+        if (k.index == null && !unaZona) color = null;
         else if (d.custom) color = d.perKey ? d.perKey[k.index] : null;
         else if (apagado || (d.usesBrightness && d.brightness === 0)) color = null;
         else if (d.showsColor && d.color && !d.multicolor) color = d.color;
         else {
           // Arcoíris: con «Multicolor», o si el efecto no guarda un color propio.
-          const tono = (k.x + k.width / 2) / columnas * 300;
+          const tono = unaZona ? 150 : (k.x + k.width / 2) / columnas * 300;
           const c = hslRgb(tono);
           color = `#${c.map((v) => v.toString(16).padStart(2, "0")).join("")}`;
         }

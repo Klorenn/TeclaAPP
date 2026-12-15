@@ -42,14 +42,33 @@ function enviar(cmd, data) {
 }
 
 /** Como `enviar`, pero la promesa falla si el núcleo dijo que no (para quien necesita saberlo). */
+let tecladoVisible = null;
 function pedir(cmd, data) {
+  if (tecladoVisible && (cmd.startsWith("lighting.") || cmd.startsWith("confirm.") || cmd === "backup.now")) {
+    data = { ...data, keyboard: tecladoVisible };
+  }
   return puente.send(cmd, data).catch((err) => {
     if (!falloNucleo && err && err.message) tostada(err.message, true);
     throw err;
   });
 }
 
+// El selector espera la nueva foto antes de dejar editar el otro teclado.
+let destino = null;
+function terminarCambio() {
+  destino = null;
+  $("contenido").inert = false;
+}
 const ctx = {
+  cambiarTeclado(keyboard) {
+    vistas.iluminacion.vaciar();
+    destino = keyboard;
+    $("contenido").inert = true;
+    return pedir("keyboard.select", { keyboard }).catch(() => {
+      terminarCambio();
+      dibujar();
+    });
+  },
   enviar,
   pedir,
   carcasa: (nombre, args) => puente.shellCall(nombre, args),
@@ -246,6 +265,7 @@ function dibujar() {
   // Con la pantalla de fallo puesta no se dibuja nada (ni se abre el diálogo) hasta otro `state`.
   if (!estado || falloNucleo) return;
   const s = estado;
+  tecladoVisible = s.keyboards?.find(k => k.selected)?.id ?? null;
   document.documentElement.lang = langTag(s.app.language);
   document.documentElement.dataset.platform = s.app.platform || "linux";
   aplicarApariencia();
@@ -255,6 +275,8 @@ function dibujar() {
   cabecera.actualizar(s);
   actualizarNota(s);
   for (const v of Object.values(vistas)) v.actualizar(s);
+  if (destino && (s.keyboards?.some(k => k.selected && k.id === destino)
+    || !s.keyboards?.some(k => k.id === destino))) terminarCambio();
   dialogo.actualizar(s);
   const aviso = $("aviso-conexion");
   setText(aviso, s.connection?.message ?? "");
@@ -279,6 +301,8 @@ function pedirDibujo() {
 }
 
 function mostrarFallo(texto) {
+  terminarCambio();
+  vistas.iluminacion.cancelar();
   falloNucleo = true;
   if (pendienteDibujo) {
     pendienteDibujo.cancelar();
@@ -303,6 +327,8 @@ puente.onStrings((msg) => {
 });
 
 puente.onState((s) => {
+  const cambio = estado?.keyboard?.code !== s.keyboard?.code;
+  if (cambio) vistas.iluminacion.cancelar();
   estado = s;
   if (falloNucleo) {
     // La carcasa volvió a arrancar el núcleo.

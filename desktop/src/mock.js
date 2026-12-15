@@ -25,6 +25,21 @@ const IDIOMAS = [
 // Textos del núcleo que solo usa la maqueta (en la app real los escribe el núcleo).
 const EXTRA = {
   en: {
+    "Teclado integrado": "Built-in keyboard",
+    "Razer Blade 15 Base (principios de 2020)": "Razer Blade 15 Base (Early 2020)",
+    "Espectro": "Spectrum",
+    "Onda hacia la derecha": "Wave to the right",
+    "Onda hacia la izquierda": "Wave to the left",
+    "Reactivo": "Reactive",
+    "Este teclado no deja leer sus luces. Tecla muestra lo último que guardó, que puede ser distinto de lo que ves ahora.":
+      "This keyboard cannot report its lighting. Tecla shows its last saved settings, which may differ from what you see now.",
+    "Razer Synapse puede cambiar las luces. Ciérralo si los cambios no se mantienen.":
+      "Razer Synapse can change the lighting. Close it if your changes do not stick.",
+    "El teclado integrado no deja leer lo que tiene, así que no hay nada que copiar.":
+      "The built-in keyboard cannot report its settings, so there is nothing to back up.",
+    "¿Guardar en el teclado del laptop?": "Save to the laptop keyboard?",
+    "Tecla reemplazará las luces del teclado integrado de tu Razer. No se pueden leer ni copiar las luces actuales. Puedes cambiarlas otra vez. Esta función aún no se ha probado en este modelo.":
+      "Tecla will replace the lighting on your built-in Razer keyboard. The current lighting cannot be read or backed up. You can change it again. This feature has yet to be tested on this model.",
     "Linux no deja que Tecla abra el teclado. Copia este comando en una terminal, escribe tu contraseña y vuelve a conectar el teclado.":
       "Linux doesn’t let Tecla open the keyboard. Copy this command into a terminal, type your password and plug the keyboard in again.",
     "Por cable": "Over the cable",
@@ -207,7 +222,150 @@ function crearTraductor(s) {
   };
 }
 
+// Teclado integrado de la maqueta. Las coordenadas son de dibujo; el índice de
+// luz sigue la matriz 6 × 16, con la primera columna de cada fila apagada.
+function dibujoBlade(tr, rgb = true) {
+  const keys = [];
+  const fila = (row, labels, columns, widths = {}) => {
+    let x = 0;
+    labels.forEach((label, n) => {
+      const col = columns?.[n] ?? n + 1;
+      const width = widths[col] ?? 1;
+      keys.push({ id: keys.length, label: PALABRAS.has(label) ? tr(label) : label,
+        index: rgb ? 16 * row + col : null, row, x, width, tall: false });
+      x += width;
+    });
+  };
+  const hasta = (n) => Array.from({ length: n }, (_, i) => i + 1);
+  fila(0, ["Esc", ...hasta(12).map(n => `F${n}`), "Ins", "Supr"]);
+  fila(1, [..."`1234567890-=", "⌫"], [...hasta(13), 15], { 15: 2 });
+  fila(2, ["Tab", ..."QWERTYUIOP[]\\"], [...hasta(13), 15], { 1: 1.5, 15: 1.5 });
+  fila(3, ["Bloq Mayús", ..."ASDFGHJKL;'", "Intro"], [...hasta(12), 15], { 1: 1.75, 15: 2.25 });
+  fila(4, ["⇧", ..."ZXCVBNM,./", "⇧"], [1, ...hasta(10).map(i => i + 2), 15], { 1: 2.25, 15: 2.75 });
+  fila(5, ["Ctrl", "Fn", "Win", "Alt", "Espacio", "Alt", "Fn", "Ctrl", "←", "↑", "→", "↓"],
+    [1, 2, 3, 5, 7, 9, 10, 11, 12, 13, 14, 15], { 7: 4 });
+  return { columns: 15, rows: 6, keys };
+}
+
+function bladeInicial(rgb) {
+  const effects = rgb ? [0, 1, 2, 3, 4, 5, 6, 7] : [0, 1, 2, 3, 6];
+  const saved = { effect: 1, brightness: 80, speed: 1, color: "#00e040", multicolor: false,
+    perKey: rgb ? new Array(96).fill(NEGRO) : null };
+  return { effects, saved, draft: structuredClone(saved), busy: false, confirm: false, confirmed: false, result: null };
+}
+
+function estadoBlade(s, blade) {
+  const tr = crearTraductor(s);
+  const rgb = Boolean(blade.saved.perKey);
+  const name = rgb ? "Razer Blade 15 Advanced (2020)" : tr("Razer Blade 15 Base (principios de 2020)");
+  const detail = tr("Teclado integrado");
+  const keyboard = { name, hasBattery: false, firmware: "1.00", code: rgb ? "1532:0253" : "1532:0255",
+    approximate: true, layout: dibujoBlade(tr, rgb) };
+  const names = [tr("Apagado"), tr("Estático"), tr("Respiración"), tr("Espectro"), tr("Onda hacia la derecha"),
+    tr("Onda hacia la izquierda"), tr("Reactivo"), tr("Personalizado")];
+  const notes = [tr("Este teclado no deja leer sus luces. Tecla muestra lo último que guardó, que puede ser distinto de lo que ves ahora.")];
+  if (s.platform === "windows") notes.push(tr("Razer Synapse puede cambiar las luces. Ciérralo si los cambios no se mantienen."));
+  const d = blade.draft;
+  const lighting = {
+    available: true, notes, effects: blade.effects.map(id => ({ id, name: names[id] })),
+    maxBrightness: 100, maxSpeed: 2, saved: null,
+    draft: { ...d, usesBrightness: true, usesSpeed: d.effect === 6,
+      showsColor: [1, 6].includes(d.effect) || (d.effect === 2 && !d.multicolor),
+      showsMulticolor: d.effect === 2, colorNote: null, custom: d.effect === 7,
+      perKeyEditable: rgb && !blade.busy && !blade.confirm, perKeyNote: null, changed: JSON.stringify(d) !== JSON.stringify(blade.saved) },
+    save: { link: "builtIn", linkText: detail, enabled: !blade.busy && !blade.confirm,
+      busy: blade.busy, note: null, result: blade.result },
+  };
+  const confirm = blade.confirm ? {
+    title: tr("¿Guardar en el teclado del laptop?"),
+    message: tr("Tecla reemplazará las luces del teclado integrado de tu Razer. No se pueden leer ni copiar las luces actuales. Puedes cambiarlas otra vez. Esta función aún no se ha probado en este modelo."),
+    accept: tr("Guardar"), cancel: tr("Cancelar"),
+  } : null;
+  return { keyboard, lighting, confirm, battery: null,
+    connection: { title: name, detail, kind: "builtIn", message: null, help: null } };
+}
+
+function pedidoBlade(blade, m, emitirEstado) {
+  const d = blade.draft;
+  if (blade.busy) throw new Error("Guardando…");
+  blade.result = null;
+  switch (m.cmd) {
+    case "lighting.select":
+      if (!blade.effects.includes(m.effect)) throw new Error("Efecto desconocido");
+      d.effect = m.effect;
+      d.multicolor = false;
+      break;
+    case "lighting.set":
+      if (Number.isInteger(m.brightness)) d.brightness = Math.max(0, Math.min(100, m.brightness));
+      if (Number.isInteger(m.speed)) d.speed = Math.max(0, Math.min(2, m.speed));
+      if (/^#[0-9a-f]{6}$/i.test(m.color)) d.color = m.color;
+      if (typeof m.multicolor === "boolean" && d.effect === 2) d.multicolor = m.multicolor;
+      break;
+    case "lighting.paint": {
+      if (d.effect !== 7 || !d.perKey) throw new Error("No se pueden pintar las teclas ahora.");
+      const { keys } = dibujoBlade(x => x);
+      for (const id of m.keys) {
+        const key = keys[id];
+        if (!key) throw new Error("Datos mal formados");
+        d.perKey[key.index] = m.color;
+        if (key.label === "Espacio") d.perKey[86] = d.perKey[88] = m.color;
+      }
+      break;
+    }
+    case "lighting.revert":
+      blade.draft = structuredClone(blade.saved);
+      break;
+    case "confirm.cancel":
+      blade.confirm = false;
+      break;
+    case "confirm.accept":
+    case "lighting.save": {
+      if (m.cmd === "confirm.accept" && !blade.confirm) throw new Error("Datos mal formados");
+      if (m.cmd === "lighting.save" && !blade.confirmed) {
+        blade.confirm = true;
+        break;
+      }
+      blade.confirm = false;
+      blade.confirmed = true;
+      blade.busy = true;
+      const saved = structuredClone(d);
+      setTimeout(() => {
+        blade.saved = saved;
+        blade.busy = false;
+        blade.result = { text: "✓ " + saved.brightness + " %", error: false };
+        emitirEstado();
+      }, 700);
+      break;
+    }
+    default: throw new Error("Orden desconocida");
+  }
+}
+
+
 function construirEstado(s) {
+  const state = estadoAula(s);
+  const aula = s.modo === "ambos" || !s.blade;
+  const elegido = s.elegido;
+  state.keyboards = [];
+  if (aula && !["recognized", "noReceiver"].includes(s.kind)) {
+    state.keyboards.push({ id: "aula", name: state.connection.title, detail: state.connection.detail, selected: elegido === "aula" });
+  }
+  if (s.blade) {
+    const b = estadoBlade(s, s.blade);
+    state.keyboards.push({ id: "builtIn", name: b.keyboard.name, detail: b.connection.detail, selected: elegido === "builtIn" });
+    state.diagnostics = (aula ? state.diagnostics + "\n" : "") + b.keyboard.name + " · " + b.keyboard.code;
+    if (elegido === "builtIn") {
+      Object.assign(state, b);
+      state.tray.tooltip = "Tecla · " + b.keyboard.name;
+      state.backups.canBackupNow = false;
+      const tr = crearTraductor(s);
+      state.backups.note = tr("El teclado integrado no deja leer lo que tiene, así que no hay nada que copiar.");
+    }
+  }
+  return state;
+}
+
+function estadoAula(s) {
   const tr = crearTraductor(s);
   const nombre = "AULA F99 Pro";
   const porReceptor = s.kind === "connected";
@@ -246,7 +404,7 @@ function construirEstado(s) {
     ? {
       name: s.kind === "unknownModel" ? tr("Modelo desconocido") : nombre,
       code: s.kind === "unknownModel" ? "0x01A7" : "0x0158",
-      approximate: s.kind === "unknownModel",
+      hasBattery: true, approximate: s.kind === "unknownModel",
       layout: {
         columns: 19.5, rows: 6,
         keys: DIBUJO.map((k) => ({
@@ -314,6 +472,7 @@ function construirEstado(s) {
     };
   }
 
+  lighting.notes = [];
   const confirm = s.confirm
     ? {
       title: tr(porReceptor ? "¿Guardar en el teclado por radio?" : "¿Guardar en el teclado?"),
@@ -327,7 +486,7 @@ function construirEstado(s) {
 
   const folder = "/home/demo/.local/share/Tecla/Copias";
   const backups = {
-    folder,
+    folder, note: null,
     canBackupNow: tieneTeclado(s) && s.kind !== "unknownModel" && !s.backupBusy,
     busy: s.backupBusy,
     items: s.backups.map((b) => ({
@@ -366,6 +525,13 @@ export function crearCarcasa() {
   const params = new URLSearchParams(location.search);
   const escena = ESCENAS.includes(params.get("escena")) ? params.get("escena") : "cable";
   const s = estadoInicial(escena, params);
+  s.modo = params.get("teclado");
+  if (["blade", "blade-rgb", "ambos"].includes(s.modo)) s.blade = bladeInicial(s.modo !== "blade");
+  s.elegido = s.blade && s.modo !== "ambos" ? "builtIn" : "aula";
+  if (s.elegido === "builtIn") {
+    s.backups = [];
+    s.others = [];
+  }
   const oyentes = [];
   let ultimoEstado = 0;
   let estadoPendiente = null;
@@ -411,6 +577,11 @@ export function crearCarcasa() {
   };
 
   const comandos = {
+    "keyboard.select": ({ keyboard }) => {
+      if (s.modo !== "ambos" || !["aula", "builtIn"].includes(keyboard) ||
+          s.busy || s.confirm || s.backupBusy || s.blade.busy || s.blade.confirm) throw new Error("No disponible");
+      s.elegido = keyboard;
+    },
     hello: () => ({ version: "1.2.0", protocol: 1 }),
     setLanguage: (m) => {
       if (!IDIOMAS.some((l) => l.id === m.language)) throw new Error("Idioma desconocido");
@@ -519,7 +690,9 @@ export function crearCarcasa() {
       return;
     }
     try {
-      const result = fn(m);
+      const integrado = s.elegido === "builtIn";
+      if (integrado && m.cmd === "backup.now") throw new Error("No disponible");
+      const result = integrado && /^(lighting|confirm)\./.test(m.cmd) ? pedidoBlade(s.blade, m, emitirEstado) : fn(m);
       responder(m.id, true, result);
       if (m.cmd === "hello") {
         emitirTextos();

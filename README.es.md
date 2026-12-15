@@ -33,6 +33,33 @@ Para los teclados AULA es una alternativa al software oficial (AULA HUB): sin na
 > [!NOTE]
 > **Proyecto no oficial.** No está afiliado a AULA, a Ajazz ni a ningún otro fabricante de teclados, ni cuenta con su apoyo. Las marcas son de sus dueños y aquí se usan solo para decir con qué teclados funciona. Úsala bajo tu responsabilidad.
 
+## Windows y Linux (beta)
+
+La versión de escritorio admite batería, luces, colores por tecla y copias del AULA F99 Pro.
+Faltan la reasignación de teclas, las macros y la restauración de copias. **Aún no se ha probado
+con teclados físicos en estos sistemas.** El resto de esta guía describe la app de Mac.
+
+En estos modelos de 2020, Tecla detecta el teclado integrado y te permite elegir entre él y el
+AULA. **Solo se pueden configurar las luces.** Cierra Synapse antes de empezar. Tecla puede leer
+el brillo, pero el teclado no permite copiar el efecto y los colores anteriores.
+
+| Modelo | ID USB | Iluminación |
+|---|---|---|
+| Blade 15 Advanced | 1532:0253 | Por tecla |
+| Blade Pro 17 | 1532:0256 | Por tecla |
+| Blade 15 Base (principios) | 1532:0255 | Una zona |
+| Blade 15 Base (finales) | 1532:0268 | Una zona |
+| Blade Stealth 13 (principios) | 1532:0252 | Una zona |
+| Blade Stealth 13 (finales) | 1532:0259 | Una zona |
+| Book 13 | 1532:026A | Una zona |
+
+[Compila desde el código](desktop/README.md) o usa el instalador de una ejecución correcta del
+flujo desktop. Windows puede mostrar un aviso de SmartScreen porque el instalador no está firmado.
+Los paquetes .deb y .rpm instalan la regla de permisos. Para el AppImage usa el comando que
+ofrece la ventana o sigue las [instrucciones de udev](desktop/linux/README.md). Para informar de
+un problema, copia el diagnóstico en General, revísalo y adjúntalo junto con el modelo, la versión
+del sistema y los pasos para reproducirlo.
+
 ## Qué hace
 
 - **Reconoce el teclado solo**, por el receptor 2.4G o por el cable USB. Muestra el modelo y cómo está conectado.

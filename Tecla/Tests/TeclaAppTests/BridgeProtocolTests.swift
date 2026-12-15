@@ -33,7 +33,7 @@ import TeclaKit
     let indices = keys.compactMap { $0["index"]?.intValue }
     #expect(Set(indices).count == indices.count && !indices.isEmpty)
     // No field is left out: the contract's top-level fields, all there.
-    #expect(Set(state.objectValue!.keys) == ["app", "tray", "connection", "keyboard", "battery", "lighting", "confirm",
+    #expect(Set(state.objectValue!.keys) == ["app", "tray", "connection", "keyboards", "keyboard", "battery", "lighting", "confirm",
                                              "others", "backups", "diagnostics"])
     #expect(state["confirm"] == .null)
     #expect(state["backups"]?["folder"]?.stringValue?.hasPrefix(rig.folder.path) == true)
@@ -367,11 +367,10 @@ import TeclaKit
     #expect(process.terminationStatus == 0)
     let written = try String(contentsOf: out, encoding: .utf8)
     #expect(written == LinuxUdevRule.text)
-    #expect(written == """
-        KERNEL=="hidraw*", SUBSYSTEM=="hidraw", ATTRS{idVendor}=="258a", ATTRS{idProduct}=="010c", TAG+="uaccess"
-        KERNEL=="hidraw*", SUBSYSTEM=="hidraw", ATTRS{idVendor}=="3554", ATTRS{idProduct}=="fa09", TAG+="uaccess"
-
-        """)
+    let rule = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+        .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        .appendingPathComponent("desktop/linux/70-tecla.rules")
+    #expect(written == (try String(contentsOf: rule, encoding: .utf8)))
     let calls = try String(contentsOf: log, encoding: .utf8).split(separator: "\n").map(String.init)
     #expect(calls == [
         "sudo tee /etc/udev/rules.d/70-tecla.rules", "tee /etc/udev/rules.d/70-tecla.rules",

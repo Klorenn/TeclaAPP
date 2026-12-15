@@ -31,25 +31,109 @@ public final class HidapiBackend: HidBackend {
         where !ids.contains(where: { $0 == (criterion.vendorID, criterion.productID) }) {
             ids.append((criterion.vendorID, criterion.productID))
         }
+        return enumerate(ids)
+    }
+
+    public func enumerate(vendorID: Int, productIDs: Set<Int>) throws -> [HidDeviceEntry] {
+        guard started else { throw IOKitError.hidOpenFailed }
+        return enumerate(productIDs.sorted().map { (vendorID, $0) })
+    }
+
+    private func enumerate(_ ids: [(vendorID: Int, productID: Int)]) -> [HidDeviceEntry] {
         var entries: [HidDeviceEntry] = []
         globalCalls.withLock { _ in
             for id in ids {
                 // NULL is also "none found".
-                guard let list = hid_enumerate(UInt16(id.vendorID), UInt16(id.productID)) else { continue }
+                guard let vendor = UInt16(exactly: id.vendorID), vendor != 0,
+                      let product = UInt16(exactly: id.productID), product != 0,
+                      let list = hid_enumerate(vendor, product) else { continue }
                 defer { hid_free_enumeration(list) }
-                var next: UnsafeMutablePointer<hid_device_info>? = list
-                while let info = next?.pointee {
-                    if let path = info.path {
-                        entries.append(HidDeviceEntry(
-                            path: String(cString: path), vendorID: Int(info.vendor_id), productID: Int(info.product_id),
-                            usagePage: Int(info.usage_page), usage: Int(info.usage),
-                            product: Self.string(info.product_string), interfaceNumber: Int(info.interface_number)))
-                    }
-                    next = info.next
-                }
+                entries += Self.entries(list)
             }
         }
         return entries
+    }
+
+    /// Every HID entry whose VID:PID is not one of `enumerate()`'s.
+    ///
+    /// - Linux: `hid_enumerate(0, 0)`, which reads udev and sysfs only (see `presence()`), in one
+    ///   call under `globalCalls`; the receiver's and the cable's entries are dropped here.
+    /// - Windows: `hid_enumerate(0, 0)` would ask every HID device for its strings, the receiver
+    ///   and the cable included, even during a cable call (which the monitor avoids). So the
+    ///   interfaces come from `tecla_hid_interface_list` (configuration manager only) and each is
+    ///   described by `tecla_hid_device_info` as `hid_enumerate` would, one interface per turn of
+    ///   `globalCalls` (the monitor's calls wait for one interface at most, never for the whole
+    ///   list); the receiver and the cable are opened with no access rights and asked for their
+    ///   attributes only, as the monitor's own `hid_enumerate` already does, and skipped.
+    /// Opening "with no access rights" cannot read or write reports, and nothing is ever opened
+    /// for use. Handles already open (the transports') are not touched on either system.
+    public func enumerateOthers() throws -> [HidDeviceEntry] {
+        guard started else { throw IOKitError.hidOpenFailed }
+        var skip: [UInt16] = BladeCatalog.models.flatMap {
+            [UInt16(BladeCatalog.vendorID), UInt16($0.productID)]
+        }
+        for criterion in DeviceMatching.criteria {
+            let pair = [UInt16(criterion.vendorID), UInt16(criterion.productID)]
+            if !stride(from: 0, to: skip.count, by: 2).contains(where: { Array(skip[$0...$0 + 1]) == pair }) {
+                skip += pair
+            }
+        }
+        #if os(Windows)
+        guard let list = globalCalls.withLock({ _ in tecla_hid_interface_list() }) else { throw IOKitError.hidIOFailed }
+        defer { tecla_hid_free(list) }
+        var entries: [HidDeviceEntry] = []
+        var cursor = list
+        while cursor.pointee != 0 {
+            var length = 0
+            while cursor[length] != 0 { length += 1 }
+            let path = UnsafePointer(cursor)
+            globalCalls.withLock { _ in
+                guard let info = tecla_hid_device_info(path, skip, Int32(skip.count / 2)) else { return }
+                defer { hid_free_enumeration(info) }
+                entries += Self.entries(info)
+            }
+            cursor += length + 1
+        }
+        return entries
+        #else
+        let all: [HidDeviceEntry] = globalCalls.withLock { _ in
+            guard let list = hid_enumerate(0, 0) else { return [] }
+            defer { hid_free_enumeration(list) }
+            return Self.entries(list)
+        }
+        return all.filter { entry in
+            !stride(from: 0, to: skip.count, by: 2).contains {
+                Int(skip[$0]) == entry.vendorID && Int(skip[$0 + 1]) == entry.productID
+            }
+        }
+        #endif
+    }
+
+    /// The entries of one `hid_enumerate` list.
+    private static func entries(_ list: UnsafeMutablePointer<hid_device_info>) -> [HidDeviceEntry] {
+        var entries: [HidDeviceEntry] = []
+        var next: UnsafeMutablePointer<hid_device_info>? = list
+        while let info = next?.pointee {
+            if let path = info.path {
+                entries.append(HidDeviceEntry(
+                    path: String(cString: path), vendorID: Int(info.vendor_id), productID: Int(info.product_id),
+                    usagePage: Int(info.usage_page), usage: Int(info.usage),
+                    product: Self.string(info.product_string), interfaceNumber: Int(info.interface_number),
+                    bus: bus(info.bus_type)))
+            }
+            next = info.next
+        }
+        return entries
+    }
+
+    private static func bus(_ type: hid_bus_type) -> HidBus {
+        switch type {
+        case HID_API_BUS_USB: .usb
+        case HID_API_BUS_BLUETOOTH: .bluetooth
+        case HID_API_BUS_I2C: .i2c
+        case HID_API_BUS_SPI: .spi
+        default: .unknown
+        }
     }
 
     public func open(path: String) throws -> any HidHandle {
@@ -74,10 +158,18 @@ public final class HidapiBackend: HidBackend {
     /// udev and sysfs (`linux/hid.c`: `udev_enumerate_scan_devices`, `parse_uevent_info` on the
     /// sysfs `uevent`, `get_hid_report_descriptor_from_sysfs`), never the device.
     public func presence() -> [String]? {
+        presence(DeviceMatching.criteria.map { ($0.vendorID, $0.productID) })
+    }
+
+    public func presence(vendorID: Int, productIDs: Set<Int>) -> [String]? {
+        presence(productIDs.map { (vendorID, $0) })
+    }
+
+    private func presence(_ pairs: [(vendorID: Int, productID: Int)]) -> [String]? {
         #if os(Windows)
         guard started, let list = globalCalls.withLock({ _ in tecla_hid_interface_list() }) else { return nil }
         defer { tecla_hid_free(list) }
-        let ids = DeviceMatching.criteria.map { criterion -> String in
+        let ids = pairs.map { criterion -> String in
             func hex(_ value: Int) -> String {
                 let digits = String(value, radix: 16)
                 return String(repeating: "0", count: max(0, 4 - digits.count)) + digits

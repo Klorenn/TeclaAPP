@@ -88,6 +88,11 @@ export function throttle(fn, ms = 60) {
       timer = setTimeout(tick, ms);
     }
   };
+  llamar.cancelar = () => {
+    clearTimeout(timer);
+    timer = null;
+    pending = null;
+  };
   llamar.flush = () => {
     if (!pending) return;
     const args = pending;

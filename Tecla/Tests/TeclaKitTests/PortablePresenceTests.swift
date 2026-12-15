@@ -38,21 +38,68 @@ private func entry(_ path: String, _ vid: Int, _ pid: Int, _ page: Int, _ usage:
     #expect(HidapiRecognizedKeyboardsFeed.presences(in: entries).count == 1)
 }
 
-/// A list at once, then only on a change; never an open, never a battery.
+/// A list at once, then only on a change; never an open, never a battery. The feed asks the
+/// backend for every other device (`enumerateOthers`), never for the monitor's list.
 @Test func hidapiFeedReportsChangesAndOpensNothing() async throws {
     let backend = FakeHidBackend()
-    backend.set([entry("/dev/hidraw7", 0x046D, 0xC336, 0x01, 0x06, "G213")])
+    backend.set(HidDeviceEntry.linuxReceiver())
+    backend.setOthers([entry("/dev/hidraw7", 0x046D, 0xC336, 0x01, 0x06, "G213")])
     let feed = HidapiRecognizedKeyboardsFeed(backend: backend, interval: .milliseconds(20))
     var iterator = feed.keyboards().makeAsyncIterator()
 
     let first = try #require(await iterator.next())
     #expect(first.map(\.keyboard.productID) == [0xC336] && first.allSatisfy { $0.battery == nil })
+    #expect(backend.otherListings == 1)
 
-    backend.set([])
+    backend.setOthers([])
     let second = try #require(await iterator.next())
     #expect(second.isEmpty)
     #expect(backend.opened.isEmpty)
-    #expect(backend.enumerations >= 2)
+    #expect(backend.otherListings >= 2)
+    #expect(backend.enumerations == 0)
+}
+
+/// One full listing per period, whether the monitor's presence snapshot changes or not: it covers
+/// only the receiver and the cable, so the feed never reads it.
+@Test func hidapiFeedListsOncePerPeriodWhateverThePresence() async throws {
+    let backend = FakeHidBackend()
+    let feed = HidapiRecognizedKeyboardsFeed(backend: backend, interval: .milliseconds(30))
+    let task = Task { for await _ in feed.keyboards() {} }
+    defer { task.cancel() }
+
+    try await hidWaitUntil { backend.otherListings >= 3 }
+    backend.state.withLock { $0.presence = ["a"] }
+    let before = backend.otherListings
+    try await hidWaitUntil { backend.otherListings >= before + 3 }
+    backend.state.withLock { $0.presence = ["a", "b"] }
+    try await hidWaitUntil { backend.otherListings >= before + 6 }
+    #expect(backend.presenceCalls == 0 && backend.enumerations == 0 && backend.opened.isEmpty)
+
+    // Never faster than the period: 3 listings take at least two periods.
+    let clock = ContinuousClock()
+    let start = clock.now
+    let from = backend.otherListings
+    try await hidWaitUntil { backend.otherListings >= from + 3 }
+    #expect(clock.now - start >= .milliseconds(55))
+}
+
+/// The bus type: Bluetooth reads as Bluetooth; I2C and SPI (a laptop's own keyboard) are built in
+/// and left out, as the Mac leaves out its own; USB and unknown read as USB, as before.
+@Test func hidapiBusTypeGivesTheLinkAndBuiltIn() {
+    func recognised(_ bus: HidBus) -> RecognizedKeyboard? {
+        let entry = HidDeviceEntry(path: "/dev/hidraw4", vendorID: 0x1234, productID: 0x5678, usagePage: 0x01,
+                                   usage: 0x06, product: "Keyboard K", interfaceNumber: 0, bus: bus)
+        let interfaces = HidapiRecognizedKeyboardsFeed.interfaces(in: [entry])
+        #expect(interfaces.first?.builtIn == (bus == .i2c || bus == .spi))
+        return HidapiRecognizedKeyboardsFeed.presences(in: [entry]).first?.keyboard
+    }
+    #expect(recognised(.bluetooth)?.link == .bluetooth)
+    #expect(recognised(.usb)?.link == .usb)
+    #expect(recognised(.unknown)?.link == .usb)
+    #expect(recognised(.i2c) == nil)
+    #expect(recognised(.spi) == nil)
+    #expect(HidDeviceEntry(path: "p", vendorID: 1, productID: 2, usagePage: 1, usage: 6, product: "",
+                           interfaceNumber: 0).bus == .unknown)
 }
 
 @Test func displayPathPerSystem() {

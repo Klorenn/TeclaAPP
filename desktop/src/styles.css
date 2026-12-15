@@ -348,7 +348,7 @@ code, pre { font-family: var(--fuente-mono); font-size: 12.5px; }
 
 /* Brillo y velocidad */
 .niveles { display: grid; gap: 14px; }
-.deslizador-fila { display: grid; grid-template-columns: minmax(90px, max-content) 1fr 2.5ch; gap: 16px; align-items: center; }
+.deslizador-fila { display: grid; grid-template-columns: minmax(90px, max-content) 1fr 3.5ch; gap: 16px; align-items: center; }
 .deslizador-etiqueta { font-weight: 500; }
 .deslizador-valor { text-align: right; font-variant-numeric: tabular-nums; font-weight: 600; }
 .deslizador {
@@ -511,3 +511,8 @@ code, pre { font-family: var(--fuente-mono); font-size: 12.5px; }
   .efecto:focus-within, .color-libre-marco:focus-within { outline: 2px solid var(--acento-fuerte); outline-offset: 2px; }
   .segmento:focus-within { outline: 2px solid var(--acento-fuerte); outline-offset: 1px; }
 }
+
+#selector-teclado { min-width: 0; max-width: 100%; text-overflow: ellipsis; font-weight: 600; }
+.estado-icono[data-kind="builtIn"], .cabecera-icono[data-kind="builtIn"] { color: var(--acento-fuerte); background: var(--acento-suave); }
+.notas-luces { border-inline-start: 3px solid var(--acento-fuerte); }
+.notas-luces > p:first-child { margin-top: 0; }

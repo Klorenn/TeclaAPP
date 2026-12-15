@@ -37,7 +37,8 @@ extension UserDefaults: PreferenceStorage {
 
 /// The preferences off the Mac: one JSON object of strings, `{"apariencia":"dark","idioma":"en"}`,
 /// with the same keys and values as the Mac's `UserDefaults`. Read once when made; every change
-/// is written at once, atomically. A missing file is no preference yet; one that cannot be read
+/// is written at once, atomically, with every string value read (under any key, known or not);
+/// a value that is not a string is not kept and is gone after the next write. A missing file is no preference yet; one that cannot be read
 /// as such an object is set aside as `ajustes.json.malo` (`.malo-2`… if that is taken), never
 /// deleted, and the defaults are used.
 final class PreferencesFile: PreferenceStorage {
@@ -62,7 +63,7 @@ final class PreferencesFile: PreferenceStorage {
 
     func setSystemLanguage(_ code: String) {}
 
-    /// Values that are not strings are skipped (no key Tecla writes holds one).
+    /// Values that are not strings are dropped (no key Tecla writes holds one).
     private static func load(_ url: URL) -> (values: [String: String], writable: Bool) {
         guard FileManager.default.fileExists(atPath: url.path) else { return ([:], true) }
         guard let data = try? Data(contentsOf: url),

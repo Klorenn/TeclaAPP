@@ -44,6 +44,8 @@ export function crearCopias(raiz, ctx) {
       const b = s.backups || { items: [] };
       carpeta = b.folder || "";
       setText(titulo, t("Copias"));
+      show(intro, !b.note);
+      show(vacioTexto, !b.note);
       setText(intro, t("Antes de guardar algo en el teclado, Tecla hace una copia de lo que tiene. Las copias nunca se borran."));
       setText(carpetaEtiqueta, t("Carpeta"));
       setText(carpetaRuta, carpeta);
@@ -52,10 +54,10 @@ export function crearCopias(raiz, ctx) {
       setText(ahora, b.busy ? t("Haciendo la copia…") : t("Hacer copia ahora"));
       attr(ahora, "aria-disabled", String(!b.canBackupNow || Boolean(b.busy)));
       attr(ahora, "aria-busy", b.busy ? "true" : null);
-      const r = b.result;
+      const r = b.note ? { text: b.note } : b.result;
       setText(resultado, r ? r.text : !b.canBackupNow && !b.busy ? t("Para hacer una copia, conecta un teclado AULA que Tecla conozca.") : "");
       resultado.classList.toggle("error", Boolean(r && r.error));
-      resultado.classList.toggle("bien", Boolean(r && !r.error));
+      resultado.classList.toggle("bien", Boolean(r && !b.note && !r.error));
 
       const items = b.items || [];
       setText(listaTitulo, t("Copias guardadas"));

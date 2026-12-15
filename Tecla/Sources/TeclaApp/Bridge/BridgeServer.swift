@@ -24,6 +24,7 @@ struct WindowSignalSink {
 struct BridgeConfig {
     /// `app.demo`: the simulated keyboard.
     var demo = false
+    var blade: BuiltInKeyboardModel?
     var platform = AppDirectories.Platform.current
     var signals = WindowSignalSink.system
     /// Times the `state` throttle and the wait for saves on quitting.
@@ -81,6 +82,20 @@ final class BridgeServer {
     /// saves are cancelled and waited for (a block on its way is never cut, 15 s at most
     /// otherwise), the unanswered language and appearance are saved, and the `reply` to `quit`
     /// goes last. Returns when the core may exit.
+    var aulaPresent: Bool {
+        switch model.state {
+        case .connected, .cable, .noPermission, .keyboardAsleep, .connecting: true
+        default: false
+        }
+    }
+
+    var builtInSelected: Bool {
+        guard let blade = config.blade, blade.model != nil else { return false }
+        if blade.needsConfirmation || blade.busy { return true }
+        if lighting.asked != nil || model.saveBusy || model.saves.isRunning || backupBusy { return false }
+        return !aulaPresent || prefs.prefersBuiltIn
+    }
+
     func run() async {
         var quitID: Int?
         for await input in io.lines {
@@ -104,7 +119,7 @@ final class BridgeServer {
             }
             return nil
         case .line(let line):
-            switch BridgeCommands.parse(line) {
+            switch BridgeCommands.parse(line, builtIn: builtInSelected) {
             case .failure(let refusal):
                 replyError(refusal.id, refusal.text)
                 return nil
@@ -118,7 +133,34 @@ final class BridgeServer {
 
     private func run(_ request: BridgeRequest) {
         let id = request.id
+        let blade = config.blade
+        let refusal = BridgeRefusal(id: id, reason: .outOfRange).text
         switch request.command {
+        case .keyboardSelect(let name):
+            guard !model.saveBusy, !model.saves.isRunning, !backupBusy, lighting.asked == nil,
+                  blade?.busy != true, blade?.needsConfirmation != true,
+                  name == "aula" ? aulaPresent : blade?.model != nil else {
+                replyError(id, tr("No se puede cambiar de teclado ahora."))
+                return
+            }
+            prefs.prefersBuiltIn = name == "builtIn"
+            reply(id)
+            sendState()
+            return
+        case .lightingSelect, .lightingSet, .lightingPaint, .lightingRevert, .lightingSave,
+             .confirmAccept, .confirmCancel:
+            if builtInSelected, let blade {
+                guard answer(id, refusal: blade.edit(request.command) ? nil : refusal) else { return }
+                sendState()
+                return
+            }
+        case .backupNow where builtInSelected:
+            replyError(id, BridgeState.noBladeBackup)
+            return
+        default: break
+        }
+        switch request.command {
+        case .keyboardSelect: return
         case .hello:
             reply(id, .object(["version": .string(AppVersion.version), "protocol": .int(Self.protocolVersion)]))
             sendStrings()
@@ -154,6 +196,7 @@ final class BridgeServer {
             backUp()
             reply(id)
         case .recheck:
+            blade?.recheck()
             model.recheckPermission()
             reply(id)
         case .keyActivity(let down):
@@ -162,7 +205,10 @@ final class BridgeServer {
         case .windowFocus(let focused):
             config.signals.focus(focused)
             // The window is in front again: a read skipped meanwhile goes now.
-            if focused { model.readSkipped() }
+            if focused {
+                model.readSkipped()
+                blade?.retryAfterFocus()
+            }
             reply(id)
         case .quit:
             return  // handled by `run()`
@@ -189,7 +235,7 @@ final class BridgeServer {
 
     /// «Hacer copia ahora», as on the Mac: through the receiver, with the keyboard identified.
     var canBackupNow: Bool {
-        guard !backupBusy, !quitting, case .connected = model.state else { return false }
+        guard !builtInSelected, !backupBusy, !quitting, case .connected = model.state else { return false }
         return model.session != nil
     }
 
@@ -230,6 +276,7 @@ final class BridgeServer {
         if model.saves.cancelForQuit() {
             _ = await model.saves.waitToQuit(clock: config.clock)
         }
+        await config.blade?.waitToQuit()
         prefs.saveIfUnanswered()
         if let id { reply(id) }
     }

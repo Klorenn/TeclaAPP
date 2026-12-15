@@ -2,12 +2,15 @@
 import { h, setText, show, replaceKids } from "../dom.js";
 import { icono, bateria } from "../icons.js";
 import { t } from "../i18n.js";
+import { crearDibujo } from "./dibujo.js";
 import { copiar } from "./copiar.js";
 
 /** Qué le decimos a la persona en cada estado de la conexión, y qué puede hacer. */
 function explicacion(s) {
   const c = s.connection || {};
   switch (c.kind) {
+    case "builtIn":
+      return !s.lighting?.available && c.message ? { texto: "", buscar: true } : null;
     case "connecting":
       return { texto: t("Tecla está hablando con el teclado. Tarda unos segundos."), buscar: false };
     case "asleep":
@@ -69,7 +72,9 @@ export function crearTeclado(raiz, ctx) {
   const tarjetaOtros = h("div", { class: "tarjeta" }, otrosTitulo, otrosTexto, otrosLista);
 
   const rejilla = h("div", { class: "rejilla-dos" }, tarjetaBat, tarjetaDatos);
-  raiz.append(titulo, tarjetaEstado, rejilla, tarjetaOtros);
+  const dibujo = crearDibujo(() => {}, true);
+  const muestra = h("div", { class: "tarjeta dibujo" }, dibujo.el);
+  raiz.append(titulo, tarjetaEstado, rejilla, muestra, tarjetaOtros);
 
   let ultimoIcono = "";
   let ultimosOtros = "";
@@ -88,7 +93,7 @@ export function crearTeclado(raiz, ctx) {
       const ex = explicacion(s);
       setText(estTexto, ex ? ex.texto : "");
       // Si el núcleo trae instrucciones, ellas lo dicen todo; no repetimos la frase general.
-      show(estTexto, Boolean(ex) && !(ex.permiso && c.help && c.help.text));
+      show(estTexto, Boolean(ex?.texto) && !(ex.permiso && c.help && c.help.text));
 
       const help = c.help;
       show(ayuda, Boolean(help));
@@ -100,14 +105,14 @@ export function crearTeclado(raiz, ctx) {
       }
       show(buscar, Boolean(ex && ex.buscar));
       setText(buscar, ex && ex.permiso ? t("Ya está, volver a buscar") : t("Volver a buscar"));
-      const listo = c.kind === "cable" || c.kind === "connected";
+      const listo = c.kind === "builtIn" || c.kind === "cable" || c.kind === "connected";
       show(ir, listo && Boolean(s.lighting?.available));
       setText(ir, t("Cambiar la iluminación"));
       show(acciones, !buscar.hidden || !ir.hidden);
 
       // Batería
       const b = s.battery;
-      show(tarjetaBat, Boolean(s.keyboard));
+      show(tarjetaBat, Boolean(s.keyboard && s.keyboard.hasBattery !== false));
       setText(batTitulo, t("Batería"));
       if (b) {
         batDibujo.replaceChildren(bateria(b.level, b.charging));
@@ -131,6 +136,7 @@ export function crearTeclado(raiz, ctx) {
       setText(datosTitulo, t("Teclado"));
       if (k) {
         const filas = [[t("Modelo"), k.name], [t("Código"), k.code], [t("Conexión"), c.detail]];
+        if (k.firmware) filas.push([t("Firmware"), k.firmware]);
         if (k.approximate) filas.push([t("Dibujo"), t("Dibujo aproximado")]);
         const clave = JSON.stringify(filas);
         if (datos.dataset.clave !== clave) {
@@ -140,6 +146,8 @@ export function crearTeclado(raiz, ctx) {
       }
 
       show(rejilla, Boolean(k));
+      show(muestra, c.kind === "builtIn" && Boolean(k?.layout && s.lighting?.draft));
+      if (!muestra.hidden) dibujo.actualizar(s);
 
       // Otros teclados
       const otros = s.others || [];

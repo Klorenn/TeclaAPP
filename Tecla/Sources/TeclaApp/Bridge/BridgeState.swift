@@ -14,22 +14,39 @@ enum BridgeState {
         let session = server.lighting
         session.sync()
         let connection = connection(server)
-        let battery = battery(model)
+        let blade = server.config.blade
+        let selected = server.builtInSelected ? blade : nil
+        let battery: JSONValue = selected == nil ? battery(model) : .null
+        let active = selected.map(bladeConnection) ?? connection
+        let aula = keyboard(model, session)
+        var keyboards: [JSONValue] = []
+        if server.aulaPresent {
+            keyboards.append(.object(["id": .string("aula"), "selected": .bool(selected == nil),
+                                      "name": aula["name"] ?? .string("AULA"),
+                                      "detail": connection["detail"] ?? .string("")]))
+        }
+        var diagnostics = DiagnosticsText.text(for: model)
+        if let blade, let name = blade.model?.displayName {
+            keyboards.append(.object(["id": .string("builtIn"), "selected": .bool(selected != nil),
+                                      "name": .string(name), "detail": .string(blade.detail)]))
+            diagnostics += "\n\n" + blade.diagnostics
+        }
         return .object([
             "app": app(server),
-            "tray": tray(connection: connection, battery: battery),
-            "connection": connection,
-            "keyboard": keyboard(model, session),
+            "tray": tray(connection: active, battery: battery),
+            "connection": active,
+            "keyboards": .array(keyboards),
+            "keyboard": selected.map(bladeKeyboard) ?? aula,
             "battery": battery,
-            "lighting": lighting(model, session),
-            "confirm": confirm(session),
+            "lighting": selected.map(bladeLighting) ?? lighting(model, session),
+            "confirm": selected.map(bladeConfirm) ?? confirm(session),
             "others": .array(model.recognizedKeyboards.map { keyboard in
                 .object(["name": .string(keyboard.name),
                          "detail": .string(ConnectionText.detail(.recognized(keyboard),
                                                                  recognizedBattery: model.recognizedBatteries[keyboard]))])
             }),
             "backups": backups(server),
-            "diagnostics": .string(DiagnosticsText.text(for: model)),
+            "diagnostics": .string(diagnostics),
         ])
     }
 
@@ -45,7 +62,8 @@ enum BridgeState {
             "languages": .array(languageOrder.map { .object(["id": .string($0.rawValue), "name": .string($0.nativeName)]) }),
             "appearance": .string(server.prefs.appearance.rawValue),
             "focusNote": server.config.signals.needsWindowFocus()
-                ? .string(tr("En este sistema Tecla solo le habla al teclado mientras esta ventana está delante. Con la ventana detrás no se actualiza la batería."))
+                ? .string(server.builtInSelected ? tr("Mantén esta ventana delante para que Tecla pueda comunicarse con el teclado.")
+                    : tr("En este sistema Tecla solo le habla al teclado mientras esta ventana está delante. Con la ventana detrás no se actualiza la batería."))
                 : .null,
         ])
     }
@@ -135,6 +153,7 @@ enum BridgeState {
         return .object([
             "name": .string(name),
             "code": .string(code),
+            "hasBattery": .bool(true),
             "approximate": .bool(KeyboardLayout.isApproximate(for: drawn)),
             "layout": .object([
                 "columns": .double(columns),
@@ -209,6 +228,7 @@ enum BridgeState {
         }
         return .object([
             "available": .bool(available),
+            "notes": .array([]),
             "effects": .array(available ? session.effects.map {
                 .object(["id": .int($0), "name": .string(LightingSummary.name(for: $0))])
             } : []),
@@ -242,6 +262,7 @@ enum BridgeState {
         return .object([
             "folder": .string(server.model.backupRoot.path),
             "canBackupNow": .bool(server.canBackupNow),
+            "note": server.builtInSelected ? .string(noBladeBackup) : .null,
             "busy": .bool(server.backupBusy),
             "items": .array(server.backupList().map { manifest in
                 .object([

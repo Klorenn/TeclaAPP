@@ -18,6 +18,8 @@ const NEGRO = "#000000";
 function vacio(s) {
   const c = s.connection || {};
   switch (c.kind) {
+    case "builtIn":
+      return { icono: "teclado", titulo: c.title, texto: c.message || c.detail, ir: true };
     case "noPermission":
       return { icono: "candado", titulo: t("Falta un permiso"), texto: t("Antes de cambiar las luces, Tecla necesita permiso para abrir el teclado. En «Teclado» está lo que hay que hacer."), ir: true };
     case "asleep":
@@ -111,8 +113,8 @@ export function crearIluminacion(raiz, ctx) {
       if (falta > 0) { reintento = setTimeout(reconciliar, falta + 10); return; }
       if (entrada.value !== String(delNucleo)) {
         entrada.value = String(delNucleo);
-        setText(valor, String(delNucleo));
       }
+      setText(valor, String(delNucleo));
       attr(entrada, "aria-valuetext", t("%ld de %ld", Number(entrada.value), Number(entrada.max)));
       pintarRelleno(entrada);
     };
@@ -236,8 +238,9 @@ export function crearIluminacion(raiz, ctx) {
   // El aviso de guardado (por qué no se puede, que es experimental…) va encima de la barra.
   const notaGuardar = h("p", { class: "nota-guardar" }, icono("info"), estNota);
 
+  const notas = h("div", { class: "tarjeta notas-luces", role: "note" });
   const editor = h("div", { class: "editor" },
-    tarjetaDibujo, tarjetaPintura,
+    notas, tarjetaDibujo, tarjetaPintura,
     h("div", { class: "bloque" }, efTitulo, efectos),
     tarjetaNiveles,
     bloqueColor,
@@ -292,6 +295,14 @@ export function crearIluminacion(raiz, ctx) {
   }
 
   const vista = {
+    vaciar: antesDeOrden,
+    cancelar() {
+      for (const fn of [brillo.mandar, velocidad.mandar, mandarColor, enviarPintura]) fn.cancelar();
+      brillo.soltarGuardia();
+      velocidad.soltarGuardia();
+      colTocado = 0;
+      dibujo.quitarSeleccion();
+    },
     actualizar(s) {
       ultimo = s;
       setText(titulo, t("Iluminación"));
@@ -299,6 +310,7 @@ export function crearIluminacion(raiz, ctx) {
       const disponible = Boolean(l.available && l.draft && s.keyboard);
       show(panelVacio, !disponible);
       show(editor, disponible);
+      editor.inert = Boolean(l.save?.busy && s.connection?.kind === "builtIn");
       show(barra, disponible);
       if (!disponible) {
         const v = vacio(s);
@@ -311,6 +323,14 @@ export function crearIluminacion(raiz, ctx) {
       }
       const d = l.draft;
 
+      const integrado = s.connection?.kind === "builtIn";
+      const textos = l.notes || [];
+      show(notas, textos.length > 0);
+      if (notas.dataset.firma !== JSON.stringify(textos)) {
+        notas.dataset.firma = JSON.stringify(textos);
+        replaceKids(notas, textos.map(texto => h("p", { class: "tarjeta-texto" }, texto)));
+      }
+
       // Dibujo
       dibujo.actualizar(s);
       const editable = Boolean(d.custom && d.perKey && d.perKeyEditable);
@@ -319,7 +339,7 @@ export function crearIluminacion(raiz, ctx) {
         textoPie = t("Haz clic en una tecla para elegirla o arrastra sobre varias. Después elige un color.");
       }
       else if (d.custom) textoPie = t("En Personalizado cada tecla guarda su propio color");
-      else textoPie = l.saved ? t("En el teclado: %@", l.saved) : "";
+      else textoPie = integrado ? l.saved || "" : l.saved ? t("En el teclado: %@", l.saved) : "";
       if (s.keyboard?.approximate) textoPie = `${textoPie} · ${t("Dibujo aproximado")}`.replace(/^ · /, "");
       setText(pie, textoPie);
       show(pie, Boolean(textoPie));
@@ -348,7 +368,7 @@ export function crearIluminacion(raiz, ctx) {
       show(brillo.fila, Boolean(d.usesBrightness));
       show(velocidad.fila, Boolean(d.usesSpeed));
       show(tarjetaNiveles, Boolean(d.usesBrightness || d.usesSpeed));
-      brillo.actualizar(t("Brillo"), d.brightness, l.maxBrightness);
+      brillo.actualizar(integrado ? t("Brillo") + " (%)" : t("Brillo"), d.brightness, l.maxBrightness);
       velocidad.actualizar(t("Velocidad"), d.speed, l.maxSpeed);
 
       // Color: las muestras solo si el efecto guarda un color; el interruptor solo si tiene
@@ -377,12 +397,12 @@ export function crearIluminacion(raiz, ctx) {
       const sv = l.save || {};
       setText(deshacer, t("Deshacer"));
       attr(deshacer, "aria-disabled", String(!d.changed || Boolean(sv.busy)));
-      attr(deshacer, "title", t("Vuelve los controles a lo leído del teclado; no cambia el teclado"));
+      attr(deshacer, "title", integrado ? null : t("Vuelve los controles a lo leído del teclado; no cambia el teclado"));
       setText(guardar, sv.busy ? t("Guardando…") : t("Guardar en el teclado"));
       attr(guardar, "aria-disabled", String(!sv.enabled || Boolean(sv.busy)));
       attr(guardar, "aria-busy", sv.busy ? "true" : null);
       show(via, Boolean(sv.linkText));
-      via.replaceChildren(icono(sv.link === "receiver" ? "receptor" : "cable"), h("span", null, sv.linkText || ""));
+      via.replaceChildren(icono(sv.link === "builtIn" ? "teclado" : sv.link === "receiver" ? "receptor" : "cable"), h("span", null, sv.linkText || ""));
 
       let texto = "";
       let clase = "";

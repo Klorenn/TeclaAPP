@@ -132,6 +132,7 @@ private let notUIText: [String: Set<String>] = [
     "TeclaKit/Backup/BackupStore.swift": ["receptor", "desconocido"],
     "TeclaApp/BackupsView.swift": ["receptor"],
     // Files in `AppDirectories.data` (~/Library/Application Support/Tecla on the Mac).
+    "TeclaApp/BuiltIn/BladeMemory.swift": ["integrado-%04x.json"],
     "TeclaApp/StatusFile.swift": ["estado.txt"],
     "TeclaKit/Battery/BatteryHistory.swift": ["bateria.json"],
     // Tells one connection from the next (`.task(id:)`), never shown.

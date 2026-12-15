@@ -33,6 +33,32 @@ For AULA keyboards it's an alternative to the official software (AULA HUB): no b
 > [!NOTE]
 > **Unofficial project.** It is not affiliated with or endorsed by AULA, Ajazz or any other keyboard maker. Brand names are trademarks of their owners and are used here only to say which keyboards it works with. Use it at your own risk.
 
+## Windows and Linux beta
+
+The desktop beta supports battery, lighting, per-key colors and backups on the AULA F99 Pro.
+Key remapping, macros and backup restoration are unavailable. **No physical keyboard has been
+tested on either platform yet.** The rest of this README describes the Mac app.
+
+On these 2020 laptops, Tecla detects the built-in keyboard and lets you choose it alongside
+an AULA. **Lighting only.** Close Synapse first. Tecla can read back brightness, but cannot
+back up the previous effect or colors.
+
+| Model | USB ID | Lighting |
+|---|---|---|
+| Blade 15 Advanced | 1532:0253 | Per key |
+| Blade Pro 17 | 1532:0256 | Per key |
+| Blade 15 Base (early) | 1532:0255 | Single zone |
+| Blade 15 Base (late) | 1532:0268 | Single zone |
+| Blade Stealth 13 (early) | 1532:0252 | Single zone |
+| Blade Stealth 13 (late) | 1532:0259 | Single zone |
+| Book 13 | 1532:026A | Single zone |
+
+[Build from source](desktop/README.md) or use the installer from a successful desktop workflow.
+Windows installers are unsigned and may trigger SmartScreen. Linux .deb and .rpm packages
+install the permissions rule. For AppImage, use the command in the app or follow the
+[udev instructions](desktop/linux/README.md). To report an issue, copy diagnostics from General,
+review them and include them with the model, OS version and steps to reproduce.
+
 ## What it does
 
 - **Recognizes the keyboard on its own**, through the 2.4G receiver or the USB cable. It shows the model and how it's connected.

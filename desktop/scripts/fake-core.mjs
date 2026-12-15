@@ -21,24 +21,26 @@ const log = (text) => process.stderr.write(`fake-core: ${text}\n`);
 function state() {
   return {
     app: { version: "1.2.0", build: "4", platform: process.platform === "win32" ? "windows" : process.platform === "darwin" ? "macos" : "linux",
-           demo, language: "es", languages: [{ id: "es", name: "Español" }, { id: "en", name: "English" }], appearance: "system" },
+           demo, language: "es", languages: [{ id: "es", name: "Español" }, { id: "en", name: "English" }], appearance: "system", focusNote: null },
     tray: { tooltip: "Tecla · AULA F99 Pro · 87 %", open: "Abrir Tecla", quit: "Salir" },
+    keyboards: [{ id: "aula", name: "AULA F99 Pro", detail: "Cable USB", selected: true }],
     connection: { kind: "cable", title: "AULA F99 Pro", detail: "Cable USB", message: null, help: null },
-    keyboard: { name: "AULA F99 Pro", code: "0x0158", approximate: false,
+    keyboard: { name: "AULA F99 Pro", code: "0x0158", hasBattery: true, approximate: false,
                 layout: { columns: 19.5, rows: 6, keys: [{ id: 0, index: 0, label: "Esc", x: 0, row: 0, width: 1, tall: false }] } },
     battery: { level: 87, charging: false, title: "87 %", detail: "Quedan unas 30 h" },
     lighting: {
-      available: true,
+      available: true, notes: [],
       effects: [{ id: 277, name: "Personalizado" }, { id: 1, name: "Estático" }],
       maxBrightness: 9, maxSpeed: 4,
       draft: { effect: 1, brightness: 9, speed: 3, color: "#ff0000", multicolor: false, usesBrightness: true, usesSpeed: false,
-               showsColor: true, custom: false, perKey: Array(126).fill("#000000"), perKeyEditable: true, perKeyNote: null, changed: false },
+               showsColor: true, showsMulticolor: true,
+               colorNote: "Todo el teclado del color elegido.", custom: false, perKey: Array(126).fill("#000000"), perKeyEditable: true, perKeyNote: null, changed: false },
       saved: "Estático, brillo 9",
       save: { link: "cable", linkText: "Por cable", enabled: false, note: null, busy: false, result: null },
     },
     confirm: null,
     others: [],
-    backups: { folder, canBackupNow: true, busy: false, items: [], result: null },
+    backups: { folder, note: null, canBackupNow: true, busy: false, items: [], result: null },
     diagnostics: "Tecla 1.2.0 (4) · núcleo falso" + (env.FAKE_CORE_BIG === "1" ? "\n" + "x".repeat(100_000) : ""),
   };
 }
@@ -77,8 +79,15 @@ rl.on("line", (line) => {
       out({ type: "reply", id, ok: true, result: null });
       out({ type: "notify", title: "Batería baja", body: "AULA F99 Pro: queda un 15 %." });
       break;
-    default:
+    case "keyActivity":
+    case "windowFocus":
+      // Accepted, and (per PUENTE.md) no state after them.
       out({ type: "reply", id, ok: true, result: null });
+      break;
+    default:
+      // Any other accepted request is followed by a fresh state (PUENTE.md).
+      out({ type: "reply", id, ok: true, result: null });
+      out({ type: "state", state: state() });
   }
 });
 rl.on("close", () => {

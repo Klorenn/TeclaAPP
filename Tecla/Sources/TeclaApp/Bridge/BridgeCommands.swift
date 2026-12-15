@@ -4,6 +4,7 @@ import TeclaKit
 /// nothing more. There is no request for key maps, macros or restoring, and none that sends
 /// bytes: everything a request can do to the keyboard goes through `AppModel`.
 enum BridgeCommand: Equatable {
+    case keyboardSelect(String)
     case hello
     case setLanguage(AppLanguage)
     case setAppearance(Appearance)
@@ -70,14 +71,14 @@ struct BridgeRefusal: Error, Equatable {
 enum BridgeCommands {
     /// Parses and checks one line. Ranges that depend on the keyboard (effects, key ids) are
     /// checked when the request is run (`LightingSession`).
-    static func parse(_ line: String) -> Result<BridgeRequest, BridgeRefusal> {
+    static func parse(_ line: String, builtIn: Bool = false) -> Result<BridgeRequest, BridgeRefusal> {
         guard let value = JSONValue.parse(line), let fields = value.objectValue else {
             return .failure(BridgeRefusal(id: nil, reason: .malformed))
         }
         guard let id = fields["id"]?.intValue, id >= 1 else { return .failure(BridgeRefusal(id: nil, reason: .malformed)) }
         guard let cmd = fields["cmd"]?.stringValue else { return .failure(BridgeRefusal(id: id, reason: .malformed)) }
         do {
-            return .success(BridgeRequest(id: id, command: try command(cmd, fields)))
+            return .success(BridgeRequest(id: id, command: try command(cmd, fields, builtIn: builtIn)))
         } catch {
             return .failure(BridgeRefusal(id: id, reason: error))
         }
@@ -108,8 +109,17 @@ enum BridgeCommands {
         return KeyColor(r: UInt8(value >> 16), g: UInt8((value >> 8) & 0xFF), b: UInt8(value & 0xFF))
     }
 
-    private static func command(_ cmd: String, _ fields: [String: JSONValue]) throws(BridgeRefusal.Reason) -> BridgeCommand {
+    private static func command(_ cmd: String, _ fields: [String: JSONValue], builtIn: Bool) throws(BridgeRefusal.Reason) -> BridgeCommand {
+        // A hot-plug can switch keyboards before a queued window event reaches us.
+        if cmd.hasPrefix("lighting.") || cmd.hasPrefix("confirm.") || cmd == "backup.now",
+           let target = fields["keyboard"] {
+            guard target.stringValue == (builtIn ? "builtIn" : "aula") else { throw .outOfRange }
+        }
         switch cmd {
+        case "keyboard.select":
+            guard let name = fields["keyboard"]?.stringValue else { throw .malformed }
+            guard name == "aula" || name == "builtIn" else { throw .outOfRange }
+            return .keyboardSelect(name)
         case "hello": return .hello
         case "setLanguage":
             guard let id = fields["language"]?.stringValue else { throw .malformed }
@@ -123,7 +133,7 @@ enum BridgeCommands {
             guard let effect = fields["effect"]?.intValue else { throw .malformed }
             return .lightingSelect(effect: effect)
         case "lighting.set":
-            return .lightingSet(try edit(fields))
+            return .lightingSet(try edit(fields, builtIn: builtIn))
         case "lighting.paint":
             guard let keys = fields["keys"]?.arrayValue, let text = fields["color"]?.stringValue else { throw .malformed }
             let ids = keys.compactMap(\.intValue)
@@ -148,16 +158,16 @@ enum BridgeCommands {
     }
 
     /// At least one of `brightness`, `speed`, `color`, `multicolor`; each of its type and range.
-    private static func edit(_ fields: [String: JSONValue]) throws(BridgeRefusal.Reason) -> BridgeCommand.LightingEdit {
+    private static func edit(_ fields: [String: JSONValue], builtIn: Bool) throws(BridgeRefusal.Reason) -> BridgeCommand.LightingEdit {
         var edit = BridgeCommand.LightingEdit()
         if let value = fields["brightness"] {
             guard let level = value.intValue else { throw .malformed }
-            guard (0 ... EffectSimulator.maxBrightness).contains(level) else { throw .outOfRange }
+            guard (0 ... (builtIn ? BladeLighting.maxBrightness : EffectSimulator.maxBrightness)).contains(level) else { throw .outOfRange }
             edit.brightness = level
         }
         if let value = fields["speed"] {
             guard let level = value.intValue else { throw .malformed }
-            guard (0 ... EffectSimulator.maxSpeed).contains(level) else { throw .outOfRange }
+            guard (0 ... (builtIn ? BladeLighting.maxSpeed : EffectSimulator.maxSpeed)).contains(level) else { throw .outOfRange }
             edit.speed = level
         }
         if let value = fields["color"] {

@@ -5,9 +5,11 @@
   "type": "module",
   "scripts": {
     "tauri": "tauri",
+    "core": "node scripts/install-core.mjs",
     "fake-core": "node scripts/install-fake-core.mjs"
   },
   "devDependencies": {
     "@tauri-apps/cli": "2.13.1"
-  }
+  },
+  "packageManager": "pnpm@12.28.0"
 }

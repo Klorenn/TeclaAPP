@@ -45,6 +45,11 @@ final class AppPreferences {
         appearance = defaults.string(forKey: Self.appearanceKey).flatMap(Appearance.init(rawValue:)) ?? .system
     }
 
+    var prefersBuiltIn: Bool {
+        get { defaults.string(forKey: "tecladoElegido") == "builtIn" }
+        set { defaults.setString(newValue ? "builtIn" : "aula", forKey: "tecladoElegido") }
+    }
+
     /// The welcome has not been answered yet.
     var isFirstRun: Bool { language == nil }
 

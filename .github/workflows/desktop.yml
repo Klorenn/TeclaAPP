@@ -1,5 +1,5 @@
-# Tecla off macOS: builds and tests the Swift package (TeclaKit) on Linux and Windows.
-# Later tasks add the packaging of the desktop app to this same file.
+# Tecla off macOS: builds and tests the Swift package (TeclaKit) on Linux and Windows, and builds,
+# packages and starts the desktop app in demo mode on both.
 name: desktop
 
 on:
@@ -88,3 +88,260 @@ jobs:
             Write-Output "::warning::swift test failed; retrying once (timing-sensitive tests)"
             swift test --no-parallel
           }
+
+  # Package the release sidecar, install and exercise it in demo mode. Artifacts only.
+  app-linux:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 45
+    env:
+      RUST_VERSION: "1.100.1"
+      CARGO_TERM_COLOR: never
+    defaults:
+      run:
+        working-directory: desktop
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # Tauri 2's Debian/Ubuntu prerequisites (v2.tauri.app/start/prerequisites), plus what the
+      # screenshot needs: Xvfb, ImageMagick (import/convert), x11-utils (xdpyinfo/xwininfo) and
+      # dbus (dbus-run-session).
+      - name: System packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libwebkit2gtk-4.1-dev build-essential curl wget file libxdo-dev libssl-dev \
+            libayatana-appindicator3-dev librsvg2-dev \
+            xvfb imagemagick x11-utils dbus rpm
+      - name: Rust (pinned)
+        run: |
+          rustup toolchain install "$RUST_VERSION" --profile minimal --component clippy
+          rustup default "$RUST_VERSION"
+          rustc --version
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: desktop/src-tauri -> target
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          package_json_file: desktop/package.json
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: desktop/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+      - name: Build the Swift sidecar with its static runtime
+        run: |
+          mkdir -p "$RUNNER_TEMP/core"
+          docker run --rm -v "$GITHUB_WORKSPACE/Tecla:/src:ro" -v "$RUNNER_TEMP/core:/output" \
+            -w /src swift:6.4.3-jammy bash -euc '
+              apt-get update
+              apt-get install -y --no-install-recommends libudev-dev
+              swift build --scratch-path /tmp/build -c release --product TeclaApp --static-swift-stdlib
+              cp /tmp/build/release/TeclaApp /output/
+            '
+          node scripts/install-core.mjs "$RUNNER_TEMP/core"
+          node scripts/check-strings.mjs
+      - name: cargo clippy
+        working-directory: desktop/src-tauri
+        run: cargo clippy --locked --all-targets -- -D warnings
+      # The tests start desktop/scripts/fake-core.mjs with node.
+      - name: cargo test
+        working-directory: desktop/src-tauri
+        run: cargo test --locked
+      # linuxdeploy (AppImage) is itself an AppImage: no FUSE on the runner, so it extracts itself.
+      - name: Build the bundles (deb, rpm, AppImage)
+        env:
+          APPIMAGE_EXTRACT_AND_RUN: "1"
+        run: pnpm tauri build --bundles deb,rpm,appimage
+      # Declared runtime dependencies, printed so a missing one is visible (not asserted yet).
+      - name: Bundles and their dependencies
+        run: |
+          cd src-tauri/target/release/bundle
+          ls -l deb/*.deb rpm/*.rpm appimage/*.AppImage
+          echo "--- deb Depends"
+          dpkg-deb -f deb/*.deb Depends
+          echo "--- rpm Requires"
+          rpm -qp --requires rpm/*.rpm
+      # The .deb installs the udev rule and its post-install script reloads the rules.
+      - name: Install the .deb and check the udev rule
+        run: |
+          sudo apt-get install -y ./src-tauri/target/release/bundle/deb/*.deb
+          dpkg -L tecla
+          rules=/usr/lib/udev/rules.d/70-tecla.rules
+          test -f "$rules"
+          cmp "$rules" linux/70-tecla.rules
+          udevadm --version
+          if udevadm verify --help >/dev/null 2>&1; then
+            sudo udevadm verify "$rules"
+          else
+            # systemd < 253 has no `udevadm verify`: `udevadm test` parses every rules file; any
+            # complaint about ours fails the step.
+            out=$(sudo udevadm test /sys/class/mem/null 2>&1)
+            echo "$out" | grep -i "70-tecla" || true
+            if echo "$out" | grep -i "70-tecla" | grep -Eiq "invalid|error|fail|unknown|ignor"; then
+              echo "::error::udevadm does not accept 70-tecla.rules"
+              exit 1
+            fi
+            echo "$out" | grep -q "70-tecla.rules" || { echo "::error::udevadm did not read 70-tecla.rules"; exit 1; }
+          fi
+          test -x /usr/bin/tecla-core
+          node scripts/ci-check-demos.mjs /usr/bin/tecla-core
+          # The maintainer scripts are in the package, and never fail where udev is missing.
+          dpkg-query --control-show tecla postinst
+          dpkg-query --control-show tecla postrm >/dev/null
+          env PATH=/nonexistent /bin/sh linux/postinst.sh configure
+          env PATH=/nonexistent /bin/sh linux/postrm.sh remove
+      - name: Check the .rpm and the AppImage
+        run: |
+          rpm=$(ls src-tauri/target/release/bundle/rpm/*.rpm)
+          rpm -qp --scripts "$rpm"
+          rpm -qlp "$rpm" | tee /dev/stderr | grep -qx /usr/lib/udev/rules.d/70-tecla.rules
+          rpm -qlp "$rpm" | grep -qx /usr/bin/tecla-core
+          appimage=$(realpath src-tauri/target/release/bundle/appimage/*.AppImage)
+          cd "$RUNNER_TEMP"
+          "$appimage" --appimage-extract >/dev/null
+          test -x squashfs-root/usr/bin/tecla
+          test -x squashfs-root/usr/bin/tecla-core
+          rm -rf squashfs-root
+      # A real install and removal of the .rpm on Fedora (official image, pinned by digest). The
+      # container has no udev: the maintainer scripts must still succeed.
+      - name: Install and remove the .rpm on Fedora
+        run: |
+          docker run --rm -v "$PWD/src-tauri/target/release/bundle/rpm:/pkg:ro" \
+            fedora@sha256:a7d72ba2745b100a3351087472e5ee7b2450af7cf331e7673007e3817612839c \
+            sh -euxc '
+              dnf install -y -q /pkg/*.rpm
+              test -f /usr/lib/udev/rules.d/70-tecla.rules
+              test -x /usr/bin/tecla && test -x /usr/bin/tecla-core
+              dnf remove -y -q tecla
+              test ! -e /usr/lib/udev/rules.d/70-tecla.rules
+            '
+      # Waits for a window titled "Tecla", the state line in the app log and a painted screen; it
+      # does not check what the window shows (look at the screenshot).
+      - name: Start the installed app, wait until painted with the state line seen, screenshot
+        run: bash scripts/ci-screenshot-linux.sh /usr/bin/tecla "$RUNNER_TEMP/tecla-linux.png" "$RUNNER_TEMP/tecla-linux.log"
+      - name: Screenshot with the simulated Blade
+        run: bash scripts/ci-screenshot-linux.sh /usr/bin/tecla "$RUNNER_TEMP/blade-linux.png" "$RUNNER_TEMP/blade-linux.log" blade-rgb
+      - name: Remove the .deb (the udev rule goes with it)
+        run: |
+          sudo apt-get remove -y tecla
+          test ! -e /usr/lib/udev/rules.d/70-tecla.rules
+      - name: Gather the artifact
+        if: always()
+        run: |
+          dir="$RUNNER_TEMP/artifact"
+          mkdir -p "$dir"
+          cp scripts/LEEME-prueba.txt "$dir/LEEME.txt"
+          cp "$RUNNER_TEMP"/*-linux.png "$RUNNER_TEMP"/*-linux.log "$dir/" 2>/dev/null || true
+          cp src-tauri/target/release/bundle/deb/*.deb src-tauri/target/release/bundle/rpm/*.rpm \
+            src-tauri/target/release/bundle/appimage/*.AppImage "$dir/" 2>/dev/null || true
+          ls -l "$dir"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: tecla-linux-beta
+          retention-days: 7
+          if-no-files-found: warn
+          path: ${{ runner.temp }}/artifact
+
+  app-windows:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    env:
+      RUST_VERSION: "1.100.1"
+      CARGO_TERM_COLOR: never
+    defaults:
+      run:
+        working-directory: desktop
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Rust (pinned)
+        run: |
+          rustup toolchain install $env:RUST_VERSION --profile minimal --component clippy
+          rustup default $env:RUST_VERSION
+          rustc --version
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: |
+            desktop/src-tauri -> target
+            desktop/scripts/fake-core-launcher -> target
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          package_json_file: desktop/package.json
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: desktop/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+      - uses: compnerd/gha-setup-swift@9ff1ee4c44888c5817fc14d1b257ac8cabb4935f # v0.5.1
+        with:
+          swift-version: swift-6.4.3-release
+          swift-build: 6.4.3-RELEASE
+          cache: true
+      - name: Build the Swift sidecar and gather the runtime
+        run: pnpm core
+      - name: cargo clippy
+        working-directory: desktop/src-tauri
+        run: cargo clippy --locked --all-targets -- -D warnings
+      - name: cargo test
+        working-directory: desktop/src-tauri
+        run: cargo test --locked
+      - name: Build the installer (NSIS)
+        run: pnpm tauri build --bundles nsis --config src-tauri/binaries/runtime.json
+      - name: Installer
+        run: Get-ChildItem src-tauri/target/release/bundle/nsis/*.exe | Format-Table Name, Length
+      # Per-user install (no admin prompt), silent.
+      - name: Install silently and check the files
+        run: |
+          $installer = (Get-ChildItem src-tauri/target/release/bundle/nsis/*-setup.exe).FullName
+          $p = Start-Process -FilePath $installer -ArgumentList "/S" -Wait -PassThru
+          Write-Output "installer exit code: $($p.ExitCode)"
+          if ($p.ExitCode -ne 0) { exit 1 }
+          $dir = Join-Path $env:LOCALAPPDATA "Tecla"
+          Get-ChildItem $dir | Format-Table Name, Length
+          foreach ($f in "tecla.exe", "tecla-core.exe", "swiftCore.dll", "uninstall.exe") {
+            if (-not (Test-Path (Join-Path $dir $f))) { Write-Output "::error::missing $f"; exit 1 }
+          }
+      - name: Check all simulated keyboards without a Swift runtime in PATH
+        run: node scripts/ci-check-demos.mjs (Join-Path $env:LOCALAPPDATA "Tecla\tecla-core.exe")
+      # Waits for a window titled "Tecla", the state line in the app log and a painted screen; it
+      # does not check what the window shows (look at the screenshot).
+      - name: Start the installed app, wait until painted with the state line seen, screenshot
+        run: |
+          $app = Join-Path $env:LOCALAPPDATA "Tecla\tecla.exe"
+          ./scripts/ci-screenshot-windows.ps1 -App $app -Out "$env:RUNNER_TEMP\tecla-windows.png" -Log "$env:RUNNER_TEMP\tecla-windows.log"
+          exit $LASTEXITCODE
+      - name: Screenshot with the simulated Blade
+        run: |
+          $app = Join-Path $env:LOCALAPPDATA "Tecla\tecla.exe"
+          ./scripts/ci-screenshot-windows.ps1 -App $app -Out "$env:RUNNER_TEMP\blade-windows.png" -Log "$env:RUNNER_TEMP\blade-windows.log" -Demo blade-rgb
+          exit $LASTEXITCODE
+      # The uninstaller copies itself to a temporary folder and returns at once: wait for the files
+      # to go.
+      - name: Uninstall silently
+        run: |
+          $dir = Join-Path $env:LOCALAPPDATA "Tecla"
+          Start-Process -FilePath (Join-Path $dir "uninstall.exe") -ArgumentList "/S" -Wait
+          for ($i = 0; $i -lt 60 -and (Test-Path (Join-Path $dir "tecla.exe")); $i++) { Start-Sleep -Seconds 1 }
+          if (Test-Path (Join-Path $dir "tecla.exe")) { Write-Output "::error::tecla.exe still installed"; exit 1 }
+          Write-Output "uninstalled"
+      - name: Gather the artifact
+        if: always()
+        run: |
+          $dir = Join-Path $env:RUNNER_TEMP "artifact"
+          New-Item -ItemType Directory -Force $dir | Out-Null
+          Copy-Item scripts/LEEME-prueba.txt (Join-Path $dir "LEEME.txt")
+          foreach ($f in "tecla-windows.png", "tecla-windows.log", "blade-windows.png", "blade-windows.log") {
+            $p = Join-Path $env:RUNNER_TEMP $f
+            if (Test-Path $p) { Copy-Item $p $dir }
+          }
+          Get-ChildItem src-tauri/target/release/bundle/nsis/*.exe -ErrorAction SilentlyContinue | Copy-Item -Destination $dir
+          Get-ChildItem $dir | Format-Table Name, Length
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: tecla-windows-beta
+          retention-days: 7
+          if-no-files-found: warn
+          path: ${{ runner.temp }}/artifact

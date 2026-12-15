@@ -1,17 +1,27 @@
 import Foundation
 
 /// The recognised keyboards off the Mac (`RecognizedKeyboardsFeed` on Linux and Windows): the
-/// same recognition as the Mac's (`KnownKeyboards.presences`) over hidapi's device list, read
-/// every `interval`. Enumerating opens nothing, so nothing ever reaches these keyboards; no
-/// battery is read (the system keeps it to itself there, and there is no HID++ read), so it is
-/// always `nil`.
+/// same recognition as the Mac's (`KnownKeyboards.presences`) over hidapi's list of every other
+/// HID device (`HidBackend.enumerateOthers`: all but the receiver and the cable, which are the
+/// monitor's), read every `interval`. Nothing is ever opened for use, so nothing reaches these
+/// keyboards; no battery is read (the system keeps it to itself there, and there is no HID++
+/// read), so it is always `nil`.
 ///
-/// What hidapi does not say, compared with IOKit: the transport (every keyboard shows as USB)
-/// and whether it is built in. Interfaces of one device are told by their VID:PID instead of
-/// IOKit's location (a keyboard whose name does not say keyboard, next to a mouse interface of
-/// its own VID:PID, is taken for a mouse, as on the Mac).
+/// From hidapi's bus type: Bluetooth gives the Mac's «Bluetooth» transport (the link reads
+/// Bluetooth); I2C and SPI, the buses of laptops' own keyboards, count as built in, which leaves
+/// them out as the Mac leaves out its own keyboard. Interfaces of one device are told by their
+/// VID:PID instead of IOKit's location (a keyboard whose name does not say keyboard, next to a
+/// mouse interface of its own VID:PID, is taken for a mouse, as on the Mac).
 public final class HidapiRecognizedKeyboardsFeed: Sendable {
+    /// Linux: listing reads udev and sysfs only. Windows: each listing looks at every HID
+    /// interface (`HidapiBackend.enumerateOthers`), which can take seconds with Bluetooth devices,
+    /// and `HidBackend.presence()` covers only the receiver and the cable, so it cannot tell when
+    /// another keyboard came: a slow fixed period.
+    #if os(Windows)
+    public static let pollInterval: Duration = .seconds(30)
+    #else
     public static let pollInterval: Duration = .seconds(5)
+    #endif
 
     private let backend: any HidBackend
     private let interval: Duration
@@ -28,7 +38,7 @@ public final class HidapiRecognizedKeyboardsFeed: Sendable {
         let poll = Task.detached { [backend, interval] in
             var reported: [KeyboardPresence]?
             while !Task.isCancelled {
-                if let entries = try? backend.enumerate() {
+                if let entries = try? backend.enumerateOthers() {
                     let presences = Self.presences(in: entries)
                     if presences != reported {
                         reported = presences
@@ -54,6 +64,9 @@ public final class HidapiRecognizedKeyboardsFeed: Sendable {
         var keys: [String] = []
         var groups: [String: [HidDeviceEntry]] = [:]
         for entry in entries {
+            if entry.vendorID == BladeCatalog.vendorID, BladeCatalog.model(productID: entry.productID) != nil {
+                continue
+            }
             let key = HidapiDeviceMonitor.interfaceKey(path: entry.path)
             if groups[key] == nil { keys.append(key) }
             groups[key, default: []].append(entry)
@@ -66,8 +79,20 @@ public final class HidapiRecognizedKeyboardsFeed: Sendable {
                 vendorID: vendorID, productID: productID, product: first.product.isEmpty ? nil : first.product,
                 primaryUsagePage: first.usagePage, primaryUsage: first.usage,
                 usagePairs: group.map { HIDUsagePair(page: $0.usagePage, usage: $0.usage) },
-                transport: nil, builtIn: false, locationID: Int(vendorID) << 16 | Int(productID),
+                transport: transport(first.bus), builtIn: first.bus == .i2c || first.bus == .spi,
+                locationID: Int(vendorID) << 16 | Int(productID),
                 registryID: HidapiDeviceMonitor.registryID(path: first.path))
+        }
+    }
+
+    /// The transport as IOKit names it (`kIOHIDTransportKey`), which `KnownKeyboards` reads.
+    static func transport(_ bus: HidBus) -> String? {
+        switch bus {
+        case .usb: "USB"
+        case .bluetooth: "Bluetooth"
+        case .i2c: "I2C"
+        case .spi: "SPI"
+        case .unknown: nil
         }
     }
 }
