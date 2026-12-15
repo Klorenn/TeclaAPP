@@ -180,11 +180,20 @@ public final class CableConnection {
     /// connection (the firmware measures the battery again at plug-in).
     @ObservationIgnored public var onBattery: @MainActor (BatteryStatus, [UInt8], Bool) -> Void = { _, _, _ in }
 
+    /// Asked before each round of `run`: `false` skips that round (nothing is read), for where
+    /// nothing can be sent until the Tecla window is in front (`SystemKeyIdle.waitingForWindowFocus`),
+    /// so a round would only wait for a quiet keyboard it cannot confirm. Always `true` unless set.
+    @ObservationIgnored public var mayReadNow: @MainActor () -> Bool = { true }
+
     @ObservationIgnored private let link: any CableLink
     @ObservationIgnored private let clock: any CableClock
     @ObservationIgnored private let references: KeymapReference?
     @ObservationIgnored private var lastBattery: Duration?
     @ObservationIgnored private var closed = false
+    /// `run` skipped its last round (`mayReadNow`); `roundIfSkipped` makes it up.
+    @ObservationIgnored private var skippedRound = false
+    /// A round is running: another one asked meanwhile is not started.
+    @ObservationIgnored private var inRound = false
     /// Observed: `macroReadStopped` must reach «Macros» even when the error text repeats.
     private var macroReadFailures = 0
     /// A save that did not go through: `keymap` / `macroPage` are still the last ones known and
@@ -259,7 +268,11 @@ public final class CableConnection {
     /// Rounds every 30 s until cancelled or closed.
     public func run() async {
         while !closed, !Task.isCancelled {
-            await round()
+            if mayReadNow() {
+                await round()
+            } else {
+                skippedRound = true
+            }
             do { try await clock.sleep(for: Self.roundInterval) } catch { return }
         }
     }
@@ -267,13 +280,22 @@ public final class CableConnection {
     /// Whatever is due now, in order: identity, battery, lighting, keymap and per-key colours,
     /// the macro page, and the reference map until it is known.
     public func round() async {
-        guard !closed else { return }
+        guard !closed, !inRound else { return }
+        skippedRound = false
+        inRound = true
+        defer { inRound = false }
         if identity == nil { await identify() }
         if batteryDue { await readBattery() }
         if writable, lighting == nil, !closed { await readLighting() }
         if writable, keymap == nil || perKey == nil, !closed { await readPerKey() }
         if writable, macroPage == .unknown, !macroReadStopped, !closed { await readMacros() }
         if writable, keymapReference == nil, let keymap, !closed { adoptReference(keymap) }
+    }
+
+    /// The round `run` skipped last (`mayReadNow`), now, if it may read by now; nothing otherwise.
+    public func roundIfSkipped() async {
+        guard skippedRound, mayReadNow() else { return }
+        await round()
     }
 
     /// The cable went away: rounds stop and whatever is still in flight is dropped.

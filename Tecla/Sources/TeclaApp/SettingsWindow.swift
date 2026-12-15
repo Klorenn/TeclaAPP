@@ -94,25 +94,7 @@ struct SettingsWindow: View {
 
     /// «Aplicar» wired to the model; the receiver preview stops before the first send of a save
     /// (by cable, or over the receiver it shares).
-    private var keyboardSave: KeyboardSave {
-        KeyboardSave(
-            link: model.saveLink,
-            availability: model.saveAvailability, result: model.saveResults.lightingResult?.text,
-            resultIsError: model.saveResults.lightingResult?.isError == true,
-            confirmedSaves: model.saveResults.confirmedSaves,
-            needsConfirmation: model.saveNeedsConfirmation,
-            confirm: { [model] asked in model.confirmSave(asked: asked) },
-            apply: { [model, preview] change, color, link in
-                model.startLightingSave(change, color: color, over: link) { await preview.stopAndWait() }
-            },
-            readError: model.saveReadError,
-            perKeyAvailability: model.perKeySaveAvailability,
-            perKeyReadError: model.savePerKeyReadError,
-            connection: model.saveConnection,
-            applyPerKey: { [model, preview] colors, link in
-                model.startPerKeySave(colors, over: link) { await preview.stopAndWait() }
-            })
-    }
+    private var keyboardSave: KeyboardSave { model.lightingSave(preview: preview) }
 
     /// «Aplicar» in «Teclas»: by cable only; the receiver preview stops before the first send.
     private var keymapSave: KeymapSave {

@@ -63,7 +63,9 @@ final class AppModel {
     /// reading and every minute, so «cargando desde hace…» and the countdown keep up.
     private(set) var batteryClock = Date()
 
-    @ObservationIgnored private let monitor = PlatformDeviceMonitor(openCable: true)
+    @ObservationIgnored private let monitor: any DeviceEventSource
+    /// Files, the other keyboards, key idle and the permission (`AppServices.system` in the app).
+    @ObservationIgnored private let services: AppServices
     @ObservationIgnored private var monitorTask: Task<Void, Never>?
     @ObservationIgnored private var sessionTasks: [Task<Void, Never>] = []
     @ObservationIgnored private var started = false
@@ -82,12 +84,8 @@ final class AppModel {
     @ObservationIgnored private var wakeRetryScheduled = false
     @ObservationIgnored private var alertPolicy = BatteryAlertPolicy()
     @ObservationIgnored private var diagnosticsLog = DiagnosticsLog()
-    /// The experimental Logitech HID++ battery read, read once at launch
-    /// (`AppPlatform.logitechBatteryExperimental`).
-    @ObservationIgnored private let recognizedFeed = RecognizedKeyboardsFeed(
-        hidppBattery: AppPlatform.logitechBatteryExperimental)
     @ObservationIgnored private var presenceTask: Task<Void, Never>?
-    @ObservationIgnored private var batteryHistory = BatteryHistory(url: BatteryHistory.defaultURL)
+    @ObservationIgnored private var batteryHistory: BatteryHistory
     @ObservationIgnored private var chargePolicy = ChargeCompletePolicy()
     /// The keys lit in «Personalizado» per keyboard, as each cable connection of this run last
     /// read them (kept at `dropCable`), for the nominal time left by the receiver.
@@ -98,6 +96,17 @@ final class AppModel {
     @ObservationIgnored private var activeObserver: (any NSObjectProtocol)?
 
     private static let pollInterval: Duration = .seconds(300)
+
+    /// `monitor`: where the devices come from (`PlatformDeviceMonitor` in the app, the simulated
+    /// keyboard's in the demo and the tests). Constructing the model opens nothing: `start` does.
+    init(monitor: any DeviceEventSource = PlatformDeviceMonitor(openCable: true), services: AppServices = .system) {
+        self.monitor = monitor
+        self.services = services
+        batteryHistory = BatteryHistory(url: services.batteryURL)
+    }
+
+    /// Where the backups are kept (`BackupStore`).
+    var backupRoot: URL { services.backupRoot }
     private static let identifyRetryDelay: Duration = .seconds(30)
 
     /// The receiver's state while it reaches the keyboard; otherwise the cable's, when one is
@@ -466,20 +475,21 @@ final class AppModel {
     func start() {
         guard !started else { return }
         started = true
-        Notifier.requestAuthorization()
-        let granted = InputMonitoringAccess.request()
+        services.requestNotifications()
+        let granted = services.requestAccess()
         watchDevices()
         // After the watch starts (it begins from «no receiver»): with no device at all, nothing
         // else would say that the permission is missing.
         if !granted { receiverState = .noPermission }
-        activeObserver = AppPlatform.whenActive { [weak self] in self?.recheckPermission() }
-        let keyboards = recognizedFeed.keyboards()
-        presenceTask = Task { [weak self] in
-            for await list in keyboards {
-                self?.recognizedKeyboards = list.map(\.keyboard)
-                self?.recognizedBatteries = Dictionary(list.compactMap { present in
-                    present.battery.map { (present.keyboard, $0) }
-                }, uniquingKeysWith: { first, _ in first })
+        activeObserver = services.whenActive { [weak self] in self?.recheckPermission() }
+        if let keyboards = services.recognizedKeyboards?() {
+            presenceTask = Task { [weak self] in
+                for await list in keyboards {
+                    self?.recognizedKeyboards = list.map(\.keyboard)
+                    self?.recognizedBatteries = Dictionary(list.compactMap { present in
+                        present.battery.map { (present.keyboard, $0) }
+                    }, uniquingKeysWith: { first, _ in first })
+                }
             }
         }
         clockTask = Task { [weak self] in
@@ -493,7 +503,7 @@ final class AppModel {
     /// Input Monitoring again (the app became active, or the menu opened): once it is granted,
     /// the devices that failed to open for lack of it are watched anew (`PermissionRecheck`).
     func recheckPermission() {
-        let granted = InputMonitoringAccess.status() == .granted
+        let granted = services.accessGranted()
         let failed = !permissionFailures.isEmpty || receiverState == .noPermission || cablePermissionDenied
         guard PermissionRecheck.shouldWatchAgain(granted: granted, failedForPermission: failed,
                                                  anyOpen: session != nil || cable != nil)
@@ -516,6 +526,13 @@ final class AppModel {
         monitorTask = Task { [weak self] in
             for await event in events { self?.handle(event) }
         }
+    }
+
+    /// The cable round skipped while the Tecla window was not in front, now that it may be
+    /// (`AppServices.waitingForWindowFocus`); nothing when none was skipped.
+    func readSkipped() {
+        guard let cable else { return }
+        Task { await cable.roundIfSkipped() }
     }
 
     /// Reads every block and saves a backup (also used by the settings window).
@@ -553,8 +570,7 @@ final class AppModel {
             guard info.kind == .receiver else {
                 cableInterfaces.insert(info.registryID)
                 cablePermissionDenied = error == .notPermitted
-                // TODO(merge): ErrorText.openFailureMessage
-                cableOpenMessage = ErrorText.message(for: error == .notPermitted ? error : CableError.transport(code: error.code))
+                cableOpenMessage = Self.cableOpenFailure(error)
                 return
             }
             dropSession()
@@ -563,8 +579,7 @@ final class AppModel {
                 receiverState = .noPermission
             } else {
                 receiverState = .noReceiver
-                // TODO(merge): ErrorText.openFailureMessage
-                receiverMessage.set(ErrorText.message(for: error))
+                receiverMessage.set(ErrorText.openFailureMessage(for: error))
             }
         case .disconnected(let info):
             if info.kind == .cable {
@@ -580,11 +595,20 @@ final class AppModel {
         }
     }
 
+    /// Why the cable could not be opened. On the Mac the text it has always had (a permission
+    /// error, or the IOKit code as a cable error); elsewhere `ErrorText.openFailureMessage`.
+    private static func cableOpenFailure(_ error: IOKitError) -> String {
+        guard AppDirectories.Platform.current != .macOS else {
+            return ErrorText.message(for: error == .notPermitted ? error : CableError.transport(code: error.code))
+        }
+        return ErrorText.openFailureMessage(for: error)
+    }
+
     /// One session per receiver transport (it reads `inputReports` itself, once).
     private func connect(_ info: DeviceInfo, _ transport: any HIDTransport) {
         dropSession()
         let current = generation
-        let session = KeyboardSession(transport: transport, idle: SystemKeyIdle())
+        let session = KeyboardSession(transport: transport, idle: services.keyIdle())
         self.session = session
         receiverID = info.registryID
         awaitingIdentity = true
@@ -794,7 +818,7 @@ final class AppModel {
         guard current == generation else { return }
         // By the receiver's own full backups: the ones made before each save, by cable or over
         // the receiver, do not count.
-        let latest = BackupStore(root: BackupStore.defaultRoot)
+        let latest = BackupStore(root: services.backupRoot)
             .latestDate(channel: .receiver, holding: ["keymap-0", "keymap-1", "macros"])
         guard BackupSchedule.isDue(latest: latest, now: Date()) else {
             return
@@ -813,10 +837,10 @@ final class AppModel {
                                     _ code: ModelCode) -> ReceiverConnection {
         if let receiverSave, receiverSave.model == model, receiverSave.code == code { return receiverSave }
         receiverSave?.close()
-        let writer = ReceiverLightingWriter(link: session, backups: BackupStore(root: BackupStore.defaultRoot),
+        let writer = ReceiverLightingWriter(link: session, backups: BackupStore(root: services.backupRoot),
                                             inFlight: saves.blocks)
         let connection = ReceiverConnection(model: model, link: writer, code: code,
-                                            reference: KeymapReference(root: KeymapReference.defaultRoot))
+                                            reference: KeymapReference(root: services.referenceRoot))
         receiverSave = connection
         receiverSaveConnections += 1
         return connection
@@ -840,7 +864,7 @@ final class AppModel {
             }
         }
         guard current == generation else { throw CancellationError() }
-        return try BackupStore(root: BackupStore.defaultRoot).save(
+        return try BackupStore(root: services.backupRoot).save(
             identity: identity, model: model, blocks: blocks,
             lighting: blocks["lighting"].flatMap { LightingSummary.parse($0, palette: blocks["palettes"]) },
             date: Date())
@@ -857,6 +881,9 @@ final class AppModel {
             do { try await Task.sleep(for: Self.pollInterval) } catch { return }
             guard current == generation,
                   ReceiverTick.mayAsk(requestsInFlight: requestsInFlight, cableSaving: cableBusy) else { continue }
+            // Nothing can be sent until the Tecla window is in front: no point waiting 10 s for
+            // a quiet keyboard that cannot be confirmed. The next tick tries again.
+            guard !services.waitingForWindowFocus() else { continue }
             switch receiverState {
             case .connected:
                 await pollBattery(session, current)
@@ -934,9 +961,10 @@ final class AppModel {
         cableID = info.registryID
         cablePermissionDenied = false
         cableOpenMessage = nil
-        let writer = CableLightingWriter(transport: transport, idle: SystemKeyIdle(),
-                                         backups: BackupStore(root: BackupStore.defaultRoot))
-        let connection = CableConnection(link: writer, reference: KeymapReference(root: KeymapReference.defaultRoot))
+        let writer = CableLightingWriter(transport: transport, idle: services.keyIdle(),
+                                         backups: BackupStore(root: services.backupRoot))
+        let connection = CableConnection(link: writer, reference: KeymapReference(root: services.referenceRoot))
+        connection.mayReadNow = { [services] in !services.waitingForWindowFocus() }
         connection.onBattery = { [weak self, weak connection] status, raw, remeasured in
             guard let self, let connection else { return }
             cableBatteryRead(status, raw: raw, remeasured: remeasured, on: connection)

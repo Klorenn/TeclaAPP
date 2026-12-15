@@ -19,6 +19,12 @@ public enum Localization {
         try $override.withValue(language, operation: body)
     }
 
+    /// Every text in `language`, keyed by its Spanish source (the desktop window's `strings`
+    /// table, desktop/PUENTE.md). Empty for Spanish: the key is the text.
+    public static func table(for language: AppLanguage) -> [String: String] {
+        language == .es ? [:] : Strings.tables[language] ?? [:]
+    }
+
     /// «75 y 80», «0, 1 y 2»: `items` as a list in `current`.
     public static func list(_ items: [String]) -> String {
         #if canImport(Darwin)

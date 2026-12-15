@@ -8,10 +8,8 @@ import TeclaKit
 struct DiagnosticsView: View {
     let model: AppModel
 
-    /// Only 0x13 frames (the log holds nothing else; this keeps it that way on screen).
-    private var lines: [String] {
-        model.diagnostics.filter { $0.dropFirst(2).hasPrefix("13") }
-    }
+    /// Only 0x13 frames (`DiagnosticsText.frames`).
+    private var lines: [String] { DiagnosticsText.frames(model) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -71,15 +69,8 @@ struct DiagnosticsView: View {
     }
 
     private func copy() {
-        var text = [tr("Tecla · diagnóstico"), StatusFormatter.detail(model.state, battery: model.battery)]
-        if let identity = model.identity {
-            text.append(tr("Código %@ · firmware %@", identity.code.hex, ModelCode(bytes: identity.firmware).hex))
-        }
-        if let echo = model.lastSaveEcho { text.append(tr("Eco del teclado en el último guardado: %@", echo)) }
-        text.append("")
-        text += lines
         NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(text.joined(separator: "\n") + "\n", forType: .string)
+        NSPasteboard.general.setString(DiagnosticsText.text(for: model), forType: .string)
     }
 }
 #endif
