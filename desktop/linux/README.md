@@ -1,0 +1,23 @@
+# desktop/linux: la regla udev
+
+`70-tecla.rules` deja que la persona sentada ante el equipo (`TAG+="uaccess"`) abra los nodos
+hidraw de 258a:010c (el teclado por cable) y 3554:fa09 (el receptor 2.4G). Nada más: ni
+`MODE="0666"` ni grupos. Lleva el prefijo `70-` porque las reglas con `uaccess` tienen que ir antes
+de `73-seat-late.rules`.
+
+- **.deb y .rpm:** instalan la regla en `/usr/lib/udev/rules.d/70-tecla.rules`. Tras instalar
+  (`postinst.sh`) y tras desinstalar (`postrm.sh`) recargan las reglas y las vuelven a aplicar a los
+  nodos hidraw que ya hay, así que el teclado conectado funciona sin desenchufarlo. Si el sistema no
+  tiene udev (un contenedor), no hacen nada y la instalación no falla.
+- **AppImage:** no puede instalar la regla (no instala nada en el sistema). Hay que ponerla a mano,
+  una vez, con permisos de administrador:
+
+  ```sh
+  sudo cp 70-tecla.rules /etc/udev/rules.d/70-tecla.rules
+  sudo udevadm control --reload-rules
+  sudo udevadm trigger --subsystem-match=hidraw --action=change
+  ```
+
+  Para quitarla: borrar `/etc/udev/rules.d/70-tecla.rules` y repetir los dos `udevadm`.
+  (De aquí sale la explicación para quien use el AppImage; la documentación para usuarios es una
+  tarea posterior.)
