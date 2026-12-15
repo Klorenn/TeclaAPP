@@ -24,3 +24,12 @@ de `73-seat-late.rules`.
 
   Para quitarla: borrar `/etc/udev/rules.d/70-tecla.rules` y repetir los dos `udevadm`.
   Si ya tenías la regla para AULA en /etc, vuelve a copiarla porque tiene prioridad sobre la del paquete.
+
+## Nombre del paquete: `tecla-app`
+
+Los paquetes **.deb** y **.rpm** se llaman `tecla-app` y el programa se instala en `/usr/bin/tecla-app`.
+No pueden llamarse `tecla`: Ubuntu, Debian y Fedora ya traen un paquete `tecla` (el visor de
+distribuciones de teclado de GNOME, con `/usr/bin/tecla`). Un paquete con ese nombre hace que el
+instalador degrade el de la distribución y quite `gdm3`, `gnome-shell` y `ubuntu-desktop`. El nombre sale
+de `productName` y `mainBinaryName` en `src-tauri/tauri.linux.conf.json`, que Tauri aplica solo en Linux;
+en Windows y en el AppImage el nombre visible sigue siendo «Tecla».

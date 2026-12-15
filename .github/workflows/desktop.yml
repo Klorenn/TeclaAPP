@@ -160,8 +160,18 @@ jobs:
       # The .deb installs the udev rule and its post-install script reloads the rules.
       - name: Install the .deb and check the udev rule
         run: |
+          # Debian, Ubuntu and Fedora ship their own `tecla` (the GNOME keyboard layout viewer,
+          # with /usr/bin/tecla). A package or binary with that name makes the installer downgrade it
+          # and remove gdm3, gnome-shell and ubuntu-desktop. Never ship either under that name.
+          pkg=$(dpkg-deb -f src-tauri/target/release/bundle/deb/*.deb Package)
+          test "$pkg" = tecla-app || { echo "::error::the .deb is called '$pkg', not tecla-app"; exit 1; }
+          sudo apt-get update -q
+          if apt-cache show "$pkg" >/dev/null 2>&1; then
+            echo "::error::'$pkg' already exists in the distribution archive"; exit 1
+          fi
+          dpkg-deb -c src-tauri/target/release/bundle/deb/*.deb | grep -qE ' \./usr/bin/tecla$' && { echo "::error::the .deb ships /usr/bin/tecla"; exit 1; }
           sudo apt-get install -y ./src-tauri/target/release/bundle/deb/*.deb
-          dpkg -L tecla
+          dpkg -L tecla-app
           rules=/usr/lib/udev/rules.d/70-tecla.rules
           test -f "$rules"
           cmp "$rules" linux/70-tecla.rules
@@ -182,8 +192,8 @@ jobs:
           test -x /usr/bin/tecla-core
           node scripts/ci-check-demos.mjs /usr/bin/tecla-core
           # The maintainer scripts are in the package, and never fail where udev is missing.
-          dpkg-query --control-show tecla postinst
-          dpkg-query --control-show tecla postrm >/dev/null
+          dpkg-query --control-show tecla-app postinst
+          dpkg-query --control-show tecla-app postrm >/dev/null
           env PATH=/nonexistent /bin/sh linux/postinst.sh configure
           env PATH=/nonexistent /bin/sh linux/postrm.sh remove
       - name: Check the .rpm and the AppImage
@@ -192,10 +202,13 @@ jobs:
           rpm -qp --scripts "$rpm"
           rpm -qlp "$rpm" | tee /dev/stderr | grep -qx /usr/lib/udev/rules.d/70-tecla.rules
           rpm -qlp "$rpm" | grep -qx /usr/bin/tecla-core
+          rpm -qlp "$rpm" | grep -qx /usr/bin/tecla-app
+          test "$(rpm -qp --qf '%{NAME}' "$rpm")" = tecla-app
+          ! rpm -qlp "$rpm" | grep -qx /usr/bin/tecla
           appimage=$(realpath src-tauri/target/release/bundle/appimage/*.AppImage)
           cd "$RUNNER_TEMP"
           "$appimage" --appimage-extract >/dev/null
-          test -x squashfs-root/usr/bin/tecla
+          test -x squashfs-root/usr/bin/tecla-app
           test -x squashfs-root/usr/bin/tecla-core
           rm -rf squashfs-root
       # A real install and removal of the .rpm on Fedora (official image, pinned by digest). The
@@ -207,19 +220,19 @@ jobs:
             sh -euxc '
               dnf install -y -q /pkg/*.rpm
               test -f /usr/lib/udev/rules.d/70-tecla.rules
-              test -x /usr/bin/tecla && test -x /usr/bin/tecla-core
-              dnf remove -y -q tecla
+              test -x /usr/bin/tecla-app && test -x /usr/bin/tecla-core
+              dnf remove -y -q tecla-app
               test ! -e /usr/lib/udev/rules.d/70-tecla.rules
             '
       # Waits for a window titled "Tecla", the state line in the app log and a painted screen; it
       # does not check what the window shows (look at the screenshot).
       - name: Start the installed app, wait until painted with the state line seen, screenshot
-        run: bash scripts/ci-screenshot-linux.sh /usr/bin/tecla "$RUNNER_TEMP/tecla-linux.png" "$RUNNER_TEMP/tecla-linux.log"
+        run: bash scripts/ci-screenshot-linux.sh /usr/bin/tecla-app "$RUNNER_TEMP/tecla-linux.png" "$RUNNER_TEMP/tecla-linux.log"
       - name: Screenshot with the simulated Blade
-        run: bash scripts/ci-screenshot-linux.sh /usr/bin/tecla "$RUNNER_TEMP/blade-linux.png" "$RUNNER_TEMP/blade-linux.log" blade-rgb
+        run: bash scripts/ci-screenshot-linux.sh /usr/bin/tecla-app "$RUNNER_TEMP/blade-linux.png" "$RUNNER_TEMP/blade-linux.log" blade-rgb
       - name: Remove the .deb (the udev rule goes with it)
         run: |
-          sudo apt-get remove -y tecla
+          sudo apt-get remove -y tecla-app
           test ! -e /usr/lib/udev/rules.d/70-tecla.rules
       - name: Gather the artifact
         if: always()

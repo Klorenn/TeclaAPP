@@ -31,7 +31,7 @@ jobs:
           gh run download "$BUILD" -n tecla-linux-beta -D linux
           gh run download "$BUILD" -n tecla-windows-beta -D windows
           mkdir dist
-          cp linux/Tecla_1.2.0_amd64.deb linux/Tecla-1.2.0-1.x86_64.rpm linux/Tecla_1.2.0_amd64.AppImage dist/
+          cp linux/TeclaApp_1.2.0_amd64.deb linux/TeclaApp-1.2.0-1.x86_64.rpm linux/TeclaApp_1.2.0_amd64.AppImage dist/
           cp windows/*-setup.exe dist/Tecla_1.2.0_x64-setup.exe
           cd dist
           for f in *; do test -s "$f"; done
@@ -48,12 +48,14 @@ jobs:
 
           | Sistema | Descarga | Instalación |
           | --- | --- | --- |
-          | Ubuntu y Debian | [Paquete DEB](https://github.com/Klorenn/TeclaAPP/releases/download/v1.2.0-beta.2/Tecla_1.2.0_amd64.deb) | Abre el archivo con el instalador de paquetes. |
-          | Fedora | [Paquete RPM](https://github.com/Klorenn/TeclaAPP/releases/download/v1.2.0-beta.2/Tecla-1.2.0-1.x86_64.rpm) | Abre el archivo con el gestor de software. |
-          | Otras distribuciones Linux | [AppImage](https://github.com/Klorenn/TeclaAPP/releases/download/v1.2.0-beta.2/Tecla_1.2.0_amd64.AppImage) | Dale permiso de ejecución y ábrelo. Para acceder al teclado, sigue la [guía de permisos](https://github.com/Klorenn/TeclaAPP/blob/v1.2.0-beta.2/desktop/linux/README.md). |
+          | Ubuntu y Debian | [Paquete DEB](https://github.com/Klorenn/TeclaAPP/releases/download/v1.2.0-beta.2/TeclaApp_1.2.0_amd64.deb) | Abre el archivo con el instalador de paquetes. |
+          | Fedora | [Paquete RPM](https://github.com/Klorenn/TeclaAPP/releases/download/v1.2.0-beta.2/TeclaApp-1.2.0-1.x86_64.rpm) | Abre el archivo con el gestor de software. |
+          | Otras distribuciones Linux | [AppImage](https://github.com/Klorenn/TeclaAPP/releases/download/v1.2.0-beta.2/TeclaApp_1.2.0_amd64.AppImage) | Dale permiso de ejecución y ábrelo. Para acceder al teclado, sigue la [guía de permisos](https://github.com/Klorenn/TeclaAPP/blob/v1.2.0-beta.2/desktop/linux/README.md). |
           | Windows | [Instalador EXE](https://github.com/Klorenn/TeclaAPP/releases/download/v1.2.0-beta.2/Tecla_1.2.0_x64-setup.exe) | Ejecuta el instalador para tu usuario. |
 
           Los paquetes son **beta sin firma**. Windows puede mostrar un aviso de SmartScreen. Puedes comprobar las descargas con [SHA256SUMS.txt](https://github.com/Klorenn/TeclaAPP/releases/download/v1.2.0-beta.2/SHA256SUMS.txt).
+
+          Los paquetes DEB y RPM se llaman `tecla-app` y el programa `/usr/bin/tecla-app`: Ubuntu, Debian y Fedora ya traen su propio `tecla` (el visor de distribuciones de teclado de GNOME) y un paquete con ese nombre lo sustituiría y quitaría el escritorio. Si instalaste un DEB o RPM de la beta.1 o de la 2 con el nombre `tecla`, revisa `apt list --installed tecla` (debe decir `49.x`) o `dnf list --installed tecla`, y no lo uses.
 
           Quien instaló la beta.1 tiene que instalar esta: el paquete anterior solo reconocía siete Blade de 2020.
 
