@@ -56,6 +56,8 @@ final class BridgeServer {
     /// Spontaneous `state`s only once the first one went out (after `hello`).
     private var stateSent = false
     private var lastStateAt: Duration?
+    /// Grows with each `state` sent: a change seen by an older one is already in a newer one.
+    private var statesSent = 0
     private var pendingState: Task<Void, Never>?
     private var quitting = false
     /// The backups on disk, read again when they may have changed (`backupList`).
@@ -262,11 +264,18 @@ final class BridgeServer {
         pendingState = nil
         lastStateAt = config.clock.now()
         stateSent = true
+        statesSent += 1
+        let sent = statesSent
         let language = prefs.currentLanguage
         let state = withObservationTracking {
             Localization.withLanguage(language) { BridgeState.build(self) }
         } onChange: { [weak self] in
-            Task { @MainActor in self?.stateMayHaveChanged() }
+            Task { @MainActor in
+                // A state built since then (the one owed to the request that made the change)
+                // already shows it.
+                guard let self, sent == self.statesSent else { return }
+                self.stateMayHaveChanged()
+            }
         }
         io.write(JSONValue.object(["type": .string("state"), "state": state]).encoded)
     }
