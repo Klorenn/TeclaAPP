@@ -28,8 +28,18 @@ private func fixed(_ wire: [UInt8]) -> [UInt8] {
     return copy
 }
 
+private let rowColors: [UInt8] = {
+    var bytes: [UInt8] = [0, 0, 0]
+    for column in UInt8(1)..<16 {
+        bytes.append(column)
+        bytes.append(column + 1)
+        bytes.append(column + 2)
+    }
+    return bytes
+}()
+
 private func row(_ index: UInt8, last: UInt8 = 0x0F, first: UInt8 = 0x00, size: UInt8 = 0x34,
-                 colors: [UInt8] = [UInt8](repeating: 0, count: 3) + (1..<16).flatMap { [UInt8($0), UInt8($0 + 1), UInt8($0 + 2)] })
+                 colors: [UInt8] = rowColors)
     -> [UInt8] {
     literal(0x03, 0x0B, size: size, [0xFF, index, first, last] + colors)
 }
